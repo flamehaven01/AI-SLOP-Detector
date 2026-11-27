@@ -277,10 +277,12 @@ Cleanup-family semantics are now more operational than a raw candidate list:
 - `boundary-violations` stays cycle-only by default and only enables layered
   boundary review when architecture rules are explicitly configured
 
-`slop-detector mcp` frames each message with a `Content-Length` header; the MCP
-specification's stdio transport is newline-delimited JSON, so a client that
-follows the specification gets no reply. A server on the official MCP SDK is
-planned for 3.19; until then use the CLI with `--format json`.
+`slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK.
+It needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`);
+without it the command exits with an error. Every path a tool reads or writes
+stays inside `--root` (default: the working directory). Tools: `slop_ai_report`,
+`slop_work_order`, `slop_snapshot` and `slop_prove` (the fix loop), plus
+`slop_analyze_file`, `slop_analyze_project` and `slop_schema`.
 
 Adoption and observability surfaces are intentionally separate from scoring:
 

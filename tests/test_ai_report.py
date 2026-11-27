@@ -15,7 +15,7 @@ from slop_detector.ai_report import (
 )
 from slop_detector.cli import main
 from slop_detector.core import SlopDetector
-from slop_detector.mcp.server import MCPServer
+from slop_detector.mcp.server import _call_tool
 from slop_detector.report_bundle import BUNDLE_FILES, write_bundle
 from slop_detector.report_pdf import BROWSER_ENV
 from slop_detector.report_view import build_report_view
@@ -157,27 +157,9 @@ def test_the_cli_exits_2_on_an_incomplete_bundle_and_read_only_refuses_it(
 
 def test_the_mcp_tool_returns_the_same_report(tmp_path):
     _project(tmp_path)
-    response = MCPServer().handle_message(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "slop_ai_report",
-                "arguments": {"target": str(tmp_path / "pkg"), "limit": 2},
-            },
-        }
-    )
-    result = response["result"]
+    result = _call_tool("slop_ai_report", {"target": str(tmp_path / "pkg"), "limit": 2})
     assert result["isError"] is False
     records = result["structuredContent"]["records"]
     assert records[0]["emitted"] == 2 and _lines(result["content"][0]["text"]) == records
-    missing = MCPServer().handle_message(
-        {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {"name": "slop_ai_report", "arguments": {"target": str(tmp_path / "nope")}},
-        }
-    )
-    assert missing["result"]["isError"] is True
+    missing = _call_tool("slop_ai_report", {"target": str(tmp_path / "nope")})
+    assert missing["isError"] is True

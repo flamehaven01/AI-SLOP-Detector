@@ -53,10 +53,10 @@ npx ai-slop-detector pulse . --format json
 npx ai-slop-detector sweep dead-code . --format json
 ```
 
-`npx ai-slop-detector mcp` frames each message with a `Content-Length` header; the MCP
-specification's stdio transport is newline-delimited JSON, so a client that
-follows the specification gets no reply. A server on the official MCP SDK is
-planned for 3.19; until then use the CLI with `--format json`.
+`npx ai-slop-detector mcp` starts the MCP stdio server of the Python CLI it runs. The
+server is on the official MCP SDK and needs the `[mcp]` extra on Python 3.10+; without
+it the command exits with an error. Every path a tool reads or writes stays inside
+`--root` (default: the working directory).
 
 ## Typed Output Contract
 

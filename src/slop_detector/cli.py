@@ -364,7 +364,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     if argv_list and argv_list[0] == "mcp":
         from slop_detector.mcp.server import run_stdio_server
 
-        return run_stdio_server()
+        return run_stdio_server(argv_list[1:])
     if argv_list and argv_list[0] == "verify-governance":
         verify_parser = argparse.ArgumentParser(
             prog="slop-detector verify-governance",

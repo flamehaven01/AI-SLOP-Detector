@@ -171,6 +171,6 @@ slop-detector impact enable
 slop-detector telemetry inspect --example
 ```
 
-The npm wrapper (`ai-slop-detector` on npm) has the same version as the PyPI release. It delegates to an installed Python CLI, or, when none is installed, runs that PyPI release through uvx or pipx. It does not implement a second analyzer. `slop-detector mcp` frames each message with a `Content-Length` header; the MCP specification's stdio transport is newline-delimited JSON, so a client that follows the specification gets no reply. A server on the official MCP SDK is planned for 3.19; until then use the CLI with `--format json`. Impact tracking is opt-in and local; telemetry is off by default. Inspect telemetry payloads before enabling it.
+The npm wrapper (`ai-slop-detector` on npm) has the same version as the PyPI release. It delegates to an installed Python CLI, or, when none is installed, runs that PyPI release through uvx or pipx. It does not implement a second analyzer. `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK; it needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`) and exits with an error without it. Every path a tool reads or writes stays inside `--root` (default: the working directory); the tools give the AI report, the work order and the snapshot / prove loop. Impact tracking is opt-in and local; telemetry is off by default. Inspect telemetry payloads before enabling it.
 
 For agent-specific guidance, see [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md) and [CLAUDE_CODE_SKILL.md](CLAUDE_CODE_SKILL.md).

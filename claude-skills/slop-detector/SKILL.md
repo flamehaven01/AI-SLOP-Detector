@@ -134,12 +134,14 @@ slop-detector verify-governance ./.cr-ep
 
 Use when governance artifacts, not score output, are the enforcement boundary.
 
-### `mcp` (do not use)
+### `mcp`
 
-`slop-detector mcp` frames each message with a `Content-Length` header; the MCP
-specification's stdio transport is newline-delimited JSON, so a client that
-follows the specification gets no reply. Use the CLI commands above with
-`--format json` instead. A server on the official MCP SDK is planned for 3.19.
+`slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK.
+It needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`);
+without it the command exits with an error. Every path a tool reads or writes
+stays inside `--root` (default: the working directory). Tools: `slop_ai_report`,
+`slop_work_order`, `slop_snapshot` and `slop_prove` (the fix loop), plus
+`slop_analyze_file`, `slop_analyze_project` and `slop_schema`.
 
 ---
 

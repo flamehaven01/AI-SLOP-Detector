@@ -56,6 +56,11 @@ rust = [
     "tree-sitter>=0.25.0; python_version >= '3.10'",
     "tree-sitter-rust>=0.23.0; python_version >= '3.10'",
 ]
+# MCP server on the official SDK (`slop-detector mcp`, `slop-mcp`). The SDK needs
+# Python 3.10+; on 3.8/3.9 the extra installs nothing and the server exits with an error.
+mcp = [
+    "mcp>=2.3,<3; python_version >= '3.10'",
+]
 # ML dependencies removed in v3.7.0 (Now uses pure-Python ThresholdClassifier)
 api = [
     "fastapi>=0.109.0",

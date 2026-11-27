@@ -1,7 +1,16 @@
-"""Minimal MCP stdio server exposing the agent-native analysis surface."""
+"""MCP stdio server on the official MCP SDK (the [mcp] extra, Python 3.10+).
+
+`slop-detector mcp [--root DIR]` and `slop-mcp [--root DIR]` start it. The tools
+call the services the CLI uses (ScanService read-only, the AI report, the work
+order, snapshot and prove), so an agent gets the same results over MCP as on the
+command line. Every path a tool reads or writes must be inside the root (default:
+the working directory); anything else is refused as `outside_root`. Without the
+SDK, or below Python 3.10, the server ends with an explicit error (exit 2).
+"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -11,75 +20,51 @@ from slop_detector import __version__
 from slop_detector.api.models import AgentFileResponse, AgentProjectResponse, AgentSurfaceManifest
 from slop_detector.service.scan import ScanFailedError, ScanRequest, ScanService, WritePolicy
 
-JSONRPC_VERSION = "2.0"
-DEFAULT_PROTOCOL_VERSION = "2024-11-05"
+NEEDS_SDK = (
+    "[!] the MCP server needs the official MCP SDK on Python 3.10+: "
+    "pip install 'ai-slop-detector[mcp]'"
+)
+_TOOLS = {
+    "slop_schema": "Return the structured AI-SLOP Detector agent surface manifest.",
+    "slop_analyze_file": "Analyze a single file and return the structured agent snapshot.",
+    "slop_analyze_project": "Analyze a project and return the structured agent project snapshot.",
+    "slop_ai_report": (
+        "Return the AI report ai-slop-report/1 (JSON Lines) of a file or project: a header "
+        "with measurement state and the shared verify / forbid / prove rules, then one "
+        "record per finding or hollow review candidate bound to its file's SHA-256."
+    ),
+    "slop_work_order": (
+        "Return the markdown work order of a file or project (mode auditor: read-only, "
+        "evidence excerpts; agent: locators and the preconditions to fix)."
+    ),
+    "slop_snapshot": (
+        "Before a fix: record the project's state (ai-slop-proof-snapshot/1) in `output`."
+    ),
+    "slop_prove": (
+        "After a fix: re-scan read-only and compare with the snapshot. The receipt says "
+        "REVIEWABLE (a candidate for a person to review, never an approval) or HOLD with "
+        "the reasons: a suppression, a deleted function, a changed measurement, new "
+        "findings, a changed test file and more. Tests are not run."
+    ),
+}
 
 
-class MCPError(Exception):
-    """JSON-RPC / MCP protocol error."""
-
-    def __init__(self, code: int, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
+class _OutsideRootError(Exception):
+    pass
 
 
-def _tool_definitions() -> list[dict[str, Any]]:
-    return [
-        {
-            "name": "slop_schema",
-            "description": "Return the structured AI-SLOP Detector agent surface manifest.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": False,
-            },
-        },
-        {
-            "name": "slop_analyze_file",
-            "description": "Analyze a single file and return the structured agent snapshot.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "file_path": {"type": "string"},
-                    "config_path": {"type": "string"},
-                },
-                "required": ["file_path"],
-                "additionalProperties": False,
-            },
-        },
-        {
-            "name": "slop_analyze_project",
-            "description": "Analyze a project and return the structured agent project snapshot.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "project_path": {"type": "string"},
-                    "config_path": {"type": "string"},
-                },
-                "required": ["project_path"],
-                "additionalProperties": False,
-            },
-        },
-        {
-            "name": "slop_ai_report",
-            "description": (
-                "Return the AI report ai-slop-report/1 (JSON Lines) of a file or project: a header "
-                "with measurement state and the shared verify / forbid / prove rules, then one "
-                "record per finding or hollow review candidate bound to its file's SHA-256."
-            ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "target": {"type": "string"},
-                    "config_path": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 0},
-                },
-                "required": ["target"],
-                "additionalProperties": False,
-            },
-        },
-    ]
+def _inside(raw: Optional[str], root: Optional[Path]) -> Optional[Path]:
+    """`raw` as a path; _OutsideRootError when it resolves (links included) outside `root`
+    (None: no root, the tools called in-process)."""
+    if raw is None:
+        return None
+    path = Path(raw)
+    if root is not None:
+        resolved = (path if path.is_absolute() else root / path).resolve()
+        if resolved != root and root not in resolved.parents:
+            raise _OutsideRootError(raw)
+        return resolved
+    return path
 
 
 def _surface_manifest() -> AgentSurfaceManifest:
@@ -90,31 +75,15 @@ def _surface_manifest() -> AgentSurfaceManifest:
             "priority hotspots",
             "suppression ledger",
             "structural coherence mode",
+            "work order",
+            "before / after fix verification",
         ],
         endpoints=[
-            {
-                "path": "tool:slop_schema",
-                "method": "CALL",
-                "description": "Describe the MCP tool contract for agent-native use",
-            },
-            {
-                "path": "tool:slop_analyze_file",
-                "method": "CALL",
-                "description": "Return a structured snapshot for a single file analysis",
-            },
-            {
-                "path": "tool:slop_analyze_project",
-                "method": "CALL",
-                "description": "Return a structured snapshot for a full project analysis",
-            },
-            {
-                "path": "tool:slop_ai_report",
-                "method": "CALL",
-                "description": "Return the AI report ai-slop-report/1 (JSON Lines) for a file or project",
-            },
+            {"path": f"tool:{name}", "method": "CALL", "description": text}
+            for name, text in _TOOLS.items()
         ],
         notes=[
-            "MCP wraps the same structured agent-native contract exposed by the REST API.",
+            "MCP wraps the same structured agent-native contract exposed by the REST API and the CLI.",
             "Tool responses return JSON text plus structuredContent for downstream agents.",
         ],
     )
@@ -122,12 +91,7 @@ def _surface_manifest() -> AgentSurfaceManifest:
 
 def _tool_result(payload: Dict[str, Any], is_error: bool = False) -> Dict[str, Any]:
     return {
-        "content": [
-            {
-                "type": "text",
-                "text": json.dumps(payload, ensure_ascii=False, indent=2),
-            }
-        ],
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
         "structuredContent": payload,
         "isError": is_error,
     }
@@ -137,7 +101,7 @@ def _scan(target: Path, mode: str, config_path: Optional[str]) -> Any:
     """Read-only scan with the explicit config only: no analysis cache, no history.
 
     An unsupported language is raised as ScanFailedError; any other failure is
-    raised with the underlying error's text, which the stdio loop answers as -32603.
+    raised with the underlying error's text.
     """
     request = ScanRequest(
         target=target,
@@ -154,8 +118,8 @@ def _scan(target: Path, mode: str, config_path: Optional[str]) -> Any:
         raise RuntimeError(exc.detail) from None
 
 
-def _analyze_file(arguments: Dict[str, Any]) -> Dict[str, Any]:
-    file_path = Path(arguments["file_path"])
+def _analyze_file(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
+    file_path = _inside(arguments["file_path"], root)
     if not file_path.exists():
         return _tool_result({"error": "file_not_found", "file_path": str(file_path)}, is_error=True)
     try:
@@ -173,22 +137,21 @@ def _analyze_file(arguments: Dict[str, Any]) -> Dict[str, Any]:
     return _tool_result(AgentFileResponse.from_result(result).model_dump())
 
 
-def _analyze_project(arguments: Dict[str, Any]) -> Dict[str, Any]:
-    project_path = Path(arguments["project_path"])
+def _analyze_project(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
+    project_path = _inside(arguments["project_path"], root)
     if not project_path.exists():
         return _tool_result(
-            {"error": "project_not_found", "project_path": str(project_path)},
-            is_error=True,
+            {"error": "project_not_found", "project_path": str(project_path)}, is_error=True
         )
     result = _scan(project_path, "project", arguments.get("config_path"))
     return _tool_result(AgentProjectResponse.from_result(result).model_dump())
 
 
-def _ai_report(arguments: Dict[str, Any]) -> Dict[str, Any]:
+def _ai_report(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     """The validated AI report: JSON Lines as text, the records as structuredContent."""
     from slop_detector.ai_report import AiReportInvalidError, render_ai_report
 
-    target = Path(arguments["target"])
+    target = _inside(arguments["target"], root)
     if not target.exists():
         return _tool_result({"error": "target_not_found", "target": str(target)}, is_error=True)
     mode = "project" if target.is_dir() else "python_file"
@@ -211,132 +174,184 @@ def _ai_report(arguments: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _call_tool(name: str, arguments: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _work_order(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
+    """The markdown work order as text (the same document as `scan --format ai-md`)."""
+    from slop_detector.ai_report import AiReportInvalidError
+    from slop_detector.ai_report_md import render_ai_report_md
+
+    target = _inside(arguments["target"], root)
+    mode = arguments.get("mode") or "auditor"
+    if not target.exists():
+        return _tool_result({"error": "target_not_found", "target": str(target)}, is_error=True)
+    if mode not in ("auditor", "agent"):
+        return _tool_result({"error": "unknown_mode", "mode": mode}, is_error=True)
+    kind = "project" if target.is_dir() else "python_file"
+    try:
+        text = render_ai_report_md(_scan(target, kind, arguments.get("config_path")), mode=mode)
+    except ScanFailedError as exc:
+        return _tool_result(
+            {"error": "unsupported_language", "target": str(target), "detail": exc.detail},
+            is_error=True,
+        )
+    except AiReportInvalidError as exc:
+        return _tool_result({"error": "ai_report_invalid", "detail": str(exc)}, is_error=True)
+    return {
+        "content": [{"type": "text", "text": text}],
+        "structuredContent": {"mode": mode, "target": str(target)},
+        "isError": False,
+    }
+
+
+def _project_config_inside(project: Path, root: Optional[Path]) -> None:
+    """The project's own .slopconfig.yaml (read by snapshot and prove) stays inside the root."""
+    from slop_detector.service.policy import CONFIG_FILENAME
+
+    config = project / CONFIG_FILENAME
+    if config.exists():
+        _inside(str(config), root)
+
+
+def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
+    from slop_detector.service.prove import take_snapshot
+
+    project = _inside(arguments["project_path"], root)
+    output = _inside(arguments["output"], root)
+    if not project.is_dir():
+        return _tool_result(
+            {"error": "project_not_found", "project_path": str(project)}, is_error=True
+        )
+    _project_config_inside(project, root)
+    snap = take_snapshot(project)
+    output.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return _tool_result(
+        {"output": str(output), "self_digest": snap["self_digest"], "items": len(snap["items"])}
+    )
+
+
+def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
+    from slop_detector.service.prove import ProveInputError, prove
+
+    project = _inside(arguments["project_path"], root)
+    before = _inside(arguments["before"], root)
+    decisions = _inside(arguments.get("decisions"), root)
+    if not project.is_dir():
+        return _tool_result(
+            {"error": "project_not_found", "project_path": str(project)}, is_error=True
+        )
+    _project_config_inside(project, root)
+    try:
+        receipt = prove(project, before, decisions)
+    except ProveInputError as exc:
+        return _tool_result({"error": "input_refused", "detail": str(exc)}, is_error=True)
+    return _tool_result(receipt)
+
+
+_HANDLERS = {
+    "slop_analyze_file": ("file_path", _analyze_file),
+    "slop_analyze_project": ("project_path", _analyze_project),
+    "slop_ai_report": ("target", _ai_report),
+    "slop_work_order": ("target", _work_order),
+    "slop_snapshot": ("project_path", _snapshot),
+    "slop_prove": ("project_path", _prove),
+}
+
+
+def _call_tool(
+    name: str, arguments: Optional[Dict[str, Any]], root: Optional[Path] = None
+) -> Dict[str, Any]:
     arguments = arguments or {}
     if name == "slop_schema":
         return _tool_result(_surface_manifest().model_dump())
-    if name == "slop_analyze_file":
-        if "file_path" not in arguments:
-            return _tool_result({"error": "missing_file_path"}, is_error=True)
-        return _analyze_file(arguments)
-    if name == "slop_analyze_project":
-        if "project_path" not in arguments:
-            return _tool_result({"error": "missing_project_path"}, is_error=True)
-        return _analyze_project(arguments)
-    if name == "slop_ai_report":
-        if "target" not in arguments:
-            return _tool_result({"error": "missing_target"}, is_error=True)
-        return _ai_report(arguments)
-    return _tool_result({"error": "unknown_tool", "tool_name": name}, is_error=True)
+    if name not in _HANDLERS:
+        return _tool_result({"error": "unknown_tool", "tool_name": name}, is_error=True)
+    required, handler = _HANDLERS[name]
+    if required not in arguments:
+        return _tool_result({"error": f"missing_{required}"}, is_error=True)
+    try:
+        _inside(arguments.get("config_path"), root)
+        return handler(arguments, root)
+    except _OutsideRootError as exc:
+        return _tool_result(
+            {"error": "outside_root", "path": str(exc), "root": str(root)}, is_error=True
+        )
 
 
-class MCPServer:
-    """Very small MCP JSON-RPC server for stdio transport."""
+def _build_server(root: Path) -> Any:
+    """The SDK server: one tool per handler, each answering with _call_tool's result."""
+    from mcp.server.mcpserver import MCPServer
+    from mcp.types import CallToolResult, TextContent
 
-    def __init__(self) -> None:
-        self.protocol_version = DEFAULT_PROTOCOL_VERSION
+    server = MCPServer(name="ai-slop-detector", version=__version__)
 
-    def handle_message(self, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        method = message.get("method")
-        if method is None:
-            raise MCPError(-32600, "Invalid Request")
-        if method == "notifications/initialized":
-            return None
-        if method == "ping":
-            return self._success(message, {})
-        if method == "initialize":
-            params = message.get("params", {})
-            self.protocol_version = params.get("protocolVersion", DEFAULT_PROTOCOL_VERSION)
-            return self._success(
-                message,
-                {
-                    "protocolVersion": self.protocol_version,
-                    "serverInfo": {
-                        "name": "ai-slop-detector",
-                        "version": __version__,
-                    },
-                    "capabilities": {
-                        "tools": {
-                            "listChanged": False,
-                        }
-                    },
-                },
-            )
-        if method == "tools/list":
-            return self._success(message, {"tools": _tool_definitions()})
-        if method == "tools/call":
-            params = message.get("params", {})
-            name = params.get("name")
-            if not name:
-                raise MCPError(-32602, "Missing tool name")
-            return self._success(message, _call_tool(name, params.get("arguments")))
-        raise MCPError(-32601, f"Method not found: {method}")
+    def answer(name: str, arguments: Dict[str, Any]) -> CallToolResult:
+        payload = _call_tool(name, {k: v for k, v in arguments.items() if v is not None}, root)
+        return CallToolResult(
+            content=[TextContent(type="text", text=payload["content"][0]["text"])],
+            structured_content=payload["structuredContent"],
+            is_error=payload["isError"],
+        )
 
-    @staticmethod
-    def _success(message: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "jsonrpc": JSONRPC_VERSION,
-            "id": message.get("id"),
-            "result": result,
-        }
+    def slop_schema():
+        return answer("slop_schema", {})
 
-    @staticmethod
-    def error_response(message_id: Any, code: int, error_message: str) -> Dict[str, Any]:
-        return {
-            "jsonrpc": JSONRPC_VERSION,
-            "id": message_id,
-            "error": {
-                "code": code,
-                "message": error_message,
-            },
-        }
+    def slop_analyze_file(file_path: str, config_path: Optional[str] = None):
+        return answer("slop_analyze_file", {"file_path": file_path, "config_path": config_path})
+
+    def slop_analyze_project(project_path: str, config_path: Optional[str] = None):
+        return answer(
+            "slop_analyze_project", {"project_path": project_path, "config_path": config_path}
+        )
+
+    def slop_ai_report(target: str, config_path: Optional[str] = None, limit: Optional[int] = None):
+        return answer(
+            "slop_ai_report", {"target": target, "config_path": config_path, "limit": limit}
+        )
+
+    def slop_work_order(target: str, mode: str = "auditor", config_path: Optional[str] = None):
+        return answer(
+            "slop_work_order", {"target": target, "mode": mode, "config_path": config_path}
+        )
+
+    def slop_snapshot(project_path: str, output: str):
+        return answer("slop_snapshot", {"project_path": project_path, "output": output})
+
+    def slop_prove(project_path: str, before: str, decisions: Optional[str] = None):
+        return answer(
+            "slop_prove", {"project_path": project_path, "before": before, "decisions": decisions}
+        )
+
+    for fn in (
+        slop_schema,
+        slop_analyze_file,
+        slop_analyze_project,
+        slop_ai_report,
+        slop_work_order,
+        slop_snapshot,
+        slop_prove,
+    ):
+        server.add_tool(
+            fn, name=fn.__name__, description=_TOOLS[fn.__name__], structured_output=False
+        )
+    return server
 
 
-def _read_message(stdin) -> Optional[Dict[str, Any]]:
-    content_length: Optional[int] = None
-    while True:
-        header_line = stdin.buffer.readline()
-        if not header_line:
-            return None
-        line = header_line.decode("utf-8").strip()
-        if not line:
-            break
-        name, _, value = line.partition(":")
-        if name.lower() == "content-length":
-            content_length = int(value.strip())
-    if content_length is None:
-        raise MCPError(-32700, "Missing Content-Length header")
-    body = stdin.buffer.read(content_length)
-    if not body:
-        return None
-    return json.loads(body.decode("utf-8"))
-
-
-def _write_message(stdout, payload: Dict[str, Any]) -> None:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii"))
-    stdout.buffer.write(body)
-    stdout.buffer.flush()
-
-
-def run_stdio_server() -> int:
-    server = MCPServer()
-    while True:
-        try:
-            message = _read_message(sys.stdin)
-            if message is None:
-                return 0
-            response = server.handle_message(message)
-            if response is not None:
-                _write_message(sys.stdout, response)
-        except MCPError as exc:
-            response = server.error_response(None, exc.code, exc.message)
-            _write_message(sys.stdout, response)
-        except Exception as exc:  # pragma: no cover - defensive protocol boundary
-            response = server.error_response(None, -32603, str(exc))
-            _write_message(sys.stdout, response)
+def run_stdio_server(argv: Optional[list] = None) -> int:
+    """Serve over stdio until the client closes it; exit 2 without the SDK."""
+    parser = argparse.ArgumentParser(prog="slop-detector mcp")
+    parser.add_argument("--root", default=".", help="every tool path must stay inside it")
+    args = parser.parse_args(list(argv or []))
+    if sys.version_info < (3, 10):
+        print(NEEDS_SDK, file=sys.stderr)
+        return 2
+    try:
+        server = _build_server(Path(args.root).resolve())
+    except ImportError:
+        print(NEEDS_SDK, file=sys.stderr)
+        return 2
+    server.run("stdio")
+    return 0
 
 
 def main() -> int:
-    """Script entry point for MCP stdio mode."""
-    return run_stdio_server()
+    """Script entry point (`slop-mcp`)."""
+    return run_stdio_server(sys.argv[1:])

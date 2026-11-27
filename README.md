@@ -284,7 +284,7 @@ more: [CI/CD in the guide](https://github.com/flamehaven01/AI-SLOP-Detector/blob
 |---|---|
 | **Claude Code skill** | `cp -r claude-skills/slop-detector ~/.claude/skills/`: a review loop of `review`, `pulse`, `sweep` with JSON output |
 | **AI work order** | `--format ai-md`, bound to the SHA-256 of each scanned file (see [What You Get](#what-you-get)) |
-| **MCP server** | `slop-detector mcp` frames each message with a `Content-Length` header; the MCP specification's stdio transport is newline-delimited JSON, so a client that follows the specification gets no reply. Use the CLI JSON or the skill; a server on the official MCP SDK is planned for 3.19 |
+| **MCP server** | `slop-detector mcp --root .` on the official MCP SDK (`[mcp]` extra, Python 3.10+): the AI report, the work order and the snapshot / prove loop as tools; every path stays inside the root |
 | **REST** | A local FastAPI server (`[api]` extra) that binds `127.0.0.1` |
 | **Node** | `npx ai-slop-detector` runs the same Python backend; typed results at `ai-slop-detector/types` |
 

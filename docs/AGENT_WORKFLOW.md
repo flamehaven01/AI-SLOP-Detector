@@ -157,7 +157,7 @@ Use the smallest surface that matches the job:
   - mitigation text
   - use when the agent needs human-readable remediation guidance
 - `mcp`
-  - do not use: `slop-detector mcp` frames each message with a `Content-Length` header; the MCP specification's stdio transport is newline-delimited JSON, so a client that follows the specification gets no reply. A server on the official MCP SDK is planned for 3.19; until then use the CLI with `--format json`.
+  - use when the host tool speaks MCP: `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK; it needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`) and exits with an error without it. Every path a tool reads or writes stays inside `--root` (default: the working directory); the tools give the AI report, the work order and the snapshot / prove loop.
 
 ---
 
