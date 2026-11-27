@@ -155,11 +155,19 @@ slop-detector explain <rule>                                             # what 
 ```
 
 For each item, answer the rule's VERIFY question, then ACK (fix) or REJECT it with
-the reason; a REJECT with evidence is a result, not a failure. After a fix, re-scan
-and read the item again. A finding that disappears is not proof of a fix: a
-suppression comment, an `fp:` declaration, a disabled rule, an ignored file or a
-file that no longer parses removes it too. Never install or declare a package
-because of an import finding alone. Details: [AI_WORK_ORDER.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/AI_WORK_ORDER.md).
+the reason; a REJECT with evidence is a result, not a failure. A finding that
+disappears is not proof of a fix: a suppression comment, an `fp:` declaration, a
+disabled rule, an ignored file or a file that no longer parses removes it too.
+Take a snapshot before the fix and let `prove` compare after it:
+
+```bash
+slop-detector snapshot . -o before.json                 # before the fix
+slop-detector prove . --before before.json --format md  # after it: REVIEWABLE or HOLD, with the reasons
+```
+
+`REVIEWABLE` means a candidate for a person to review; `prove` never runs the tests
+and never approves a fix. Never install or declare a package because of an import
+finding alone. Details: [AI_WORK_ORDER.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/AI_WORK_ORDER.md).
 
 ---
 

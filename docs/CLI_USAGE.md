@@ -125,6 +125,15 @@ slop-detector scan module.py --fix
 slop-detector scan module.py --disable todo_comment
 ```
 
+Check a fix before and after (read-only; details in [AI_WORK_ORDER.md](AI_WORK_ORDER.md#proving-a-fix)):
+
+```bash
+slop-detector snapshot . -o before.json
+slop-detector prove . --before before.json --format md   # exit 0 REVIEWABLE, 1 HOLD, 2 input refused
+```
+
+A finding that disappears because of a suppression, a disabled rule, an excluded or unparsable file or a deleted function is held, not counted as fixed.
+
 Only selected line-oriented patterns have patchers. Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
 
 ## History And Calibration

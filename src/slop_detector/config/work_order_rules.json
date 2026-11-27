@@ -1,6 +1,6 @@
 {
   "schema": "ai-slop-work-order-rules/2",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "precedence": "HARD-STOP > INVARIANTS > ALLOWED > WORK-ORDER > BACKLOG",
   "tags": "[FACT] measured by the detector at the locator | [DERIVED] the detector's fix direction, advisory | [NORM] rule for the agent | [NULL] measured as nothing",
   "empty_values": "NOT-MEASURED | NOT-APPLICABLE: <why> | MISSING",
@@ -35,8 +35,8 @@
     "REJECT with evidence is a result, not a failure: it is the false-alarm channel"
   ],
   "prove": {
-    "suggestion": "re-scan the item's file with the same configuration",
-    "expect": "PASS needs prove_state FIXED_CANDIDATE (re-scan and compare the item records; no command computes it yet), reached without a new suppression, fp: declaration, configuration change, excluded file or unparsable file (each of those also removes a finding), and the project's tests passing, with no new item. prove_state: HOLD when the item's symbol is gone; PERSISTS when its id is still there, or its semantic_key is under another id as often as before (moved: a locator is an address in one snapshot); FIXED_CANDIDATE only when its semantic_key and its cause_key are both left fewer times and every other item sharing them kept its id, or none is left; HOLD when its cause_key is still there as often as before (reworded) or the match is ambiguous"
+    "suggestion": "before the fix: slop-detector snapshot <project> -o before.json; after it: slop-detector prove <project> --before before.json",
+    "expect": "prove re-scans read-only and compares item by item (prove_state); a finding that disappeared is not a fix. It holds a suppression, @slop.ignore or fp: declaration, a deleted or renamed function, an unparsable file or a rule that failed, an item of a file that did not change, a different measurement (configuration, analyzed files, environment), new findings, a changed test file, and with --decisions a REJECTed item that changed, a change without a decision or an unrelated file. REVIEWABLE is a candidate for review, never an approval: PASS also needs the project's tests passing under an approved test profile (P4) and the operator's acceptance, outside the tool. prove_state: HOLD when the item's symbol is gone; PERSISTS when its id is still there, or its semantic_key is under another id as often as before (moved: a locator is an address in one snapshot); FIXED_CANDIDATE only when its semantic_key and its cause_key are both left fewer times and every other item sharing them kept its id, or none is left; HOLD when its cause_key is still there as often as before (reworded) or the match is ambiguous"
   },
   "verify": {
     "FINDING": "check the evidence at file:line; ACK and fix, or REJECT with the reason it does not apply",
@@ -190,15 +190,15 @@
         "P1 the target repository is readable at the paths of this document",
         "P2 sha256 of the file of every worked item equals its bound_to",
         "P3 the operator approved changes to the target for this work order",
-        "P4 an approved test profile exists for PROVE"
+        "P4 an approved test profile exists (needed only to run the target's tests)"
       ],
-      "precondition_rule": "each precondition starts NOT-MEASURED; any FAIL or NOT-MEASURED -> HOLD every item, do not partially proceed",
+      "precondition_rule": "each precondition starts NOT-MEASURED; P1-P3 FAIL or NOT-MEASURED -> HOLD every item, do not partially proceed; P4 FAIL or NOT-MEASURED -> run no test of the target (tests stay NOT-MEASURED); editing, snapshot and prove are still allowed",
       "read": "open {file}:{span} in the target; HOLD unless sha256(file) == bound_to and the line still reads the evidence",
       "allowed": [
         "A-01 read any file of the target",
-        "A-02 after P1-P4 PASS: edit inside the item's span",
-        "A-03 after P1-P4 PASS: add or change a test that proves the fix",
-        "A-04 after P1-P4 PASS: claim_without_mechanism: reword the docstring to what the function does",
+        "A-02 after P1-P3 PASS: edit inside the item's span",
+        "A-03 after P1-P3 PASS: add or change a test that proves the fix; run the target's tests only after P4 PASS",
+        "A-04 after P1-P3 PASS: claim_without_mechanism: reword the docstring to what the function does",
         "D-01 decision first: split a function across files, merge clones across modules",
         "D-02 decision first: add or change a dependency declaration"
       ]
