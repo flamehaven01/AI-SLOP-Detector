@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import List, Optional, Set, Tuple
+from typing import Callable, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from slop_detector.patterns.base import Axis, Issue, Severity
 from slop_detector.patterns.declared_intent import _SCOPE_NODES, _local_names
@@ -81,17 +81,84 @@ def _own_nodes(function: ast.AST) -> List[ast.AST]:
     return nodes
 
 
-def _frame_reads(function: ast.AST, shadowed: Set[str]) -> Tuple[bool, bool]:
-    """(a frame snapshot that carries the parameters on, an `eval` / `exec` call).
+# Which frame a `locals()` / `vars()` call reads (shared with semantic._param_reads).
+# A generator expression runs in its own frame; so does a list / set / dict
+# comprehension on Python 3.8-3.11, while 3.12+ runs it inline in the function's frame
+# (PEP 709). The first iterable of either is evaluated in the enclosing frame.
+OUTER_FRAME, INNER_FRAME = "outer", "inner"
+_COMPREHENSIONS = (ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)
+
+
+def snapshot_frame(
+    call: ast.AST, parents: Dict[ast.AST, ast.AST], inline: Callable[[], Optional[bool]]
+) -> Tuple[str, FrozenSet[str]]:
+    """(the frame `call` reads, the names a comprehension rebinds in it).
+
+    `parents` maps the function's own nodes to their parent; `inline()` says whether the
+    target runs comprehensions inline (None: not established). An inline comprehension's
+    targets hide the function's names of the same spelling (`[locals() for x in ...]`
+    never shows the parameter `x`).
+    """
+    rebound: Set[str] = set()
+    below: Optional[ast.AST] = None
+    child, node = call, parents.get(call)
+    while node is not None:
+        if isinstance(node, _COMPREHENSIONS):
+            first = node.generators[0]
+            if not (child is first and below is first.iter):
+                if isinstance(node, ast.GeneratorExp):
+                    return INNER_FRAME, frozenset()
+                if inline() is False:
+                    return INNER_FRAME, frozenset()
+                # 3.12+, or a version not established: read as the function's frame
+                # (on 3.8-3.11 it is the comprehension's; carrying the parameters is the
+                # answer that reports nothing). Its targets hide those names either way.
+                for gen in node.generators:
+                    rebound.update(n.id for n in ast.walk(gen.target) if isinstance(n, ast.Name))
+        below, child, node = child, node, parents.get(node)
+    return OUTER_FRAME, frozenset(rebound)
+
+
+def comprehension_inlining(file: object) -> Optional[bool]:
+    """Whether the analyzed code's Python runs comprehensions inline (3.12+), from the
+    Python version in the project's own environment (pyvenv.cfg). None when no environment
+    establishes it: the analyzer's own interpreter is not evidence about the target."""
+    from pathlib import Path
+
+    from slop_detector.import_providers import find_target_environment
+    from slop_detector.project_resolution import has_location, resolution_roots
+
+    if file is None or not has_location():
+        return None
+    target = find_target_environment(resolution_roots(Path(str(file))))
+    version = target.python_version if target is not None else None
+    try:
+        major, minor = (int(part) for part in str(version).split(".")[:2])
+    except ValueError:
+        return None
+    return (major, minor) >= (3, 12)
+
+
+def _frame_reads(
+    function: ast.AST,
+    shadowed: Set[str],
+    copy_shadowed: Set[str],
+    inline: Callable[[], Optional[bool]],
+) -> Tuple[Optional[FrozenSet[str]], bool]:
+    """(the names no frame snapshot carries on - None: no snapshot carries the frame on -,
+    whether `eval` / `exec` leaves the inputs undecided).
 
     A snapshot is dropped when it, alone or copied by a value builtin, is a bare
     statement or is assigned only to names the function never reads; anywhere else
-    it goes (returned, passed, iterated, stored) carries every parameter with it.
+    it goes (returned, passed, iterated, stored) carries every parameter with it, except
+    a snapshot of another frame (a generator's, a comprehension's) and the names a
+    comprehension rebinds.
     """
     nodes = _own_nodes(function)
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     loads = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
-    snapshot = dynamic = False
+    not_carried: Optional[FrozenSet[str]] = None
+    undecided = False
     for node in nodes:
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
             continue
@@ -99,10 +166,10 @@ def _frame_reads(function: ast.AST, shadowed: Set[str]) -> Tuple[bool, bool]:
         if name in shadowed:
             continue
         if name in DYNAMIC_EXECUTORS:
-            dynamic = True
+            undecided = True
         elif name in SNAPSHOT_READERS and not node.args and not node.keywords:
             outer: ast.AST = node
-            while _copies(parents.get(outer), outer):
+            while _copies(parents.get(outer), outer, copy_shadowed):
                 outer = parents[outer]
             holder = parents.get(outer)
             if isinstance(holder, ast.Expr):
@@ -111,16 +178,22 @@ def _frame_reads(function: ast.AST, shadowed: Set[str]) -> Tuple[bool, bool]:
                 isinstance(t, ast.Name) and t.id not in loads for t in holder.targets
             ):
                 continue
-            snapshot = True
-    return snapshot, dynamic
+            frame, rebound = snapshot_frame(node, parents, inline)
+            if frame == INNER_FRAME:
+                continue
+            not_carried = rebound if not_carried is None else not_carried & rebound
+    return not_carried, undecided
 
 
-def _copies(parent: Optional[ast.AST], child: ast.AST) -> bool:
-    """`parent` is a value builtin called with `child` as an argument (`dict(locals())`)."""
+def _copies(parent: Optional[ast.AST], child: ast.AST, shadowed: Set[str]) -> bool:
+    """`parent` is a value builtin called with `child` as an argument (`dict(locals())`).
+    A name the function or the module binds (a parameter, a local, a module def, a binding
+    under a module-level if / try) is not the builtin: an unknown call that receives it."""
     return (
         isinstance(parent, ast.Call)
         and isinstance(parent.func, ast.Name)
         and parent.func.id in VALUE_BUILTINS
+        and parent.func.id not in shadowed
         and child in parent.args
     )
 
@@ -378,10 +451,19 @@ class IgnoredParameterPattern(_IntentAwarePattern):
             for node in getattr(tree, "body", [])
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         )
+        self._inlining = []  # comprehension_inlining(file), read once per tree when needed
         try:
             return super().check(tree, file, content)
         finally:
             self._top_level = frozenset()
+            self._inlining = []
+
+    _inlining: list = []
+
+    def _inline(self, file) -> Optional[bool]:
+        if not self._inlining:
+            self._inlining.append(comprehension_inlining(file))
+        return self._inlining[0]
 
     def _result_ignores_inputs(self, node) -> tuple:
         """(whether a module function's result reads no input, the locals it only
@@ -423,13 +505,18 @@ class IgnoredParameterPattern(_IntentAwarePattern):
             return None
         used = _uses(node)
         shadowed = set(_local_names(node))
+        copy_shadowed = set(shadowed)
         if self._intent is not None:
             shadowed |= self._intent.module_bindings
-        snapshot, dynamic = _frame_reads(node, shadowed)
-        if dynamic:
+            copy_shadowed |= self._intent.module_bindings | self._intent.nested_module_bindings
+        not_carried, undecided = _frame_reads(
+            node, shadowed, copy_shadowed, lambda: self._inline(file)
+        )
+        if undecided:
             return None  # eval / exec may read any parameter: undecided, not reported
-        if snapshot:
-            used = used | set(names)  # the frame snapshot carries every parameter on
+        if not_carried is not None:
+            # the frame snapshot carries every parameter on that it still holds
+            used = used | (set(names) - not_carried)
         options = _with_defaults(args)
         # A positional parameter left unused is reported only when a module
         # function answers with a literal that reads no input at all or only

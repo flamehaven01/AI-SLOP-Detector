@@ -1436,7 +1436,7 @@ def test_a_channel_failure_is_unmeasured_and_leaves_the_score(tmp_path, monkeypa
     path = _write(tmp_path)
     measured = SlopDetector(read_only=True).analyze_file(str(path))
 
-    def explode(tree):
+    def explode(tree, *args):
         raise RecursionError("too deep")
 
     monkeypatch.setattr(semantic, "semantic_analysis", explode)

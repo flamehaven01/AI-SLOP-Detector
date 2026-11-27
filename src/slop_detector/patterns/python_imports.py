@@ -46,7 +46,7 @@ from slop_detector.import_providers import (
     shipped_table,
     unread_environment_links,
 )
-from slop_detector.metrics.hallucination_deps import known_import_names
+from slop_detector.metrics.hallucination_deps import known_import_names, namespace_import_names
 from slop_detector.path_boundary import (
     is_inside,
     leaves,
@@ -795,9 +795,18 @@ class PhantomImportPattern(BasePattern):
                 issue = self._undeclared_known(file, line, column, module, provider, state, known)
             elif module.split(".")[0] in known_import_names():
                 # A well-known import name whose distribution was not identified: undeclared,
-                # not a name that may not exist (config/known_deps.yaml).
+                # not a name that may not exist (config/known_deps.yaml). The name is known
+                # for its top level only: a submodule was not checked, and under a namespace
+                # (several distributions below one name) no provider is known at all.
+                top = module.split(".")[0]
                 ev["known_name"] = True
-                issue = self._undeclared_named(file, line, column, module)
+                if top != module:
+                    ev["known_name_scope"] = "TOP_LEVEL_ONLY"
+                    ev["member_resolution"] = "UNKNOWN"
+                if top != module and top in namespace_import_names():
+                    issue = self._unknown_provider(file, line, column, module)
+                else:
+                    issue = self._undeclared_named(file, line, column, module)
             else:
                 issue = self._unknown_provider(file, line, column, module)
         issue.subject = module  # one import line can name several modules
@@ -900,7 +909,15 @@ class PhantomImportPattern(BasePattern):
         )
 
     def _undeclared_named(self, file: Path, line: int, column: int, module: str) -> Issue:
-        """A well-known import name, no identified distribution, no declaration: MEDIUM."""
+        """A well-known import name, no identified distribution, no declaration: MEDIUM.
+        For a dotted import the message speaks of the top-level name only."""
+        top = module.split(".")[0]
+        unchecked = f"; whether '{module}' exists was not checked" if top != module else ""
+        known = (
+            f"'{top}' is a well-known top-level import name"
+            if top != module
+            else f"'{module}' is a well-known import name"
+        )
         return Issue(
             pattern_id="undeclared_dependency",
             severity=Severity.MEDIUM,
@@ -909,9 +926,9 @@ class PhantomImportPattern(BasePattern):
             line=line,
             column=column,
             message=(
-                f"Undeclared dependency: '{module}' is a well-known import name, but no "
-                "distribution that provides it was identified and no dependency declaration "
-                "on this file's path names it"
+                f"Undeclared dependency: {known}, but no distribution that provides it was "
+                "identified and no dependency declaration on this file's path names it"
+                f"{unchecked}"
             ),
             suggestion=(
                 f"Find which distribution provides '{module}' (its documentation, or a clean "

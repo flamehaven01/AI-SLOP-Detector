@@ -26,21 +26,23 @@ import ast
 import builtins
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple, Union
+from typing import Callable, Dict, List, Optional, Set, Tuple, Union
 
 from slop_detector.patterns.declared_intent import declared_intent
 from slop_detector.patterns.ignored_parameter import (
     DYNAMIC_EXECUTORS as _DYNAMIC_EXECUTORS,
 )
 from slop_detector.patterns.ignored_parameter import (
+    INNER_FRAME,
+    _documented_as_kept,
+    fixed_signature,
+    snapshot_frame,
+)
+from slop_detector.patterns.ignored_parameter import (
     SNAPSHOT_READERS as _SNAPSHOT_READERS,
 )
 from slop_detector.patterns.ignored_parameter import (
     VALUE_BUILTINS as _VALUE_BUILTINS,
-)
-from slop_detector.patterns.ignored_parameter import (
-    _documented_as_kept,
-    fixed_signature,
 )
 from slop_detector.patterns.placeholder import (
     _PURE_BUILTINS,
@@ -345,8 +347,10 @@ def _real_bases(klass: ast.ClassDef) -> List[ast.expr]:
 class _Graph:
     """The module's functions and methods and the calls between them."""
 
-    def __init__(self, tree: ast.AST) -> None:
+    def __init__(self, tree: ast.AST, inline: Callable[[], Optional[bool]] = lambda: None) -> None:
         self.intent = declared_intent(tree)
+        # Whether the target runs comprehensions inline (ignored_parameter.snapshot_frame).
+        self.inline = inline
         self.functions: Dict[Tuple[str, str], FunctionNode] = {}
         self.owner: Dict[FunctionNode, str] = {}
         counts = _module_binding_counts(tree)
@@ -940,9 +944,11 @@ def _bound_names_in_nested(nodes: List[ast.AST]) -> Set[str]:
 
 
 def _frame_calls(
-    graph: _Graph, function: FunctionNode, nodes: List[ast.AST]
+    graph: _Graph, function: FunctionNode, nodes: List[ast.AST], parents
 ) -> Tuple[List[ast.Call], bool]:
-    """(the `locals()` / `vars()` snapshots, whether `eval` / `exec` runs)."""
+    """(the `locals()` / `vars()` snapshots of the function's own frame, whether `eval` /
+    `exec` runs). A snapshot inside a generator, or a comprehension run in its own frame,
+    reads that frame (ignored_parameter.snapshot_frame)."""
     snapshots: List[ast.Call] = []
     dynamic = False
     for node in nodes:
@@ -955,7 +961,8 @@ def _frame_calls(
             dynamic = True
         elif name in _SNAPSHOT_READERS and not node.args and not node.keywords:
             snapshots.append(node)
-    return snapshots, dynamic
+    own = [s for s in snapshots if snapshot_frame(s, parents, graph.inline)[0] != INNER_FRAME]
+    return own, dynamic
 
 
 def _param_reads(graph: _Graph, function: FunctionNode) -> Dict[str, List[Optional[Tuple]]]:
@@ -971,7 +978,7 @@ def _param_reads(graph: _Graph, function: FunctionNode) -> Dict[str, List[Option
     reads: Dict[str, List[Optional[Tuple]]] = {}
     for name in params | locals_:
         reads.update({key: [] for key in versions.keys(name)})
-    snapshots, dynamic = _frame_calls(graph, function, nodes)
+    snapshots, dynamic = _frame_calls(graph, function, nodes, parents)
     if dynamic:
         return {key: [None] for key in reads}  # eval / exec may read any of them
     for node in nodes:
@@ -1605,9 +1612,12 @@ def semantic_findings(tree: ast.AST) -> List[SemanticFinding]:
     return semantic_analysis(tree)[0]
 
 
-def semantic_analysis(tree: ast.AST) -> Tuple[List[SemanticFinding], Dict[str, object]]:
-    """(findings, coverage) for the module."""
-    graph = _Graph(tree)
+def semantic_analysis(
+    tree: ast.AST, inline: Callable[[], Optional[bool]] = lambda: None
+) -> Tuple[List[SemanticFinding], Dict[str, object]]:
+    """(findings, coverage) for the module. `inline()`: whether the target runs
+    comprehensions inline (Python 3.12+), None when not established."""
+    graph = _Graph(tree, inline)
     effects, callees, reasons, details = _with_effect(graph)
     coverage = _coverage(effects, reasons, details)
     if not graph.owner:

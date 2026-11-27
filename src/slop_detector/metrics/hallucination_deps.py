@@ -57,6 +57,30 @@ def known_import_names() -> FrozenSet[str]:
     )
 
 
+def namespace_import_names() -> FrozenSet[str]:
+    """Import names known_deps.yaml marks `namespace: true` under import_metadata: several
+    distributions install below them, so the name says nothing about a submodule."""
+    return _read_namespaces(str(KNOWN_DEPS_PATH))
+
+
+@lru_cache(maxsize=4)
+def _read_namespaces(path: str) -> FrozenSet[str]:
+    import yaml
+
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return frozenset()
+    meta = data.get("import_metadata") if isinstance(data, dict) else None
+    if not isinstance(meta, dict):
+        return frozenset()  # absent or malformed: no name is a namespace; categories unaffected
+    return frozenset(
+        str(name)
+        for name, entry in meta.items()
+        if isinstance(entry, dict) and entry.get("namespace") is True
+    )
+
+
 @dataclass
 class CategoryUsage:
     """Track usage of a specific import category."""

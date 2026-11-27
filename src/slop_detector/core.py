@@ -66,6 +66,7 @@ from slop_detector.models import (
 from slop_detector.path_facts import PathFacts, facts_for, path_facts
 from slop_detector.patterns import get_all_patterns
 from slop_detector.patterns.base import Issue
+from slop_detector.patterns.ignored_parameter import comprehension_inlining
 from slop_detector.patterns.registry import PatternRegistry
 from slop_detector.prioritization import ProjectPrioritizer
 from slop_detector.project_context import fingerprint_for_roots, project_context_scope
@@ -77,13 +78,21 @@ from slop_detector.suppression_handler import SuppressionHandler
 logger = logging.getLogger(__name__)
 
 
-def _semantic_channel(tree: ast.AST, skip) -> tuple:
+def _semantic_channel(tree: ast.AST, skip, file_path: str) -> tuple:
     """(findings, coverage). A failure leaves the file analysed and says so:
     no findings, state UNMEASURED; it is never read as "nothing found"."""
     if "patterns" in skip:
         return [], {"state": "SKIPPED"}
+    inlining: list = []
+
+    def inline():
+        # Read only when a comprehension snapshot needs the target's Python version.
+        if not inlining:
+            inlining.append(comprehension_inlining(file_path))
+        return inlining[0]
+
     try:
-        return semantic.semantic_analysis(tree)
+        return semantic.semantic_analysis(tree, inline)
     except Exception as e:  # RecursionError on a deep tree, an analysis defect
         logger.warning(f"Semantic channel failed: {e}")
         return [], {"state": "UNMEASURED", "error_type": type(e).__name__}
@@ -533,7 +542,7 @@ class SlopDetector:
         )
 
         locate(pattern_issues, tree, content)
-        semantic_findings, semantic_coverage = _semantic_channel(tree, skip)
+        semantic_findings, semantic_coverage = _semantic_channel(tree, skip, file_path)
         locate(semantic_findings, tree, content, name_symbol=False)
         claim_findings, claim_coverage = _claim_channel(tree, skip, facts, pattern_issues)
         slop_score, slop_status, warnings, deficit_breakdown = self._calculate_slop_status(

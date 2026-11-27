@@ -218,6 +218,30 @@ def _module_bindings(tree: ast.AST) -> Set[str]:
     return bound
 
 
+_COMPOUND = (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
+
+
+def _nested_module_bindings(tree: ast.AST) -> Set[str]:
+    """Names the module binds inside a top-level if / try / with / loop (a def, a class, an
+    import or an assignment): which value they hold depends on how the module ran, so a
+    builtin of that name may not be the builtin. Kept apart from _module_bindings, which
+    other rules read as the module's definite top-level names."""
+    bound: Set[str] = set()
+    stack = [node for node in getattr(tree, "body", []) if isinstance(node, _COMPOUND)]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound.add(node.id)
+        if not isinstance(node, ast.Lambda):
+            stack.extend(ast.iter_child_nodes(node))
+    return bound
+
+
 class DeclaredIntent:
     """What one module declares about its classes and methods."""
 
@@ -236,6 +260,7 @@ class DeclaredIntent:
         self._abstract: Set[ast.ClassDef] = {k for k in classes if self._declared_abstract(k)}
         self._name_refs, self._self_attr_refs, self._defined_in = _value_references(tree)
         self.module_bindings: Set[str] = _module_bindings(tree)
+        self.nested_module_bindings: Set[str] = _nested_module_bindings(tree)
         # Source lines, set by the first pattern that has the content.
         self.source_lines: Optional[list] = None
 

@@ -94,3 +94,12 @@ intent_patterns:
   cli: "command-line interface"
   cloud: "cloud service integration"
   security: "authentication or encryption"
+
+# Import names that are namespaces: several distributions install below them (google.cloud,
+# google.protobuf, azure.storage, ...). Knowing the top-level name says nothing about one
+# of its submodules. Kept apart from categories, which stay lists of names.
+import_metadata:
+  google:
+    namespace: true
+  azure:
+    namespace: true
