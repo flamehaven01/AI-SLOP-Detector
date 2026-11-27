@@ -40,7 +40,7 @@ The work order for `examples/demo_project` is reproduced in part below.
 | authority | read-only: no file of the target is changed, no code or test from it is run | none granted by the document: changes need the operator's approval for this work order |
 | code | the analyzed code of each item's span, with line numbers | none copied; each item names the span to open and the check to make first |
 | preconditions | none | P1-P4 (below), each starting `NOT-MEASURED` |
-| allowed | read, judge each item TP / FP / UNSURE | after P1-P4 pass: edit inside the item's span, add a test that proves the fix, reword a docstring for `claim_without_mechanism`; splitting across files or changing dependencies needs a decision first |
+| allowed | read, judge each item TP / FP / UNSURE | after P1-P3 pass: edit inside the item's span, add a test that proves the fix (run the target's tests only after P4 passes), reword a docstring for `claim_without_mechanism`; splitting across files or changing dependencies needs a decision first |
 
 Agent preconditions:
 
@@ -48,8 +48,8 @@ Agent preconditions:
 P1 the target repository is readable at the paths of this document NOT-MEASURED
 P2 sha256 of the file of every worked item equals its bound_to NOT-MEASURED
 P3 the operator approved changes to the target for this work order NOT-MEASURED
-P4 an approved test profile exists for PROVE NOT-MEASURED
-rule: each precondition starts NOT-MEASURED; any FAIL or NOT-MEASURED -> HOLD every item, do not partially proceed
+P4 an approved test profile exists (needed only to run the target's tests) NOT-MEASURED
+rule: each precondition starts NOT-MEASURED; P1-P3 FAIL or NOT-MEASURED -> HOLD every item, do not partially proceed; P4 FAIL or NOT-MEASURED -> run no test of the target (tests stay NOT-MEASURED); editing, snapshot and prove are still allowed
 ```
 
 The detector does not measure P1-P4; the agent or its operator does. Both
