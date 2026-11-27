@@ -1,0 +1,73 @@
+"""`snapshot` and `prove`: the before and after of one fix (service/prove.py).
+
+Exit codes of `prove`: 0 REVIEWABLE, 1 HOLD, 2 an input it refuses (no receipt).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+
+def _write(text: str, output: Optional[str]) -> None:
+    if output:
+        Path(output).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+
+def _markdown(receipt: Dict[str, Any]) -> str:
+    lines: List[str] = [
+        f"# Prove receipt: {receipt['acceptance']}",
+        "",
+        f"reasons: {', '.join(receipt['reasons']) or 'none'}",
+        "",
+        "| state | reason | rule | file | symbol |",
+        "|---|---|---|---|---|",
+    ]
+    lines += [
+        f"| {i['state']} | {i['reason']} | {i['rule']} | {i['file']} | {i['symbol']} |"
+        for i in receipt["items"]
+    ]
+    if receipt["new_items"]:
+        lines += ["", "new findings:"]
+        lines += [f"- {n['rule']} in {n['file']} (+{n['count']})" for n in receipt["new_items"]]
+    lines += ["", "tests: NOT_MEASURED", ""] + [f"- {limit}" for limit in receipt["limits"]]
+    return "\n".join(lines) + "\n"
+
+
+def run(command: str, argv: Sequence[str]) -> int:
+    from slop_detector.service.prove import ProveInputError, prove, take_snapshot
+
+    parser = argparse.ArgumentParser(prog=f"slop-detector {command}")
+    parser.add_argument("target", help="project directory")
+    parser.add_argument("-o", "--output", help="write to this file instead of stdout")
+    if command == "prove":
+        parser.add_argument("--before", required=True, help="snapshot taken before the fix")
+        parser.add_argument("--decisions", help="verify record (ai-slop-verify-record/1)")
+        parser.add_argument("--format", choices=("json", "md"), default="json")
+    args = parser.parse_args(list(argv))
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"[!] {target} is not a project directory", file=sys.stderr)
+        return 2
+    if command == "snapshot":
+        snap = take_snapshot(target)
+        _write(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", args.output)
+        print(f"snapshot {snap['self_digest']}", file=sys.stderr)
+        return 0
+    try:
+        receipt = prove(target, Path(args.before), Path(args.decisions) if args.decisions else None)
+    except ProveInputError as exc:
+        print(f"[!] {exc}", file=sys.stderr)
+        return 2
+    text = (
+        _markdown(receipt)
+        if args.format == "md"
+        else json.dumps(receipt, indent=1, ensure_ascii=False) + "\n"
+    )
+    _write(text, args.output)
+    return 0 if receipt["acceptance"] == "REVIEWABLE" else 1

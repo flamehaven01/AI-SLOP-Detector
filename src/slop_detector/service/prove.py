@@ -1,0 +1,475 @@
+"""Remediation proof: a snapshot before a fix, a receipt after it.
+
+A finding that disappeared is not proof of a fix. `prove` re-scans the target and
+compares it with the snapshot item by item (ai_report.prove_state), and tells a real
+fix from a suppression, a deleted or renamed function, a different measurement (a
+rule disabled, a file excluded or added, another environment), an unparsable file,
+a change that adds findings and a change made without the verify step.
+
+Nothing here analyzes code: the scan is ScanService (read-only), the items are the
+AI report /1 records. Nothing in the target is changed or run. REVIEWABLE means a
+candidate a person should review; the tool never says a fix is accepted.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import importlib.util
+import json
+import os
+from collections import Counter
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set
+
+from pydantic import ValidationError
+
+SNAPSHOT_SCHEMA = "ai-slop-proof-snapshot/1"
+VERIFY_SCHEMA = "ai-slop-verify-record/1"
+RECEIPT_SCHEMA = "ai-slop-prove-receipt/1"
+_SNAPSHOT_KEYS = frozenset(
+    {
+        "schema",
+        "truncated",
+        "items",
+        "inventory",
+        "excluded",
+        "measurement",
+        "environment",
+        "tests",
+        "suppressions",
+        "self_digest",
+    }
+)
+_SNAPSHOT_TYPES = {
+    "items": list,
+    "inventory": dict,
+    "excluded": list,
+    "measurement": dict,
+    "environment": dict,
+    "tests": dict,
+    "suppressions": dict,
+}
+_DECISIONS = frozenset({"ACK", "REJECT", "UNSURE"})
+_PARSERS = (
+    "tree_sitter_javascript",
+    "tree_sitter_typescript",
+    "tree_sitter_go",
+    "tree_sitter_rust",
+)
+_SKIP_DIRS = frozenset(
+    {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "build", "dist"}
+)
+_TEST_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs")
+LIMITS = [
+    "self_digest checks that the snapshot is intact, not who made it",
+    "a snapshot of another directory with the same file paths is compared as this project",
+    "tests are not run: behavior and final acceptance are decided outside the tool",
+    "a test file that changed is held for review; a weakened assertion is not judged",
+]
+
+
+class ProveInputError(Exception):
+    """An input `prove` refuses: no receipt is written."""
+
+
+def _digest(body: Dict[str, Any]) -> str:
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _test_files(root: Path) -> Dict[str, str]:
+    """Test files of the project (path facts), path -> SHA-256."""
+    from slop_detector.path_facts import facts_for
+
+    found: Dict[str, str] = {}
+    for current, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not d.startswith("."))
+        for name in sorted(files):
+            path = Path(current) / name
+            if path.suffix in _TEST_SUFFIXES and facts_for(path, root).is_test:
+                found[path.relative_to(root).as_posix()] = _sha256(path)
+    return found
+
+
+def _environment(root: Path) -> Dict[str, Any]:
+    from slop_detector.import_providers import find_target_environment
+
+    target = find_target_environment((root,))
+    return {
+        "parsers": {name: importlib.util.find_spec(name) is not None for name in _PARSERS},
+        "target_environment": target.fingerprint if target is not None else None,
+        "target_python": target.python_version if target is not None else None,
+    }
+
+
+def _inventory_entry(f: Any, language: str, parse_error: bool) -> Dict[str, Any]:
+    """One analyzed file. Measured as core.py counts it for the cache: parsed, no rule
+    raised, the semantic channel not UNMEASURED, the claim channel fully measured (a
+    channel that failed hides what it would find)."""
+    from slop_detector.claim_findings import fully_measured
+
+    semantic = (getattr(f, "semantic_coverage", None) or {}).get("state")
+    measured = (
+        not parse_error
+        and not getattr(f, "pattern_errors", None)
+        and semantic != "UNMEASURED"
+        and fully_measured(getattr(f, "claim_coverage", None) or {})
+    )
+    return {
+        "sha256": getattr(f, "source_sha256", "") or "",
+        "language": language,
+        "measured": measured,
+        "semantic": semantic,
+    }
+
+
+def _suppression_entry(f: Any) -> Optional[Dict[str, Any]]:
+    """The file's suppressions: ledger entries (rule, the function they sit in, fp:) and
+    @slop.ignore functions. By function, not by count per file: a suppression moved from
+    one function to another is a new one where it lands."""
+    entries = getattr(f, "suppression_ledger", None) or []
+    spans = _symbols(Path(f.file_path)) if entries else None
+    ledger = [
+        [e.matched_rule, _enclosing(spans, e.suppressed_line), bool(e.declared_false_positive)]
+        for e in entries
+    ]
+    ignored = sorted(i.name for i in getattr(f, "ignored_functions", None) or [])
+    return {"ledger": sorted(ledger), "ignored": ignored} if ledger or ignored else None
+
+
+def take_snapshot(target: Path) -> Dict[str, Any]:
+    """The full, read-only state a later `prove` compares with."""
+    from slop_detector.ai_report import build_records, validate
+    from slop_detector.core_project import is_parse_error
+    from slop_detector.history import measurement_provenance
+    from slop_detector.report_view import build_report_view, short_path
+    from slop_detector.service.scan import ScanRequest, ScanService, WritePolicy
+
+    root = Path(target).resolve()
+    outcome = ScanService().run(
+        ScanRequest(target=root, mode="project", writes=WritePolicy.READ_ONLY)
+    )
+    result = outcome.result
+    records = build_records(build_report_view(result))
+    validate(records)
+    header = records[0]
+    inventory: Dict[str, Dict[str, Any]] = {}
+    suppressions: Dict[str, Dict[str, Any]] = {}
+    groups = (
+        ("python", result.file_results),
+        ("javascript", result.js_file_results),
+        ("go", result.go_file_results),
+        ("rust", result.rust_file_results),
+    )
+    for language, files in groups:
+        for f in files:
+            rel = short_path(f.file_path, str(root))
+            inventory[rel] = _inventory_entry(f, language, is_parse_error(f))
+            hidden = _suppression_entry(f)
+            if hidden:
+                suppressions[rel] = hidden
+    excluded = (getattr(result, "scan_coverage", None) or {}).get("excluded", {})
+    snapshot = {
+        "schema": SNAPSHOT_SCHEMA,
+        "truncated": header["truncated"],
+        "items": records[1:],
+        "inventory": inventory,
+        "excluded": sorted(str(p) for p in excluded.get("files", [])),
+        "measurement": {
+            "fingerprint": measurement_provenance(outcome.config, root).measurement_fingerprint,
+            "version": header["version"],
+            "engine": header["engine"],
+            "channels": header["measurement"],
+        },
+        "environment": _environment(root),
+        "tests": _test_files(root),
+        "suppressions": suppressions,
+    }
+    snapshot["self_digest"] = _digest(snapshot)
+    return snapshot
+
+
+def _check_shape(snap: Any) -> None:
+    """Schema, keys, self_digest, not truncated, field types; ProveInputError otherwise."""
+    if not isinstance(snap, dict) or snap.get("schema") != SNAPSHOT_SCHEMA:
+        raise ProveInputError(f"not an {SNAPSHOT_SCHEMA} snapshot")
+    if set(snap) != _SNAPSHOT_KEYS:
+        raise ProveInputError("the snapshot does not have the snapshot keys")
+    if snap["self_digest"] != _digest({k: v for k, v in snap.items() if k != "self_digest"}):
+        raise ProveInputError("the snapshot does not match its self_digest")
+    if snap["truncated"]:
+        raise ProveInputError("the snapshot is truncated")
+    if not all(isinstance(snap[k], t) for k, t in _SNAPSHOT_TYPES.items()) or not all(
+        isinstance(v, dict)
+        and isinstance(v.get("sha256"), str)
+        and isinstance(v.get("measured"), bool)
+        for v in snap["inventory"].values()
+    ):
+        raise ProveInputError("a snapshot field has the wrong type")
+
+
+def load_snapshot(path: Path) -> Dict[str, Any]:
+    """A snapshot, or ProveInputError when it cannot be compared with."""
+    from slop_detector.ai_report import Record
+
+    try:
+        snap = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ProveInputError(f"snapshot not readable: {exc}") from exc
+    _check_shape(snap)
+    try:
+        for record in snap["items"]:
+            Record.model_validate(record)
+    except ValidationError as exc:
+        raise ProveInputError(f"a snapshot item failed its schema: {exc.error_count()}") from exc
+    ids = [r["id"] for r in snap["items"]]
+    if len(set(ids)) != len(ids):
+        raise ProveInputError("the snapshot has two items with one id")
+    return snap
+
+
+def load_decisions(path: Path, before: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
+    """id -> decision of a verify record bound to `before`, or ProveInputError."""
+    try:
+        record = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ProveInputError(f"verify record not readable: {exc}") from exc
+    if not isinstance(record, dict) or record.get("schema") != VERIFY_SCHEMA:
+        raise ProveInputError(f"not an {VERIFY_SCHEMA} record")
+    if record.get("before_snapshot_sha256") != before["self_digest"]:
+        raise ProveInputError("the verify record is for another snapshot")
+    known = {r["id"] for r in before["items"]}
+    decisions: Dict[str, Dict[str, str]] = {}
+    entries = record.get("decisions")
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ProveInputError("decisions must be a list of {id, decision, reason}")
+    for entry in entries:
+        _check_decision(entry, known, decisions)
+        decisions[entry["id"]] = entry
+    return decisions
+
+
+def _check_decision(entry: Dict[str, Any], known: Set[str], seen: Dict[str, Any]) -> None:
+    item_id = entry.get("id")
+    if item_id in seen:
+        raise ProveInputError(f"two decisions for {item_id}")
+    if item_id not in known:
+        raise ProveInputError(f"{item_id} is not an item of the snapshot")
+    if entry.get("decision") not in _DECISIONS or not str(entry.get("reason") or "").strip():
+        raise ProveInputError(f"{item_id}: a decision needs ACK, REJECT or UNSURE and a reason")
+
+
+def _symbols(path: Path) -> Optional[Dict[str, tuple]]:
+    """Qualified function and class names of a Python file -> (first, last line); None
+    when unparsable."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    names: Dict[str, tuple] = {}
+    stack = [(tree, "")]
+    while stack:
+        node, prefix = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                first = min([child.lineno] + [d.lineno for d in child.decorator_list])
+                names[prefix + child.name] = (first, getattr(child, "end_lineno", child.lineno))
+                stack.append((child, prefix + child.name + "."))
+            else:
+                stack.append((child, prefix))
+    return names
+
+
+def _enclosing(spans: Optional[Dict[str, tuple]], line: int) -> str:
+    """The innermost function or class holding `line` (`<module>` for none)."""
+    holding = [
+        (first, name) for name, (first, last) in (spans or {}).items() if first <= line <= last
+    ]
+    return max(holding)[1] if holding else "<module>"
+
+
+def _comparable(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
+    """What makes the two measurements different (empty: comparable)."""
+    changes = []
+    if before["measurement"]["fingerprint"] != after["measurement"]["fingerprint"]:
+        changes.append("configuration, detector or engine")
+    if set(before["inventory"]) != set(after["inventory"]):
+        changes.append("analyzed files")
+    if before["environment"] != after["environment"]:
+        changes.append("environment")
+    return changes
+
+
+def _suppressed(
+    rec: Dict[str, Any], before: Dict[str, Any], after: Dict[str, Any]
+) -> Optional[str]:
+    """`suppressed` / `fp_declared_pending_review` when the re-scan hides the item's rule
+    in its function more often than before, or newly ignores its function."""
+
+    def counts(snap):
+        entry = snap["suppressions"].get(rec["file"], {})
+        rules = Counter(
+            (rule, fp)
+            for rule, symbol, fp in entry.get("ledger", [])
+            if rule == rec["rule"] and symbol == rec["symbol"]
+        )
+        return rules, set(entry.get("ignored", []))
+
+    (rb, ib), (ra, ia) = counts(before), counts(after)
+    if ra[(rec["rule"], True)] > rb[(rec["rule"], True)]:
+        return "fp_declared_pending_review"
+    if ra[(rec["rule"], False)] > rb[(rec["rule"], False)]:
+        return "suppressed"
+    if rec["symbol"].split(".")[0] in ia - ib:
+        return "suppressed"
+    return None
+
+
+def _not_comparable_item(rec, before, after, root) -> Optional[str]:
+    """Why the item cannot be compared at all: not measured, hidden, or no symbol."""
+    now = after["inventory"].get(rec["file"])
+    if now is None or not now["measured"]:
+        return "not_measured"
+    hidden = _suppressed(rec, before, after)
+    if hidden:
+        return hidden
+    if not rec["file"].endswith(".py"):
+        return "symbol_unverifiable"
+    names = _symbols(root / rec["file"])
+    if names is None or (rec["symbol"] != "<module>" and rec["symbol"] not in names):
+        return "symbol_removed"
+    return None
+
+
+def _item_state(rec, before, after, root, changes):
+    from slop_detector.ai_report import prove_state
+
+    blocked = _not_comparable_item(rec, before, after, root)
+    if blocked:
+        return "HOLD", blocked
+    rel = rec["file"]
+    now = after["inventory"][rel]
+    state = prove_state(before["items"], after["items"], rec["id"], True)
+    if state == "PERSISTS":
+        moved = rec["id"] not in {r["id"] for r in after["items"]}
+        return "PERSISTS", "moved" if moved else "same_id"
+    if state == "HOLD":
+        reworded = any(r["cause_key"] == rec["cause_key"] for r in after["items"])
+        return "HOLD", "reworded" if reworded else "ambiguous"
+    if before["inventory"].get(rel, {}).get("sha256") == now["sha256"]:
+        return "HOLD", "file_unchanged"
+    if changes:
+        return "HOLD", "measurement_changed"
+    return "FIXED_CANDIDATE", "finding_gone"
+
+
+def _newly_unmeasured(before, after) -> List[str]:
+    """Files the re-scan did not fully measure that were measured before, or are new."""
+    return sorted(
+        rel
+        for rel, entry in after["inventory"].items()
+        if not entry["measured"] and before["inventory"].get(rel, {}).get("measured", True)
+    )
+
+
+def _changed_files(before, after) -> Set[str]:
+    files = set(before["inventory"]) | set(after["inventory"])
+    return {
+        f
+        for f in files
+        if before["inventory"].get(f, {}).get("sha256")
+        != after["inventory"].get(f, {}).get("sha256")
+    }
+
+
+def _decision_reasons(items, decisions, before, changed) -> tuple:
+    reasons, rejected = [], []
+    by_file: Dict[str, List[str]] = {}
+    for rec in before["items"]:
+        by_file.setdefault(rec["file"], []).append(rec["id"])
+    acked_files = {
+        r["file"] for r in before["items"] if decisions.get(r["id"], {}).get("decision") == "ACK"
+    }
+    for rec in before["items"]:
+        decision = decisions.get(rec["id"], {}).get("decision")
+        if decision == "REJECT":
+            if rec["file"] in changed:
+                reasons.append("rejected_but_changed")
+            else:
+                rejected.append(rec["id"])
+        elif decision == "UNSURE":
+            reasons.append("unsure")
+        elif decision is None and items[rec["id"]]["state"] != "PERSISTS":
+            reasons.append("unverified_change")
+    if changed - acked_files:
+        reasons.append("unrelated_change")
+    return reasons, sorted(rejected)
+
+
+def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None) -> Dict[str, Any]:
+    """The receipt of a re-scan of `target` against the snapshot at `before_path`."""
+    root = Path(target).resolve()
+    before = load_snapshot(before_path)
+    decisions = load_decisions(decisions_path, before) if decisions_path is not None else None
+    after = take_snapshot(root)
+    if before["inventory"] and not set(before["inventory"]) & set(after["inventory"]):
+        raise ProveInputError("the snapshot is of another project (no analyzed file in common)")
+    changes = _comparable(before, after)
+    items = {}
+    for rec in before["items"]:
+        state, reason = _item_state(rec, before, after, root, changes)
+        items[rec["id"]] = {
+            "id": rec["id"],
+            "rule": rec["rule"],
+            "file": rec["file"],
+            "symbol": rec["symbol"],
+            "state": state,
+            "reason": reason,
+        }
+    count_before = Counter(r["semantic_key"] for r in before["items"])
+    count_after = Counter(r["semantic_key"] for r in after["items"])
+    sample = {r["semantic_key"]: r for r in after["items"]}
+    new_items = [
+        {
+            "semantic_key": k,
+            "rule": sample[k]["rule"],
+            "file": sample[k]["file"],
+            "count": n - count_before[k],
+        }
+        for k, n in sorted(count_after.items())
+        if n > count_before[k]
+    ]
+    reasons: List[str] = []
+    if not any(i["state"] == "FIXED_CANDIDATE" for i in items.values()):
+        reasons.append("no_fix")
+    reasons += [i["reason"] for i in items.values() if i["state"] == "HOLD"]
+    if new_items:
+        reasons.append("regression")
+    if changes:
+        reasons.append("measurement_changed")
+    if _newly_unmeasured(before, after):
+        reasons.append("not_measured")  # what the change added there was not looked at
+    if before["tests"] != after["tests"]:
+        reasons.append("tests_changed")
+    rejected: List[str] = []
+    if decisions is not None:
+        extra, rejected = _decision_reasons(items, decisions, before, _changed_files(before, after))
+        reasons += extra
+    reasons = sorted(set(reasons))
+    return {
+        "schema": RECEIPT_SCHEMA,
+        "before_sha256": before["self_digest"],
+        "acceptance": "HOLD" if reasons else "REVIEWABLE",
+        "reasons": reasons,
+        "items": list(items.values()),
+        "new_items": new_items,
+        "measurement_changes": changes,
+        "rejected": rejected,
+        "tests": "NOT_MEASURED",
+        "limits": LIMITS,
+    }

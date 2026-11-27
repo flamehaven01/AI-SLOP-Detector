@@ -355,6 +355,10 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         return _run_sweep_command(argv_list[1:])
     if argv_list and argv_list[0] == "impact":
         return _run_impact_command(argv_list[1:])
+    if argv_list and argv_list[0] in ("snapshot", "prove"):
+        from slop_detector.cli_prove import run as run_prove_command
+
+        return run_prove_command(argv_list[0], argv_list[1:])
     if argv_list and argv_list[0] == "telemetry":
         return _run_telemetry_command(argv_list[1:])
     if argv_list and argv_list[0] == "mcp":
