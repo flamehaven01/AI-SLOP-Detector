@@ -104,7 +104,37 @@ validation results (v3.20).
 
 Each step moves on when its acceptance check passes, not on a date.
 
-### v3.20 — JS/TS hollow analysis (now)
+### v3.20 — Reliability, shared core and independent validation (now)
+
+Before another analyzer is added, make the one that exists cheaper, more
+reliable and measured on code it was not built on.
+
+- **Independent validation, first results**: the public benchmark for the
+  Python rules and the private holdout (below), labels by at least two people,
+  measured against the released 3.19.0 detector and published with their
+  limits. With fewer labelers the scope shrinks; other models do not replace
+  people.
+- **Shared analysis**: facts every rule needs (the walk of each function, the
+  parsed module) computed once and read by all, extending the existing AST
+  index. A change that only saves work changes no finding.
+- **Detection reliability**: observed defects fixed with tests that fail first
+  (a suppression comment on a line that also holds a string literal is missed;
+  an import whose name differs from its distribution's name can be reported as
+  phantom).
+- **Older surfaces**: options that predate the fix loop or work around it get a
+  deprecation notice; `--fix` patches that only turn one finding into another
+  are withdrawn.
+- **People and agents**: finding ids in the human reports, and the VS Code
+  extension shows the snapshot, the decisions and the receipt the loop already
+  writes, without judging anything itself.
+
+**Acceptance:** optimization commits change no finding on the replay corpus
+and report time and memory before and after under the same conditions (cold
+and warm cache, same files); detection commits change only the intended
+findings, each read in its source; validation results are published with how
+they were made.
+
+### v3.21 — JS/TS hollow analysis
 
 Bring the Python hollow review concepts (success without effect, input never
 used, failure reported as success, promises the body cannot keep) to JS/TS on
@@ -116,7 +146,7 @@ report keeps saying which reader ran.
 in its source, genuine implementations not flagged, and the regex-era false
 alarms not replaced by new ones.
 
-### v3.21 — Go structural analysis (L0 to L1)
+### v3.22 — Go structural analysis (L0 to L1)
 
 Connect tree-sitter-go, which the `[go]` extra already installs, and move the
 applicable Go rules from text to structure (ignored errors, empty functions,
@@ -127,7 +157,7 @@ Type information (go/types) is prepared as a later, optional mode.
 **Acceptance:** the parser path is used for real files, every existing Go
 contract is preserved, and false alarms are compared against the regex reader.
 
-### v3.22 and later — semantic deepening
+### v3.23 and later — semantic deepening
 
 Optional type, symbol, control-flow and effect evidence for JS/TS and Go where
 it measurably improves findings. Rust deepens when there is demand and the
