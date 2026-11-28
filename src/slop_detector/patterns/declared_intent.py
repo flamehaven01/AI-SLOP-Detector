@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import Dict, Optional, Set, Union
+from typing import Dict, List, Optional, Set, Union
 
 from slop_detector.ast_index import walk_nodes
 
@@ -227,7 +227,7 @@ def _nested_module_bindings(tree: ast.AST) -> Set[str]:
     builtin of that name may not be the builtin. Kept apart from _module_bindings, which
     other rules read as the module's definite top-level names."""
     bound: Set[str] = set()
-    stack = [node for node in getattr(tree, "body", []) if isinstance(node, _COMPOUND)]
+    stack: List[ast.AST] = [n for n in getattr(tree, "body", []) if isinstance(n, _COMPOUND)]
     while stack:
         node = stack.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

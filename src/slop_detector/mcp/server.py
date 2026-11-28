@@ -14,7 +14,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, overload
 
 from slop_detector import __version__
 from slop_detector.api.models import AgentFileResponse, AgentProjectResponse, AgentSurfaceManifest
@@ -66,6 +66,14 @@ _TOOLS = {
 
 class _OutsideRootError(Exception):
     pass
+
+
+@overload
+def _inside(raw: str, root: Optional[Path]) -> Path: ...
+
+
+@overload
+def _inside(raw: Optional[str], root: Optional[Path]) -> Optional[Path]: ...
 
 
 def _inside(raw: Optional[str], root: Optional[Path]) -> Optional[Path]:

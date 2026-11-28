@@ -149,5 +149,6 @@ module = [
     "yaml", "radon.*", "jwt",
     "tree_sitter", "tree_sitter_javascript", "tree_sitter_typescript",
     "xgboost", "sklearn.*", "numpy", "datasets",
+    "mcp.*",
 ]
 ignore_missing_imports = true

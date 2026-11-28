@@ -190,7 +190,7 @@ def take_snapshot(target: Path) -> Dict[str, Any]:
     outcome = ScanService().run(
         ScanRequest(target=root, mode="project", writes=WritePolicy.READ_ONLY)
     )
-    result = outcome.result
+    result: Any = outcome.result  # a project scan: a ProjectAnalysis
     records = build_records(build_report_view(result))
     validate(records)
     header = records[0]
@@ -365,7 +365,7 @@ def _symbols(path: Path) -> Optional[Dict[str, tuple]]:
     except (OSError, SyntaxError, ValueError):
         return None
     names: Dict[str, tuple] = {}
-    stack = [(tree, "")]
+    stack: List[tuple] = [(tree, "")]
     while stack:
         node, prefix = stack.pop()
         for child in ast.iter_child_nodes(node):
