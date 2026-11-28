@@ -205,13 +205,51 @@ def _check_shape(snap: Any) -> None:
         raise ProveInputError("the snapshot does not match its self_digest")
     if snap["truncated"]:
         raise ProveInputError("the snapshot is truncated")
-    if not all(isinstance(snap[k], t) for k, t in _SNAPSHOT_TYPES.items()) or not all(
+    if not all(isinstance(snap[k], t) for k, t in _SNAPSHOT_TYPES.items()) or not _fields_used(
+        snap
+    ):
+        raise ProveInputError("a snapshot field has the wrong type")
+
+
+def _fields_used(snap: Dict[str, Any]) -> bool:
+    """The nested values `prove` reads have the types it reads them as."""
+    inventory = all(
         isinstance(v, dict)
         and isinstance(v.get("sha256"), str)
         and isinstance(v.get("measured"), bool)
         for v in snap["inventory"].values()
-    ):
-        raise ProveInputError("a snapshot field has the wrong type")
+    )
+    hidden = all(
+        isinstance(v, dict)
+        and isinstance(v.get("ignored", []), list)
+        and all(isinstance(e, list) and len(e) == 3 for e in v.get("ledger", []))
+        for v in snap["suppressions"].values()
+    )
+    tests = all(isinstance(v, str) for v in snap["tests"].values())
+    return (
+        inventory and hidden and tests and isinstance(snap["measurement"].get("fingerprint"), str)
+    )
+
+
+def check_output(path: Path) -> None:
+    """Refuse to overwrite an existing file that is not a snapshot or a receipt (told by its
+    form: the schema, or the receipt heading), so a mistyped -o never replaces source or
+    configuration."""
+    target = Path(path)
+    if not target.exists():
+        return
+    try:
+        text = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ProveInputError(f"{target} exists and is not a snapshot or receipt: {exc}") from exc
+    if text.startswith("# Prove receipt:"):
+        return
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if not (isinstance(data, dict) and data.get("schema") in (SNAPSHOT_SCHEMA, RECEIPT_SCHEMA)):
+        raise ProveInputError(f"{target} exists and is not a snapshot or receipt; not overwritten")
 
 
 def load_snapshot(path: Path) -> Dict[str, Any]:
@@ -257,6 +295,8 @@ def load_decisions(path: Path, before: Dict[str, Any]) -> Dict[str, Dict[str, st
 
 def _check_decision(entry: Dict[str, Any], known: Set[str], seen: Dict[str, Any]) -> None:
     item_id = entry.get("id")
+    if not isinstance(item_id, str):
+        raise ProveInputError("a decision needs an item id (a string)")
     if item_id in seen:
         raise ProveInputError(f"two decisions for {item_id}")
     if item_id not in known:
@@ -309,24 +349,13 @@ def _comparable(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
 def _suppressed(
     rec: Dict[str, Any], before: Dict[str, Any], after: Dict[str, Any]
 ) -> Optional[str]:
-    """`suppressed` / `fp_declared_pending_review` when the re-scan hides the item's rule
-    in its function more often than before, or newly ignores its function."""
+    """`suppressed` when the re-scan newly ignores the item's function (@slop.ignore).
+    Suppression comments are judged once the finding is gone (_gone_unless_suppressed)."""
 
-    def counts(snap):
-        entry = snap["suppressions"].get(rec["file"], {})
-        rules = Counter(
-            (rule, fp)
-            for rule, symbol, fp in entry.get("ledger", [])
-            if rule == rec["rule"] and symbol == rec["symbol"]
-        )
-        return rules, set(entry.get("ignored", []))
+    def ignored(snap):
+        return set(snap["suppressions"].get(rec["file"], {}).get("ignored", []))
 
-    (rb, ib), (ra, ia) = counts(before), counts(after)
-    if ra[(rec["rule"], True)] > rb[(rec["rule"], True)]:
-        return "fp_declared_pending_review"
-    if ra[(rec["rule"], False)] > rb[(rec["rule"], False)]:
-        return "suppressed"
-    if rec["symbol"].split(".")[0] in ia - ib:
+    if rec["symbol"].split(".")[0] in ignored(after) - ignored(before):
         return "suppressed"
     return None
 
@@ -370,15 +399,37 @@ def _item_state(rec, before, after, root, changes):
         return "HOLD", "file_unchanged"
     if changes:
         return "HOLD", "measurement_changed"
+    return _gone_unless_suppressed(rec, after)
+
+
+def _gone_unless_suppressed(rec, after) -> tuple:
+    """A finding that is gone while its function still suppresses the same rule: the
+    suppression may be the one that hides it (moved within the function, the count kept),
+    which the ledger cannot tell apart, so it is held."""
+    entry = after["suppressions"].get(rec["file"], {})
+    kept = [
+        fp
+        for rule, symbol, fp in entry.get("ledger", [])
+        if (rule, symbol) == (rec["rule"], rec["symbol"])
+    ]
+    if kept:
+        return "HOLD", "fp_declared_pending_review" if any(kept) else "suppressed"
     return "FIXED_CANDIDATE", "finding_gone"
 
 
 def _newly_unmeasured(before, after) -> List[str]:
-    """Files the re-scan did not fully measure that were measured before, or are new."""
+    """Files the re-scan did not fully measure that were measured before, are new, or
+    changed (a change to a file nothing can measure was not looked at). An unmeasured file
+    that did not change holds nothing."""
+
+    def unseen(rel, entry):
+        was = before["inventory"].get(rel)
+        return was is None or was["measured"] or was["sha256"] != entry["sha256"]
+
     return sorted(
         rel
         for rel, entry in after["inventory"].items()
-        if not entry["measured"] and before["inventory"].get(rel, {}).get("measured", True)
+        if not entry["measured"] and unseen(rel, entry)
     )
 
 

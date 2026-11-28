@@ -212,7 +212,7 @@ def _project_config_inside(project: Path, root: Optional[Path]) -> None:
 
 
 def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    from slop_detector.service.prove import take_snapshot
+    from slop_detector.service.prove import ProveInputError, check_output, take_snapshot
 
     project = _inside(arguments["project_path"], root)
     output = _inside(arguments["output"], root)
@@ -221,6 +221,10 @@ def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]
             {"error": "project_not_found", "project_path": str(project)}, is_error=True
         )
     _project_config_inside(project, root)
+    try:
+        check_output(output)
+    except ProveInputError as exc:
+        return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
     snap = take_snapshot(project)
     output.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return _tool_result(

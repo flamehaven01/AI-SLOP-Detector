@@ -528,9 +528,14 @@ def _null_inventory(snap):
     return _redigest(snap)
 
 
+def _empty_measurement(snap):
+    snap["measurement"] = {}
+    return _redigest(snap)
+
+
 @pytest.mark.parametrize(
     "tamper",
-    [_break_schema, _break_digest, _duplicate_id, _truncated, _null_inventory],
+    [_break_schema, _break_digest, _duplicate_id, _truncated, _null_inventory, _empty_measurement],
     ids=lambda f: f.__name__,
 )
 def test_b11_an_invalid_snapshot_is_refused(proj, tamper):
@@ -553,7 +558,8 @@ def test_b11_a_snapshot_of_another_project_is_refused(proj, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "problem", ["digest", "unknown_id", "duplicate_id", "no_reason", "not_a_dict"]
+    "problem",
+    ["digest", "unknown_id", "duplicate_id", "no_reason", "not_a_dict", "id_not_a_string"],
 )
 def test_b11_an_invalid_verify_record_is_refused(proj, problem):
     before = _snapshot(proj)
@@ -567,6 +573,8 @@ def test_b11_an_invalid_verify_record_is_refused(proj, problem):
         record["decisions"].append(dict(record["decisions"][0]))
     elif problem == "not_a_dict":
         record["decisions"] = ["ACK"]
+    elif problem == "id_not_a_string":
+        record["decisions"][0]["id"] = ["x"]
     else:
         record["decisions"][0]["reason"] = ""
     decisions.write_text(json.dumps(record), encoding="utf-8")
@@ -638,3 +646,96 @@ def test_the_snapshot_does_not_follow_a_link_out_of_the_project(proj, tmp_path):
     snap = _snap(_snapshot(proj))
     assert "tests/test_loader.py" in snap["tests"]
     assert not any(path.startswith("tests_linked/") for path in snap["tests"])
+
+
+# -- found by review on real-repository runs -----------------------------------------
+
+_TWO_EXCEPTS = (
+    "def process(path):\n"
+    "    try:\n        a = open(path).read()\n"
+    "    # slop-disable-next-line bare_except\n    except:\n        a = ''\n"
+    "    try:\n        b = int(a)\n    except:\n        b = 0\n"
+    "    return a, b\n"
+)
+
+
+def test_b4_a_suppression_moved_within_one_function_is_not_a_fix(proj):
+    (proj / "app/two.py").write_text(_TWO_EXCEPTS, encoding="utf-8")
+    before = _snapshot(proj)
+    _edit(
+        proj,
+        "app/two.py",
+        "    # slop-disable-next-line bare_except\n    except:\n        a = ''",
+        "    except OSError:\n        a = ''",
+    )
+    _edit(
+        proj,
+        "app/two.py",
+        "    except:\n        b = 0",
+        "    # slop-disable-next-line bare_except\n    except:\n        b = 0",
+    )
+    receipt = _prove(proj, before)
+    held = [(i["state"], i["reason"]) for i in receipt["items"] if i["file"] == "app/two.py"]
+    assert held == [("HOLD", "suppressed")]
+    assert receipt["acceptance"] == "HOLD"
+
+
+def test_b6_a_changed_file_that_stays_unmeasured_is_held(proj):
+    (proj / "app/broken.py").write_text("def f(:\n    pass\n", encoding="utf-8")
+    before = _snapshot(proj)
+    _fix_loader(proj)
+    (proj / "app/broken.py").write_text(
+        "def f(:\n    try:\n        x()\n    except:\n        pass\n", encoding="utf-8"
+    )
+    receipt = _prove(proj, before)
+    assert receipt["acceptance"] == "HOLD" and "not_measured" in receipt["reasons"]
+
+
+def test_b6_an_unmeasured_file_that_did_not_change_does_not_block(proj):
+    (proj / "app/broken.py").write_text("def f(:\n    pass\n", encoding="utf-8")
+    before = _snapshot(proj)
+    _fix_loader(proj)
+    assert _prove(proj, before)["acceptance"] == "REVIEWABLE"
+
+
+@pytest.mark.parametrize("command", ["snapshot", "prove"])
+def test_an_output_path_never_overwrites_a_source_file(proj, command):
+    before = _snapshot(proj)
+    source = proj / "app/store.py"
+    text = source.read_text(encoding="utf-8")
+    argv = [command, str(proj), "-o", str(source)] + (
+        ["--before", str(before)] if command == "prove" else []
+    )
+    assert _run(argv) == 2
+    assert source.read_text(encoding="utf-8") == text
+
+
+def test_a_snapshot_or_receipt_file_may_be_written_again(proj):
+    before = _snapshot(proj)
+    assert _run(["snapshot", str(proj), "-o", str(before)]) == 0
+    out = proj.parent / "receipt.md"
+    for _ in range(2):
+        assert (
+            _run(["prove", str(proj), "--before", str(before), "--format", "md", "-o", str(out)])
+            == 1
+        )
+
+
+def test_b4_a_suppression_kept_in_another_function_does_not_block_a_fix(proj):
+    kept = (
+        "\n\ndef load_text(path):\n    try:\n        return open(path).read()\n"
+        "    # slop-disable-next-line bare_except\n    except:\n        return ''\n"
+    )
+    (proj / "app/loader.py").write_text(FILES["app/loader.py"] + kept, encoding="utf-8")
+    before = _snapshot(proj)
+    _edit(
+        proj,
+        "app/loader.py",
+        "    except:\n        return {}",
+        "    except (OSError, ValueError):\n        return {}",
+    )
+    receipt = _prove(proj, before)
+    assert [
+        (i["state"], i["reason"]) for i in receipt["items"] if (i["rule"], i["file"]) == LOADER
+    ] == [("FIXED_CANDIDATE", "finding_gone")]
+    assert receipt["acceptance"] == "REVIEWABLE"

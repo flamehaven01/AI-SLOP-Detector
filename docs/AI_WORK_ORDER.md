@@ -170,10 +170,12 @@ slop-detector prove . --before before.json --decisions verify.json   # with the 
 ```
 
 Both commands are read-only: they write no cache or history and run nothing in
-the project. `prove` exits 0 when the receipt is `REVIEWABLE`, 1 when it is
-`HOLD`, and 2 when it refuses an input (a snapshot that is malformed, truncated,
-edited without its digest, or of a project with no file in common; a verify
-record for another snapshot); then no receipt is written.
+the project; the only file they write is the `-o` output, and an existing file
+there is replaced only when it is a snapshot or a receipt. `prove` exits 0 when
+the receipt is `REVIEWABLE`, 1 when it is `HOLD`, and 2 when it refuses an input
+(a snapshot that is malformed, truncated, edited without its digest, or of a
+project with no file in common; a verify record for another snapshot; an `-o`
+path that is an existing file of another kind); then no receipt is written.
 
 Reading the receipt:
 
@@ -186,20 +188,21 @@ Reading the receipt:
   |---|---|---|
   | `FIXED_CANDIDATE` | `finding_gone` | the finding is gone from code that changed, measured the same way |
   | `PERSISTS` | `same_id` / `moved` | the finding is still there |
-  | `HOLD` | `suppressed` | a new suppression comment or `@slop.ignore` covers it |
+  | `HOLD` | `suppressed` | a new suppression comment or `@slop.ignore` covers it, or its function still suppresses the same rule (a suppression moved inside the function cannot be told from a kept one, so a real fix next to one is held too) |
   | `HOLD` | `fp_declared_pending_review` | a new `fp:` declaration covers it; a person decides |
   | `HOLD` | `symbol_removed` | its function or class was deleted or renamed |
   | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it |
   | `HOLD` | `file_unchanged` | the finding is gone but its file did not change |
   | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed |
   | `HOLD` | `reworded` / `ambiguous` | the same violation is still there, or which copy went is unknown |
-  | `HOLD` | `symbol_unverifiable` | a JS/TS, Go or Rust item: whether its function still exists is not checked |
+  | `HOLD` | `symbol_unverifiable` | a JS/TS, Go or Rust finding is gone, but whether its function still exists is not checked |
 
 - `reasons`: why the work is held: `no_fix`, the item reasons above,
   `regression` (new findings; `new_items` counts them per finding, so the same
   problem once more counts), `measurement_changed`, `not_measured` (a file
-  measured before, or a new one, could not be fully measured now: what changed
-  there was not looked at), `tests_changed` (a test file changed:
+  measured before, a new one, or a changed one could not be fully measured now:
+  what changed there was not looked at; an unmeasured file that did not change
+  holds nothing), `tests_changed` (a test file changed:
   a person checks it; a weakened assertion is not judged). With `--decisions`:
   `rejected_but_changed`, `unverified_change` (changed without a decision),
   `unrelated_change` (a file with no ACKed item changed), `unsure`.

@@ -264,3 +264,15 @@ def test_b12_a_relative_config_path_is_read_where_it_was_checked(root, tmp_path,
     )
     rules = {r["rule"] for r in result["structuredContent"]["records"][1:]}
     assert "bare_except" not in rules and "todo_comment" in rules
+
+
+def test_b12_the_snapshot_tool_never_overwrites_a_source_file(root):
+    from slop_detector.mcp.server import _call_tool
+
+    source = root / "proj" / "app" / "store.py"
+    text = source.read_text(encoding="utf-8")
+    result = _call_tool(
+        "slop_snapshot", {"project_path": str(root / "proj"), "output": str(source)}, root.resolve()
+    )
+    assert result["isError"] is True and result["structuredContent"]["error"] == "output_refused"
+    assert source.read_text(encoding="utf-8") == text

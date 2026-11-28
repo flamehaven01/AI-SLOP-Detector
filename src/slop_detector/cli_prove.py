@@ -40,7 +40,7 @@ def _markdown(receipt: Dict[str, Any]) -> str:
 
 
 def run(command: str, argv: Sequence[str]) -> int:
-    from slop_detector.service.prove import ProveInputError, prove, take_snapshot
+    from slop_detector.service.prove import ProveInputError, check_output, prove, take_snapshot
 
     parser = argparse.ArgumentParser(prog=f"slop-detector {command}")
     parser.add_argument("target", help="project directory")
@@ -53,6 +53,12 @@ def run(command: str, argv: Sequence[str]) -> int:
     target = Path(args.target)
     if not target.is_dir():
         print(f"[!] {target} is not a project directory", file=sys.stderr)
+        return 2
+    try:
+        if args.output:
+            check_output(Path(args.output))
+    except ProveInputError as exc:
+        print(f"[!] {exc}", file=sys.stderr)
         return 2
     if command == "snapshot":
         snap = take_snapshot(target)
