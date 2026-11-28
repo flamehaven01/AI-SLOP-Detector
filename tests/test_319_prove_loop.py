@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -584,3 +586,27 @@ def test_earlier_accepted_fake_fixes_are_never_reviewable(proj, fake):
     receipt = _prove(proj, before, _decide(proj, before, [(LOADER, "ACK")]))
     assert receipt["acceptance"] == "HOLD"
     assert _item(receipt, LOADER)["state"] != "FIXED_CANDIDATE"
+
+
+def _link_dir(link: Path, target: Path) -> bool:
+    try:
+        os.symlink(target, link, target_is_directory=True)
+        return True
+    except OSError:
+        if os.name != "nt":
+            return False
+    done = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True
+    )
+    return done.returncode == 0 and link.exists()
+
+
+def test_the_snapshot_does_not_follow_a_link_out_of_the_project(proj, tmp_path):
+    outside = tmp_path / "outside_tests"
+    outside.mkdir()
+    (outside / "test_outside.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    if not _link_dir(proj / "tests_linked", outside):
+        pytest.skip("this system creates neither a symbolic link nor a junction")
+    snap = _snap(_snapshot(proj))
+    assert "tests/test_loader.py" in snap["tests"]
+    assert not any(path.startswith("tests_linked/") for path in snap["tests"])

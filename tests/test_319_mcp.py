@@ -244,3 +244,23 @@ def test_b12_without_the_sdk_the_server_says_so(tmp_path):
     assert done.returncode == 2
     assert "[mcp]" in done.stderr
     assert done.stdout == ""
+
+
+def test_b12_a_relative_config_path_is_read_where_it_was_checked(root, tmp_path, monkeypatch):
+    """--root and the working directory differ: the config checked inside the root is the
+    one read, not a file at the same relative path beside the working directory."""
+    from slop_detector.mcp.server import _call_tool
+
+    proj = root / "proj"
+    (proj / "cfg.yaml").write_text("patterns:\n  disabled:\n    - bare_except\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "proj").mkdir(parents=True)
+    (elsewhere / "proj" / "cfg.yaml").write_text(
+        "patterns:\n  disabled:\n    - todo_comment\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(elsewhere)
+    result = _call_tool(
+        "slop_ai_report", {"target": str(proj), "config_path": "proj/cfg.yaml"}, root.resolve()
+    )
+    rules = {r["rule"] for r in result["structuredContent"]["records"][1:]}
+    assert "bare_except" not in rules and "todo_comment" in rules

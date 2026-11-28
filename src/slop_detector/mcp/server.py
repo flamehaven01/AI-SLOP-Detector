@@ -268,7 +268,9 @@ def _call_tool(
     if required not in arguments:
         return _tool_result({"error": f"missing_{required}"}, is_error=True)
     try:
-        _inside(arguments.get("config_path"), root)
+        config = _inside(arguments.get("config_path"), root)
+        if config is not None:  # read the file that was checked, not one beside the working dir
+            arguments = dict(arguments, config_path=str(config))
         return handler(arguments, root)
     except _OutsideRootError as exc:
         return _tool_result(

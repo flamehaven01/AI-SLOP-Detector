@@ -17,7 +17,6 @@ import ast
 import hashlib
 import importlib.util
 import json
-import os
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -83,11 +82,13 @@ def _sha256(path: Path) -> str:
 
 
 def _test_files(root: Path) -> Dict[str, str]:
-    """Test files of the project (path facts), path -> SHA-256."""
+    """Test files of the project (path facts), path -> SHA-256. The walk is the scan's own
+    bounded walk: a link (symlink, junction) that leads outside the project is not followed."""
+    from slop_detector.path_boundary import bounded_walk, walk_boundary
     from slop_detector.path_facts import facts_for
 
     found: Dict[str, str] = {}
-    for current, dirs, files in os.walk(root):
+    for current, dirs, files in bounded_walk(root, walk_boundary(root)):
         dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and not d.startswith("."))
         for name in sorted(files):
             path = Path(current) / name
