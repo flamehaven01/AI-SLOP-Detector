@@ -213,6 +213,8 @@ Reading the receipt:
 - `reason_meanings`: the meaning of each reason this receipt uses, so an agent
   reading only the receipt does not have to guess.
 - `rejected`: items REJECTed and left unchanged: a review result, not a failure.
+- `held_by_decision`: with `--decisions`, what each decision reason holds: the
+  item ids, or the files for `unrelated_change`.
 - `tests: NOT_MEASURED`: `prove` does not run tests. Run them under an approved
   test profile (precondition P4) before accepting a fix.
 

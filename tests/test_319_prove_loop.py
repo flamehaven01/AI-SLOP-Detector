@@ -470,6 +470,7 @@ def test_b10_a_rejected_finding_that_is_changed_anyway_is_held(proj):
     receipt = _prove(proj, before, _decide(proj, before, [(LOADER, "REJECT")]))
     assert receipt["acceptance"] == "HOLD"
     assert "rejected_but_changed" in receipt["reasons"]
+    assert receipt["held_by_decision"]["rejected_but_changed"] == [_ids(before)[LOADER]]
 
 
 def test_b10_a_rejected_finding_left_alone_is_a_result(proj):
@@ -482,15 +483,17 @@ def test_b10_a_rejected_finding_left_alone_is_a_result(proj):
 
 
 @pytest.mark.parametrize(
-    "decisions, edit_report, reason",
+    "decisions, edit_report, reason, held",
     [
-        ([(STORE, "ACK")], False, "unverified_change"),
-        ([(LOADER, "ACK")], True, "unrelated_change"),
-        ([(LOADER, "UNSURE")], False, "unsure"),
+        ([(STORE, "ACK")], False, "unverified_change", LOADER),
+        ([(LOADER, "ACK")], True, "unrelated_change", "app/report.py"),
+        ([(LOADER, "UNSURE")], False, "unsure", LOADER),
     ],
     ids=["no-record", "unrelated-file", "unsure"],
 )
-def test_b10_a_change_outside_the_verified_items_is_held(proj, decisions, edit_report, reason):
+def test_b10_a_change_outside_the_verified_items_is_held(
+    proj, decisions, edit_report, reason, held
+):
     before = _snapshot(proj)
     _fix_loader(proj)
     if edit_report:
@@ -498,6 +501,9 @@ def test_b10_a_change_outside_the_verified_items_is_held(proj, decisions, edit_r
     receipt = _prove(proj, before, _decide(proj, before, decisions))
     assert receipt["acceptance"] == "HOLD"
     assert reason in receipt["reasons"]
+    # the receipt names what a person decides: the item, or the file nobody verified
+    expected = [_ids(before)[held]] if held == LOADER else [held]
+    assert receipt["held_by_decision"][reason] == expected
 
 
 # -- B11: invalid input --------------------------------------------------------------

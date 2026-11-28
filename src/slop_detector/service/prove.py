@@ -498,10 +498,9 @@ def _changed_files(before, after) -> Set[str]:
 
 
 def _decision_reasons(items, decisions, before, changed) -> tuple:
-    reasons, rejected = [], []
-    by_file: Dict[str, List[str]] = {}
-    for rec in before["items"]:
-        by_file.setdefault(rec["file"], []).append(rec["id"])
+    """What the decisions hold, by reason: the item ids (the files for unrelated_change)."""
+    held: Dict[str, List[str]] = {}
+    rejected = []
     acked_files = {
         r["file"] for r in before["items"] if decisions.get(r["id"], {}).get("decision") == "ACK"
     }
@@ -509,16 +508,16 @@ def _decision_reasons(items, decisions, before, changed) -> tuple:
         decision = decisions.get(rec["id"], {}).get("decision")
         if decision == "REJECT":
             if rec["file"] in changed:
-                reasons.append("rejected_but_changed")
+                held.setdefault("rejected_but_changed", []).append(rec["id"])
             else:
                 rejected.append(rec["id"])
         elif decision == "UNSURE":
-            reasons.append("unsure")
+            held.setdefault("unsure", []).append(rec["id"])
         elif decision is None and items[rec["id"]]["state"] != "PERSISTS":
-            reasons.append("unverified_change")
+            held.setdefault("unverified_change", []).append(rec["id"])
     if changed - acked_files:
-        reasons.append("unrelated_change")
-    return reasons, sorted(rejected)
+        held["unrelated_change"] = sorted(changed - acked_files)
+    return held, sorted(rejected)
 
 
 def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None) -> Dict[str, Any]:
@@ -567,9 +566,10 @@ def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None
     if before["tests"] != after["tests"]:
         reasons.append("tests_changed")
     rejected: List[str] = []
+    held: Dict[str, List[str]] = {}
     if decisions is not None:
-        extra, rejected = _decision_reasons(items, decisions, before, _changed_files(before, after))
-        reasons += extra
+        held, rejected = _decision_reasons(items, decisions, before, _changed_files(before, after))
+        reasons += list(held)
     reasons = sorted(set(reasons))
     return {
         "schema": RECEIPT_SCHEMA,
@@ -584,6 +584,7 @@ def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None
         "new_items": new_items,
         "measurement_changes": changes,
         "rejected": rejected,
+        "held_by_decision": held,
         "tests": "NOT_MEASURED",
         "limits": LIMITS,
     }
