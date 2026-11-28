@@ -35,7 +35,7 @@
     "REJECT with evidence is a result, not a failure: it is the false-alarm channel"
   ],
   "prove": {
-    "suggestion": "before the fix: slop-detector snapshot <project> -o before.json; after it: slop-detector prove <project> --before before.json",
+    "suggestion": "before the fix: slop-detector snapshot <project> -o before.json (MCP: slop_snapshot); after it: slop-detector prove <project> --before before.json (MCP: slop_prove)",
     "expect": "prove re-scans read-only and compares item by item (prove_state); a finding that disappeared is not a fix. It holds a suppression, @slop.ignore or fp: declaration, a deleted or renamed function, an unparsable file or a rule that failed, an item of a file that did not change, a different measurement (configuration, analyzed files, environment), new findings, a changed test file, and with --decisions a REJECTed item that changed, a change without a decision or an unrelated file. REVIEWABLE is a candidate for review, never an approval: PASS also needs the project's tests passing under an approved test profile (P4) and the operator's acceptance, outside the tool. prove_state: HOLD when the item's symbol is gone; PERSISTS when its id is still there, or its semantic_key is under another id as often as before (moved: a locator is an address in one snapshot); FIXED_CANDIDATE only when its semantic_key and its cause_key are both left fewer times and every other item sharing them kept its id, or none is left; HOLD when its cause_key is still there as often as before (reworded) or the match is ambiguous"
   },
   "verify": {

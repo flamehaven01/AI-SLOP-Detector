@@ -97,6 +97,12 @@ async def _call(client, name: str, arguments: dict):
     return result.is_error, result.structured_content, result.content[0].text
 
 
+def _shown(answer) -> str:
+    """What a client that prefers structuredContent over the text shows the agent."""
+    _, structured, text = answer
+    return text if structured is None else json.dumps(structured, ensure_ascii=False)
+
+
 @needs_sdk
 @pytest.mark.parametrize("kind", ["cli", "script"])
 def test_b12_the_loop_runs_over_the_official_client(root, kind):
@@ -131,8 +137,8 @@ def test_b12_the_loop_runs_over_the_official_client(root, kind):
     assert report[0] is False and report[1]["schema"] == "ai-slop-report/1"
     assert (
         work[0] is False
-        and work[2].startswith("# AI-SLOP WORK ORDER")
-        and "PRECONDITIONS" in work[2]
+        and _shown(work).startswith("# AI-SLOP WORK ORDER")
+        and "PRECONDITIONS" in _shown(work)
     )
 
 
@@ -276,3 +282,36 @@ def test_b12_the_snapshot_tool_never_overwrites_a_source_file(root):
     )
     assert result["isError"] is True and result["structuredContent"]["error"] == "output_refused"
     assert source.read_text(encoding="utf-8") == text
+
+
+def _proved(root, **extra):
+    from slop_detector.mcp.server import _call_tool
+
+    proj = root / "proj"
+    before = {"project_path": str(proj), "output": str(root / "before.json")}
+    assert _call_tool("slop_snapshot", before, root.resolve())["isError"] is False
+    _fix_loader(proj)
+    arguments = dict({"project_path": str(proj), "before": str(root / "before.json")}, **extra)
+    return _call_tool("slop_prove", arguments, root.resolve())
+
+
+def test_b12_the_prove_tool_keeps_the_receipt_it_answered(root):
+    result = _proved(root, output=str(root / "receipt.json"))
+    assert result["isError"] is False
+    saved = json.loads((root / "receipt.json").read_text(encoding="utf-8"))
+    assert saved == result["structuredContent"]
+
+
+def test_b12_the_prove_tool_never_overwrites_a_source_file(root):
+    source = root / "proj" / "app" / "store.py"
+    text = source.read_text(encoding="utf-8")
+    result = _proved(root, output=str(source))
+    assert result["isError"] is True and result["structuredContent"]["error"] == "output_refused"
+    assert source.read_text(encoding="utf-8") == text
+
+
+def test_b12_every_reason_in_a_receipt_is_explained_in_it(root):
+    receipt = _proved(root)["structuredContent"]
+    used = set(receipt["reasons"]) | {i["reason"] for i in receipt["items"]}
+    assert used and set(receipt["reason_meanings"]) == used
+    assert all(receipt["reason_meanings"][code].strip() for code in used)

@@ -44,7 +44,8 @@ _TOOLS = {
         "After a fix: re-scan read-only and compare with the snapshot. The receipt says "
         "REVIEWABLE (a candidate for a person to review, never an approval) or HOLD with "
         "the reasons: a suppression, a deleted function, a changed measurement, new "
-        "findings, a changed test file and more. Tests are not run."
+        "findings, a changed test file and more; `reason_meanings` explains each reason. "
+        "Tests are not run. With `output` the receipt is also kept in that file."
     ),
 }
 
@@ -195,11 +196,8 @@ def _work_order(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, An
         )
     except AiReportInvalidError as exc:
         return _tool_result({"error": "ai_report_invalid", "detail": str(exc)}, is_error=True)
-    return {
-        "content": [{"type": "text", "text": text}],
-        "structuredContent": {"mode": mode, "target": str(target)},
-        "isError": False,
-    }
+    # Text only: a client that shows structuredContent instead of the text would drop the document.
+    return {"content": [{"type": "text", "text": text}], "isError": False}
 
 
 def _project_config_inside(project: Path, root: Optional[Path]) -> None:
@@ -233,20 +231,28 @@ def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]
 
 
 def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    from slop_detector.service.prove import ProveInputError, prove
+    from slop_detector.service.prove import ProveInputError, check_output, prove
 
     project = _inside(arguments["project_path"], root)
     before = _inside(arguments["before"], root)
     decisions = _inside(arguments.get("decisions"), root)
+    output = _inside(arguments.get("output"), root)
     if not project.is_dir():
         return _tool_result(
             {"error": "project_not_found", "project_path": str(project)}, is_error=True
         )
     _project_config_inside(project, root)
     try:
+        if output is not None:
+            check_output(output)
+    except ProveInputError as exc:
+        return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
+    try:
         receipt = prove(project, before, decisions)
     except ProveInputError as exc:
         return _tool_result({"error": "input_refused", "detail": str(exc)}, is_error=True)
+    if output is not None:
+        output.write_text(json.dumps(receipt, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return _tool_result(receipt)
 
 
@@ -293,7 +299,7 @@ def _build_server(root: Path) -> Any:
         payload = _call_tool(name, {k: v for k, v in arguments.items() if v is not None}, root)
         return CallToolResult(
             content=[TextContent(type="text", text=payload["content"][0]["text"])],
-            structured_content=payload["structuredContent"],
+            structured_content=payload.get("structuredContent"),
             is_error=payload["isError"],
         )
 
@@ -321,9 +327,20 @@ def _build_server(root: Path) -> Any:
     def slop_snapshot(project_path: str, output: str):
         return answer("slop_snapshot", {"project_path": project_path, "output": output})
 
-    def slop_prove(project_path: str, before: str, decisions: Optional[str] = None):
+    def slop_prove(
+        project_path: str,
+        before: str,
+        decisions: Optional[str] = None,
+        output: Optional[str] = None,
+    ):
         return answer(
-            "slop_prove", {"project_path": project_path, "before": before, "decisions": decisions}
+            "slop_prove",
+            {
+                "project_path": project_path,
+                "before": before,
+                "decisions": decisions,
+                "output": output,
+            },
         )
 
     for fn in (

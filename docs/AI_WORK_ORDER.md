@@ -176,6 +176,8 @@ the receipt is `REVIEWABLE`, 1 when it is `HOLD`, and 2 when it refuses an input
 (a snapshot that is malformed, truncated, edited without its digest, or of a
 project with no file in common; a verify record for another snapshot; an `-o`
 path that is an existing file of another kind); then no receipt is written.
+Over MCP the same loop is `slop_snapshot` and `slop_prove`; `slop_prove` keeps
+the receipt in a file only when it is given `output` (same overwrite rule).
 
 Reading the receipt:
 
@@ -206,6 +208,8 @@ Reading the receipt:
   a person checks it; a weakened assertion is not judged). With `--decisions`:
   `rejected_but_changed`, `unverified_change` (changed without a decision),
   `unrelated_change` (a file with no ACKed item changed), `unsure`.
+- `reason_meanings`: the meaning of each reason this receipt uses, so an agent
+  reading only the receipt does not have to guess.
 - `rejected`: items REJECTed and left unchanged: a review result, not a failure.
 - `tests: NOT_MEASURED`: `prove` does not run tests. Run them under an approved
   test profile (precondition P4) before accepting a fix.

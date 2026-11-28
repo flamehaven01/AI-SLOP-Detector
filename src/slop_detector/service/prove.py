@@ -65,7 +65,38 @@ LIMITS = [
     "a snapshot of another directory with the same file paths is compared as this project",
     "tests are not run: behavior and final acceptance are decided outside the tool",
     "a test file that changed is held for review; a weakened assertion is not judged",
+    "an item that persists is not compared by its measured values: a worse metric shows only in a new scan",
 ]
+# Each reason a receipt can give; the receipt carries the meaning of the ones it uses.
+REASONS = {
+    "finding_gone": "the finding is gone from code that changed, measured the same way",
+    "same_id": "the finding is still there",
+    "moved": "the finding is still there, at another place",
+    "suppressed": (
+        "a new suppression comment or @slop.ignore covers it, or its function still "
+        "suppresses the same rule"
+    ),
+    "fp_declared_pending_review": "a new fp: declaration covers it; a person decides",
+    "symbol_removed": "its function or class was deleted or renamed",
+    "symbol_unverifiable": (
+        "a JS/TS, Go or Rust finding is gone, but whether its function still exists is not checked"
+    ),
+    "not_measured": (
+        "a file measured before, a new one or a changed one could not be fully measured now "
+        "(it does not parse, or a rule or channel failed on it)"
+    ),
+    "file_unchanged": "the finding is gone but its file did not change",
+    "measurement_changed": "the configuration, the analyzed files or the environment changed",
+    "reworded": "the same violation is still there, reworded",
+    "ambiguous": "which copy of the finding went is unknown",
+    "no_fix": "no item became FIXED_CANDIDATE",
+    "regression": "the change added findings (new_items)",
+    "tests_changed": "a test file changed: a person checks it",
+    "rejected_but_changed": "an item decided REJECT changed",
+    "unverified_change": "an item changed without a decision",
+    "unrelated_change": "a file with no ACKed item changed",
+    "unsure": "an item is decided UNSURE: a person decides it",
+}
 
 
 class ProveInputError(Exception):
@@ -542,6 +573,10 @@ def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None
         "before_sha256": before["self_digest"],
         "acceptance": "HOLD" if reasons else "REVIEWABLE",
         "reasons": reasons,
+        "reason_meanings": {
+            code: REASONS[code]
+            for code in sorted(set(reasons) | {i["reason"] for i in items.values()})
+        },
         "items": list(items.values()),
         "new_items": new_items,
         "measurement_changes": changes,
