@@ -340,7 +340,7 @@ def _not_comparable_item(rec, before, after, root) -> Optional[str]:
     if hidden:
         return hidden
     if not rec["file"].endswith(".py"):
-        return "symbol_unverifiable"
+        return None  # compared below; only a finding that is gone needs its symbol
     names = _symbols(root / rec["file"])
     if names is None or (rec["symbol"] != "<module>" and rec["symbol"] not in names):
         return "symbol_removed"
@@ -356,6 +356,10 @@ def _item_state(rec, before, after, root, changes):
     rel = rec["file"]
     now = after["inventory"][rel]
     state = prove_state(before["items"], after["items"], rec["id"], True)
+    if not rel.endswith(".py") and state != "PERSISTS":
+        # JS/TS, Go, Rust: whether the function still exists is not checked, so a finding
+        # that is gone is not a fix candidate; one still there is simply PERSISTS
+        return "HOLD", "symbol_unverifiable"
     if state == "PERSISTS":
         moved = rec["id"] not in {r["id"] for r in after["items"]}
         return "PERSISTS", "moved" if moved else "same_id"

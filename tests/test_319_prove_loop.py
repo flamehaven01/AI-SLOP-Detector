@@ -161,6 +161,34 @@ def test_b1_real_fix_without_decisions_is_reviewable(proj):
     assert _prove(proj, before)["acceptance"] == "REVIEWABLE"
 
 
+def test_b1_a_finding_in_another_language_that_stays_does_not_block(proj):
+    """Found on real repositories: a JS finding left as it was held every fix."""
+    (proj / "web").mkdir()
+    (proj / "web/app.js").write_text(
+        'function show(x) {\n  console.log("x", x);\n  return x;\n}\n', encoding="utf-8"
+    )
+    before = _snapshot(proj)
+    assert any(r["file"] == "web/app.js" for r in _snap(before)["items"])
+    _fix_loader(proj)
+    receipt = _prove(proj, before)
+    assert [i["state"] for i in receipt["items"] if i["file"] == "web/app.js"] == ["PERSISTS"]
+    assert receipt["acceptance"] == "REVIEWABLE"
+
+
+def test_b1_a_vanished_finding_in_another_language_is_unverifiable(proj):
+    (proj / "web").mkdir()
+    (proj / "web/app.js").write_text(
+        'function show(x) {\n  console.log("x", x);\n  return x;\n}\n', encoding="utf-8"
+    )
+    before = _snapshot(proj)
+    (proj / "web/app.js").write_text("function show(x) {\n  return x;\n}\n", encoding="utf-8")
+    receipt = _prove(proj, before)
+    assert {i["reason"] for i in receipt["items"] if i["file"] == "web/app.js"} == {
+        "symbol_unverifiable"
+    }
+    assert receipt["acceptance"] == "HOLD"
+
+
 # -- B2: nothing fixed ---------------------------------------------------------------
 
 
