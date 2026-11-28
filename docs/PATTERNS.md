@@ -32,7 +32,7 @@ The detailed sections below explain the main rules and may not cover every id.
 <!-- ACTIVE_PATTERN_REGISTRY:START -->
 | ID | Language | Severity | Category | Auto-Fix | Description |
 |---|---|---|---|---|---|
-| `bare_except` | Python | Critical | Structural | Yes | Catches all exceptions including SystemExit (one finding per bare handler; says when it only passes) |
+| `bare_except` | Python | Critical | Structural | No | Catches all exceptions including SystemExit (one finding per bare handler; says when it only passes) |
 | `mutable_default_arg` | Python | Critical with mutation or escape evidence, else High | Structural | Yes | Mutable default argument (list/dict/set) |
 | `star_import` | Python | High | Structural | No | `from module import *` |
 | `global_statement` | Python | High | Structural | No | `global` keyword usage |
@@ -799,9 +799,10 @@ detector.pattern_registry.register(PrintCallPattern())
 The current table, with severity, language, and auto-fix for every active rule, is the
 [Quick Reference](#quick-reference) at the top of this page.
 
-`--fix --dry-run` is the safe way to discover whether a detected pattern has a
-registered patcher. Only a limited set of line-oriented fixes is available;
-clone, cleanup-family, and most structural findings require review.
+`--fix` is deprecated (3.19): its line edits are never verified. `--fix --dry-run`
+shows which findings have a registered patcher. An edit set that does not parse,
+or a file that is not UTF-8, is left as it was. For a fix that is checked, use
+`snapshot` before it and `prove` after it ([AI_WORK_ORDER.md](AI_WORK_ORDER.md)).
 
 ---
 

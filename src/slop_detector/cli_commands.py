@@ -91,6 +91,12 @@ def _run_autofix(result, dry_run: bool = True) -> None:
 
     engine = FixEngine()
     mode = "DRY RUN" if dry_run else "APPLYING"
+    print(
+        "[!] --fix is deprecated: it makes line edits that nothing verifies. For a fix "
+        "that is checked: slop-detector snapshot <project> -o before.json, fix, then "
+        "slop-detector prove <project> --before before.json",
+        file=sys.stderr,
+    )
     print(f"\n[Auto-Fix] {mode}")
 
     if hasattr(result, "file_results"):
@@ -117,9 +123,12 @@ def _run_autofix(result, dry_run: bool = True) -> None:
             total_fixed += fix_result.change_count
         if fix_result.unfixable:
             print(f"  Unfixable (manual): {', '.join(fix_result.unfixable)}")
+        if fix_result.refused:
+            print(f"\n  File: {fix_result.file_path}\n    left as it was: {fix_result.refused}")
 
-    action = "Would fix" if dry_run else "Fixed"
-    print(f"\n  [+] {action} {total_fixed} issues across {len(fix_results)} files.")
+    action = "Proposed" if dry_run else "Applied"
+    edited = sum(1 for r in fix_results if r.changed)
+    print(f"\n  [+] {action} {total_fixed} unverified edits across {edited} files.")
     if dry_run:
         print("  Run without --dry-run to apply changes.")
 

@@ -5,8 +5,12 @@ Strategy: Each pattern has a registered Patcher.
 The engine applies patches to source lines and returns
 FixResult with the modified content and a change log.
 
+Deprecated (3.19): the edits are line rewrites, never verified. An edit set
+that does not parse, or a file that does not decode as UTF-8, is refused and
+the file is left as it was; an edit keeps the line ending of its line.
+`bare_except` has no patch: a rewrite of the line cannot keep its body.
+
 Supported patterns (auto-fixable):
-  bare_except          -> except Exception as e:
   mutable_default_arg  -> None default + guard
   pass_placeholder     -> raise NotImplementedError
   ellipsis_placeholder -> raise NotImplementedError
@@ -16,6 +20,7 @@ Supported patterns (auto-fixable):
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +47,7 @@ class FixResult:
     fixed_content: str
     changes: List[FixChange] = field(default_factory=list)
     unfixable: List[str] = field(default_factory=list)  # pattern_ids not auto-fixed
+    refused: str = ""  # why no edit was made (the file is left as it was)
 
     @property
     def changed(self) -> bool:
@@ -53,7 +59,9 @@ class FixResult:
 
     def summary(self) -> str:
         lines = [f"File: {self.file_path}"]
-        lines.append(f"  Fixed: {self.change_count} issues")
+        lines.append(f"  Unverified edits: {self.change_count}")
+        if self.refused:
+            lines.append(f"  Refused: {self.refused}")
         for ch in self.changes:
             lines.append(
                 f"  [L{ch.line}] {ch.pattern_id}: {ch.original.strip()!r} -> {ch.replacement.strip()!r}"
@@ -79,23 +87,6 @@ def _register(pattern_id: str):
         return fn
 
     return decorator
-
-
-@_register("bare_except")
-def _fix_bare_except(lines: List[str], idx: int, issue) -> Optional[FixChange]:
-    line = lines[idx]
-    stripped = line.rstrip()
-    indent = len(line) - len(line.lstrip())
-    if "except:" in stripped:
-        replacement = " " * indent + "except Exception as e:\n"
-        return FixChange(
-            pattern_id="bare_except",
-            line=idx + 1,
-            original=line,
-            replacement=replacement,
-            confidence=0.95,
-        )
-    return None
 
 
 @_register("mutable_default_arg")
@@ -190,6 +181,21 @@ def _fix_csharp_length(lines: List[str], idx: int, issue) -> Optional[FixChange]
     return None
 
 
+def _keep_ending(line: str, replacement: str) -> str:
+    """The replacement with the line ending of the line it replaces."""
+    body = line.rstrip("\r\n")
+    return replacement.rstrip("\r\n") + line[len(body) :]
+
+
+def _syntax_refusal(content: str) -> str:
+    """Why the edited content is refused, or "" when it parses."""
+    try:
+        ast.parse(content)
+    except SyntaxError as exc:
+        return f"the edits break the syntax (line {exc.lineno})"
+    return ""
+
+
 # ------------------------------------------------------------------
 # Engine
 # ------------------------------------------------------------------
@@ -232,7 +238,11 @@ class FixEngine:
             FixResult with original + fixed content and change log.
         """
         path = Path(file_path)
-        original = path.read_text(encoding="utf-8", errors="ignore")
+        raw = path.read_bytes()
+        try:
+            original = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return FixResult(file_path, "", "", refused="the file does not decode as UTF-8")
         lines = original.splitlines(keepends=True)
 
         changes: List[FixChange] = []
@@ -243,12 +253,8 @@ class FixEngine:
 
         for issue in sorted_issues:
             pattern_id = getattr(issue, "pattern_id", "")
-            if pattern_id in self.UNFIXABLE_PATTERNS:
-                if pattern_id not in unfixable:
-                    unfixable.append(pattern_id)
-                continue
-
-            patcher = _PATCHERS.get(pattern_id)
+            unpatched = pattern_id in self.UNFIXABLE_PATTERNS
+            patcher = None if unpatched else _PATCHERS.get(pattern_id)
             if patcher is None:
                 if pattern_id not in unfixable:
                     unfixable.append(pattern_id)
@@ -261,20 +267,25 @@ class FixEngine:
             idx = line_1based - 1
             change = patcher(lines, idx, issue)
             if change:
+                change.replacement = _keep_ending(lines[idx], change.replacement)
                 lines[idx] = change.replacement
                 changes.append(change)
 
         fixed_content = "".join(lines)
+        refused = _syntax_refusal(fixed_content) if changes else ""
+        if refused:
+            changes, fixed_content = [], original
         result = FixResult(
             file_path=file_path,
             original_content=original,
             fixed_content=fixed_content,
             changes=sorted(changes, key=lambda c: c.line),
             unfixable=unfixable,
+            refused=refused,
         )
 
         if not dry_run and result.changed:
-            path.write_text(fixed_content, encoding="utf-8")
+            path.write_bytes(fixed_content.encode("utf-8"))
 
         return result
 
@@ -301,6 +312,6 @@ class FixEngine:
             if not fixable:
                 continue
             result = self.fix_file(file_path, fixable, dry_run=dry_run)
-            if result.changed or result.unfixable:
+            if result.changed or result.unfixable or result.refused:
                 results.append(result)
         return results

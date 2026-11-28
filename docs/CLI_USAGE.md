@@ -115,11 +115,12 @@ See [CONFIGURATION.md](CONFIGURATION.md) and [CONFIG_EXAMPLES.md](CONFIG_EXAMPLE
 ## Fixes And Suppressions
 
 ```bash
-# Inspect registered line-oriented patches first.
+# Deprecated: line edits that nothing verifies (dry run shows them).
 slop-detector scan module.py --fix --dry-run
 
-# Apply only after reviewing the dry run.
-slop-detector scan module.py --fix
+# A checked fix: snapshot before, prove after.
+slop-detector snapshot . -o before.json
+slop-detector prove . --before before.json
 
 # Disable one pattern for this invocation.
 slop-detector scan module.py --disable todo_comment
