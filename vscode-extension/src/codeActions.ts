@@ -172,7 +172,7 @@ export class SlopCodeActionProvider implements vscode.CodeActionProvider {
 
     private _addToAllowlistAction(moduleName: string, diag: vscode.Diagnostic): vscode.CodeAction {
         const action = new vscode.CodeAction(
-            `SLOP: Allowlist '${moduleName}' — add to phantom_import_allowlist in .slopconfig.yaml`,
+            `SLOP: Allowlist '${moduleName}' (hides the finding, not a fix) — add to phantom_import_allowlist`,
             vscode.CodeActionKind.QuickFix,
         );
         action.command = {
@@ -190,7 +190,7 @@ export class SlopCodeActionProvider implements vscode.CodeActionProvider {
     ): vscode.CodeAction {
         const relPath = vscode.workspace.asRelativePath(document.uri);
         const action  = new vscode.CodeAction(
-            `SLOP: Suppress all issues — add "${path.basename(document.uri.fsPath)}" to .slopconfig.yaml ignore`,
+            `SLOP: Ignore "${path.basename(document.uri.fsPath)}" (hides every finding, not a fix) — add to .slopconfig.yaml ignore`,
             vscode.CodeActionKind.QuickFix,
         );
         action.command = {

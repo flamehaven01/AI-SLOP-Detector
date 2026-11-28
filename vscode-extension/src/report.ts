@@ -6,6 +6,7 @@ import * as client from './client';
 import { fileResults, outputChannel } from './state';
 import { lineItems } from './findings';
 import { workOrderForItem } from './workorder';
+import { agentTask } from './agentLink';
 
 type Format = 'html' | 'pdf' | 'md' | 'ai' | 'aimd' | 'bundle';
 
@@ -199,9 +200,10 @@ export async function openReport(): Promise<void> {
 }
 
 /** Command (from a hover): copy one item as a work order an AI agent can act
- *  on, cut from a fresh `--format ai-md` scan of the file (the mode follows
- *  slopDetector.workOrderMode). */
-export async function copyItemForAgent(filePath: string, line: number, rule: string): Promise<void> {
+ *  on, cut from a fresh `--format ai-md` scan of the file. For review the mode
+ *  follows slopDetector.workOrderMode; as a task (Fix with Agent) it is the agent
+ *  mode plus how the fix is proved (agentLink.agentTask). Nothing is edited. */
+export async function copyItemForAgent(filePath: string, line: number, rule: string, task = false): Promise<void> {
     const result = fileResults.get(filePath);
     const item = result ? lineItems(result).find((i) => i.line === line && i.rule === rule) : undefined;
     if (!item) { vscode.window.showWarningMessage('The item is gone: analyze the file again.'); return; }
@@ -211,7 +213,7 @@ export async function copyItemForAgent(filePath: string, line: number, rule: str
         return;
     }
     const cfg = vscode.workspace.getConfiguration('slopDetector');
-    const mode = cfg.get<string>('workOrderMode', 'auditor') === 'agent' ? 'agent' : 'auditor';
+    const mode = task || cfg.get<string>('workOrderMode', 'auditor') === 'agent' ? 'agent' : 'auditor';
     const configPath = cfg.get<string>('configPath', '');
     // Written to a file, not read from stdout: the file is UTF-8 on every
     // backend, while the 3.14.0 backend's stdout follows the console code page
@@ -234,6 +236,8 @@ export async function copyItemForAgent(filePath: string, line: number, rule: str
         vscode.window.showWarningMessage('The file changed since this analysis and the item is not in a fresh work order: analyze it again.');
         return;
     }
-    await vscode.env.clipboard.writeText(text);
-    vscode.window.setStatusBarMessage(`$(copy) SLOP work order (${mode}) copied for an AI agent`, 4000);
+    await vscode.env.clipboard.writeText(task ? agentTask(text, configPath) : text);
+    vscode.window.setStatusBarMessage(task
+        ? '$(copy) SLOP task copied: paste it to your agent (nothing was edited)'
+        : `$(copy) SLOP work order (${mode}) copied for an AI agent`, 4000);
 }

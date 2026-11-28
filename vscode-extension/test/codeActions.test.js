@@ -112,3 +112,11 @@ for (const [version, expected] of [
         assert.strictEqual(list.length, expected.length * 3);
     });
 }
+
+test('3.19.0: an allowlist or ignore action says it hides findings, not fixes them', () => {
+    const list = actions([diag('phantom_import', "Phantom import: 'zzz_pkg' cannot be resolved")]);
+    const hiding = list.filter((a) => ['slop-detector.addModuleToAllowlist', 'slop-detector.addFileToIgnore']
+        .includes(a.command?.command));
+    assert.ok(hiding.length >= 1);
+    for (const action of hiding) { assert.match(action.title, /not a fix/, action.title); }
+});

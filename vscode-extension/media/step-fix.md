@@ -1,15 +1,21 @@
 ### Patch the findings
 
-Most structural findings have a concrete, safe remedy. The extension surfaces
-fixes where they are unambiguous and leaves judgment calls to you.
+The detector does not edit code. A person or an AI agent fixes; the backend
+measures before and after; a person decides.
 
-- **Auto-Fix Detected Issues** applies (or previews) the safe patterns:
-  mutable-default arguments, bare excepts, and similar mechanical fixes.
-- **QuickFix lightbulb** on `phantom_import`, `god_function`, and `lint_escape`
-  diagnostics offers targeted actions, including adding an entry to
-  `.slopconfig.yaml`.
+- **Fix with Agent — Copy task** (in the hover) copies the item with its
+  evidence and the fix loop: `slop_snapshot` before any edit, verify the item,
+  fix, then `slop_prove`. It edits nothing. VERIFY uses the ids of the project
+  snapshot.
+- **MCP**: on VS Code 1.101+ the extension offers the backend's MCP server
+  (`pip install 'ai-slop-detector[mcp]'`, Python 3.10+) to agents in the
+  editor; for Claude Code run **Set Up MCP for Claude Code (.mcp.json)**.
+- **QuickFix lightbulb** on `phantom_import`: adding a module to the allowlist
+  or a file to `ignore` hides findings; it is not a fix.
+- **Auto-Fix Detected Issues** is deprecated: its line edits are not verified.
 
-[Auto-Fix](command:slop-detector.autoFix)
+[Set Up MCP for Claude Code](command:slop-detector.writeMcpJson)
 
-Review-first: cleanup advice carries a confidence and an evidence trail. Read the
-evidence before removing anything flagged `needs` or `unsafe`.
+A `REVIEWABLE` receipt from `prove` is a candidate for a person to review, not
+an approval. Cleanup advice carries a confidence and an evidence trail: read
+the evidence before removing anything flagged `needs` or `unsafe`.

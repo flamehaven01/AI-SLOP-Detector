@@ -40,9 +40,10 @@ function itemBlock(item: LineItem, filePath: string): string {
         lines.push('', `**Fix:** ${escapeMd(item.suggestion)}`);
     }
     lines.push('', [
-        commandLink('$(copy) Copy work order for an AI agent','slop-detector.copyItemForAgent', [filePath, item.line, item.rule]),
+        commandLink('$(copy) Fix with Agent — Copy task', 'slop-detector.copyItemForAgent', [filePath, item.line, item.rule, true]),
+        commandLink('$(copy) Copy for review', 'slop-detector.copyItemForAgent', [filePath, item.line, item.rule]),
         commandLink('$(preview) Open report', 'slop-detector.openReport', []),
-    ].join(' &nbsp;|&nbsp; '));
+    ].join(' &nbsp;|&nbsp; '), '', '_Copies evidence and verification instructions. Does not edit code._');
     return lines.join('\n');
 }
 

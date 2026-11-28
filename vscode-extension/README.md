@@ -24,7 +24,7 @@ Nothing is sent anywhere.
 | **Flagged lines** | A tint and a coloured bar by severity (critical red, high orange, medium yellow, low grey; review candidates purple, dashed) and a mark in the scroll bar |
 | **End of the line** | `■ MEDIUM empty_except: Empty handler for 'Exception' ...`, with `(+N)` when the line has more |
 | **The line under the cursor** | A stronger tint, a frame and the full text in bold; the status bar names the item (`SLOP MEDIUM empty_except`) |
-| **Hover** | For every item on the line: a severity badge, the rule, what was found, the docstring promise it breaks (if any), the **Fix**, and two links: **Copy work order for an AI agent** and **Open report**; at the bottom, the file score and what each channel measured (`pattern COMPLETE · hollow MEASURED · promises MEASURED`) |
+| **Hover** | For every item on the line: a severity badge, the rule, what was found, the docstring promise it breaks (if any), the **Fix**, and three links: **Fix with Agent — Copy task**, **Copy for review** and **Open report** (none of them edits code); at the bottom, the file score and what each channel measured (`pattern COMPLETE · hollow MEASURED · promises MEASURED`) |
 | **Problems** (`Ctrl+Shift+M`) | One short line per item, the rule as the code (filter by `god_function`, `empty_except`, ...) |
 | **Issues view** (SLOP icon in the Activity Bar) | Files by score, each with its findings and review candidates; click to jump |
 | **Status bar** | The file's score and review candidates: `Good (12.5) · 2 review`, `Warning (34.1)`, `Error (67.8)`; the tooltip lists what each channel measured |
@@ -88,14 +88,44 @@ your browser, Markdown with its preview, PDF in your PDF viewer.
 view, or the hover link) builds the HTML report and shows it beside the
 editor.
 
-**Copy work order for an AI agent** (in the hover) copies that one item as
-the backend writes it in the work order: the contract (hard stops, the
-fixes that are not allowed, invariants), the VERIFY question of its rule,
-its block (location, SHA-256 of the file, evidence, the code) and the
-response form. Paste it into an agent chat. The mode follows
-`slopDetector.workOrderMode` (`auditor` by default). Save the file first:
-the work order is bound to the bytes on disk. More on the format:
+**Copy for review** (in the hover) copies that one item as the backend
+writes it in the work order: the contract (hard stops, the fixes that are not
+allowed, invariants), the VERIFY question of its rule, its block (location,
+SHA-256 of the file, evidence, the code) and the response form. The mode
+follows `slopDetector.workOrderMode` (`auditor` by default). Save the file
+first: the work order is bound to the bytes on disk. More on the format:
 [docs/AI_WORK_ORDER.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/AI_WORK_ORDER.md).
+
+## Fixing with an AI agent (backend 3.19)
+
+The extension does not fix code and does not run an agent. It hands a finding
+to the agent you use and offers the backend's fix loop to it; the backend
+measures before and after; you decide.
+
+```text
+hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
+  -> slop_snapshot (before any edit) -> fix, run the tests -> slop_prove
+  -> receipt REVIEWABLE or HOLD -> you review it
+```
+
+- **Fix with Agent — Copy task** copies the item (agent mode) and the loop:
+  find the item in the project's work order, `slop_snapshot` before any edit,
+  verify it, fix it, `slop_prove`. VERIFY takes the ids of the project
+  snapshot: the copied item comes from a scan of its file alone, so its id
+  differs. Paste the task into your agent's chat.
+- **MCP server for agents in VS Code**: on VS Code 1.101 or newer the extension
+  offers the backend's MCP server (one per workspace folder, confined to it)
+  to agents in the editor; VS Code asks you before it starts the server. It
+  runs `slopDetector.pythonPath -m slop_detector.cli mcp` and needs
+  `pip install "ai-slop-detector[mcp]"` (Python 3.10+). Older VS Code
+  versions keep every other feature.
+- **Claude Code** reads `.mcp.json`: **Set Up MCP for Claude Code (.mcp.json)**
+  adds the server to the folder's `.mcp.json` when you run it; other servers
+  stay, and an existing `ai-slop-detector` entry is never replaced.
+- With `slopDetector.configPath` set, the editor scans with that file while
+  `slop_snapshot` and `slop_prove` read the project's own `.slopconfig.yaml`,
+  so their findings can differ; the copied task says so.
+- `REVIEWABLE` is a candidate for you to review, not an approval.
 
 The reports need the backend 3.14 or newer; an older backend gets a message
 saying so.
@@ -114,7 +144,7 @@ saying so.
 | Show Cleanup Plan | Confidence-ranked cleanup families (dead code, duplicates, unused dependencies, ...) |
 | Show Pulse Dashboard (health + hotspots) | Project health and priority hotspots |
 | Show Changed-Code Review (diff-aware) | Findings in changed code only |
-| Auto-Fix Detected Issues | Apply or preview the auto-fixable patterns |
+| Auto-Fix Detected Issues (deprecated, unverified edits) | Line edits nothing verifies (or a dry-run preview); use Fix with Agent for a checked fix |
 | Show Gate Decision (SNP) | The quality gate result of the active file (PASS or HALT, with the reason) |
 | Run Cross-File Analysis | Import cycles, duplicates, hotspots |
 | Show File History / Show History Trends | Scores over time, as a table in the Output panel |
@@ -122,9 +152,10 @@ saying so.
 | Bootstrap .slopconfig.yaml | Write a config for the project |
 | Run Self-Calibration | Suggest weights from your history |
 | Install Git Pre-Commit Hook | Scan the staged `.py` files with `--ci-mode hard` before each commit; a hook another tool installed is left as is, and a hooks directory outside the workspace folder (`core.hooksPath`, a worktree) is used only after you confirm |
-| Add Module to phantom_import_allowlist | The Quick Fix of a `phantom_import` finding |
-| Add File to .slopconfig.yaml Ignore | The Quick Fix that leaves a file out of every scan |
-| Copy Work Order Item for an AI Agent | The hover link (see above) |
+| Add Module to phantom_import_allowlist | The Quick Fix of a `phantom_import` finding: hides it, not a fix |
+| Add File to .slopconfig.yaml Ignore | The Quick Fix that leaves a file out of every scan: hides its findings, not a fix |
+| Copy Work Order Item for an AI Agent | The hover links Fix with Agent and Copy for review (see above) |
+| Set Up MCP for Claude Code (.mcp.json) | Add the backend's MCP server to a folder's `.mcp.json` (see above) |
 | Show SLOP Output Panel | The log of every backend call |
 | Refresh Issues | Analyze the workspace again |
 
@@ -157,6 +188,7 @@ pip install "ai-slop-detector[full]"  # JS/TS extra + REST API dependencies (Pyt
 ```
 
 - Set `slopDetector.pythonPath` when that interpreter is not `python` on `PATH`.
+- The MCP server for agents needs `pip install "ai-slop-detector[mcp]"` (Python 3.10+) and VS Code 1.101+ (Claude Code: any version, through `.mcp.json`).
 - Review candidates, the reports, the work order and the changed-file
   marking need the backend 3.14 or newer; with an older backend the
   extension shows the pattern findings only.

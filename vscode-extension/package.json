@@ -2,7 +2,7 @@
   "name": "vscode-slop-detector",
   "displayName": "AI SLOP Detector",
   "description": "Real-time AI-generated code quality analysis for VS Code",
-  "version": "3.18.1",
+  "version": "3.19.0",
   "publisher": "Flamehaven",
   "engines": {
     "vscode": "^1.80.0"
@@ -80,7 +80,7 @@
       },
       {
         "command": "slop-detector.autoFix",
-        "title": "Auto-Fix Detected Issues",
+        "title": "Auto-Fix Detected Issues (deprecated, unverified edits)",
         "category": "SLOP Detector"
       },
       {
@@ -173,6 +173,11 @@
       {
         "command": "slop-detector.copyItemForAgent",
         "title": "Copy Work Order Item for an AI Agent",
+        "category": "SLOP Detector"
+      },
+      {
+        "command": "slop-detector.writeMcpJson",
+        "title": "Set Up MCP for Claude Code (.mcp.json)",
         "category": "SLOP Detector"
       }
     ],
@@ -380,12 +385,13 @@
           {
             "id": "slop.gettingStarted.fix",
             "title": "Patch the findings",
-            "description": "Apply safe fixes and use the QuickFix lightbulb on phantom imports and god functions.\n\n[Auto-Fix](command:slop-detector.autoFix)",
+            "description": "Hand a finding to an AI agent with Fix with Agent in the hover; the agent fixes, snapshot and prove check the fix, you decide.\n\n[Set Up MCP for Claude Code](command:slop-detector.writeMcpJson)",
             "media": {
               "markdown": "media/step-fix.md"
             },
             "completionEvents": [
-              "onCommand:slop-detector.autoFix"
+              "onCommand:slop-detector.copyItemForAgent",
+              "onCommand:slop-detector.writeMcpJson"
             ]
           },
           {
@@ -401,6 +407,12 @@
           }
         ]
       }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "ai-slop-detector",
+        "label": "AI-SLOP Detector"
+      }
     ]
   },
   "scripts": {
@@ -411,7 +423,7 @@
     "watch": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --platform=node --format=cjs --watch",
     "lint": "eslint src --ext ts",
     "package": "vsce package",
-    "test": "esbuild src/findings.ts --bundle --platform=node --format=cjs --outfile=.test-out/findings.js && esbuild test/harness.js --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-stub.js --outfile=.test-out/harness.js && node --test test/findings.test.js test/codeActions.test.js test/backendText.test.js"
+    "test": "esbuild src/findings.ts --bundle --platform=node --format=cjs --outfile=.test-out/findings.js && esbuild test/harness.js --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-stub.js --outfile=.test-out/harness.js && node --test test/findings.test.js test/codeActions.test.js test/backendText.test.js test/agentLink.test.js"
   },
   "dependencies": {
     "ai-slop-detector": "file:../npm-wrapper"

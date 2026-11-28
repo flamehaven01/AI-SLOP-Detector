@@ -23,6 +23,7 @@ import { copyItemForAgent, exportReport, openReport } from './report';
 import { Binding, bindingOf } from './binding';
 import { updateStatusBar } from './statusbar';
 import { DOCUMENT_SELECTOR } from './languages';
+import { registerMcpServers, writeMcpJson } from './mcpLink';
 
 const LANGUAGES = DOCUMENT_SELECTOR;
 
@@ -130,11 +131,14 @@ export function activate(context: vscode.ExtensionContext): void {
         // Reports made by the extension itself
         ['slop-detector.exportReport',       exportReport],
         ['slop-detector.openReport',         openReport],
-        ['slop-detector.copyItemForAgent',   (file: string, line: number, rule: string) => copyItemForAgent(file, line, rule)],
+        ['slop-detector.copyItemForAgent',   (file: string, line: number, rule: string, task?: boolean) => copyItemForAgent(file, line, rule, task === true)],
+        // The backend's fix loop for agents (3.19.0)
+        ['slop-detector.writeMcpJson',       writeMcpJson],
     ];
     for (const [id, handler] of cmds) {
         context.subscriptions.push(vscode.commands.registerCommand(id, handler));
     }
+    registerMcpServers(context);
 
     // P2: phantom_import / god_function Code Action provider
     context.subscriptions.push(

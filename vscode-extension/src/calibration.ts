@@ -16,8 +16,8 @@ export async function autoFixCurrentFile(): Promise<void> {
     }
 
     const choice = await vscode.window.showInformationMessage(
-        'Auto-Fix: Apply fixes to detected slop patterns?',
-        'Preview (dry-run)', 'Apply Fixes', 'Cancel'
+        'Auto-Fix is deprecated: its line edits are not verified. For a checked fix use Fix with Agent (snapshot, then prove).',
+        'Preview (dry-run)', 'Apply unverified edits', 'Cancel'
     );
     if (!choice || choice === 'Cancel') { return; }
 
@@ -25,12 +25,12 @@ export async function autoFixCurrentFile(): Promise<void> {
     if (choice === 'Preview (dry-run)') { args.push('--dry-run'); }
 
     outputChannel.appendLine(`[*] Auto-Fix: ${filePath} --fix`);
-    statusBarItem.text = '$(sync~spin) SLOP: Fixing...';
+    statusBarItem.text = '$(sync~spin) SLOP: Editing...';
     try {
         const { stdout, stderr } = await client.runText(args, path.dirname(filePath));
         outputChannel.appendLine(stdout);
         if (stderr) { outputChannel.appendLine(stderr); }
-        const label = choice === 'Preview (dry-run)' ? 'Preview complete' : 'Fixes applied';
+        const label = choice === 'Preview (dry-run)' ? 'Preview complete' : 'Unverified edits applied: review them';
         vscode.window.showInformationMessage(`[+] ${label} — see Output panel`);
         outputChannel.show(false);
         if (choice !== 'Preview (dry-run)') { await analyzeDocument(editor.document); }
