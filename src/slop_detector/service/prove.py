@@ -92,7 +92,10 @@ REASONS = {
     "no_fix": "no item became FIXED_CANDIDATE",
     "regression": "the change added findings (new_items)",
     "tests_changed": "a test file changed: a person checks it",
-    "rejected_but_changed": "an item decided REJECT changed",
+    "rejected_but_changed": (
+        "the file of an item decided REJECT changed (checked per file: a fix elsewhere "
+        "in that file holds it too)"
+    ),
     "unverified_change": "an item changed without a decision",
     "unrelated_change": "a file with no ACKed item changed",
     "unsure": "an item is decided UNSURE: a person decides it",

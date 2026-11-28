@@ -206,7 +206,9 @@ Reading the receipt:
   what changed there was not looked at; an unmeasured file that did not change
   holds nothing), `tests_changed` (a test file changed:
   a person checks it; a weakened assertion is not judged). With `--decisions`:
-  `rejected_but_changed`, `unverified_change` (changed without a decision),
+  `rejected_but_changed` (the file of a REJECTed item changed; checked per
+  file, so a fix elsewhere in that file holds it too),
+  `unverified_change` (changed without a decision),
   `unrelated_change` (a file with no ACKed item changed), `unsure`.
 - `reason_meanings`: the meaning of each reason this receipt uses, so an agent
   reading only the receipt does not have to guess.
