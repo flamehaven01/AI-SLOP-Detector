@@ -5,12 +5,56 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.19.0 — 2026-11-29
+
+### Summary
+
+The agent remediation loop. `snapshot` before a fix and `prove` after it give
+an agent an answer to "is it fixed?" that is not its own: the receipt is
+`REVIEWABLE` (a candidate for a person to review, never an approval) or `HOLD`
+with the reasons, what each reason means and which decision holds which item.
+An MCP server on the official SDK (`[mcp]` extra, Python 3.10+) serves the work
+order, the AI report and the loop as tools and tells the agent their order on
+connect. `report.md` leads with the findings, the legacy `--fix` is deprecated
+and no longer damages files, and three edge cases of 3.18.2 are fixed. Details
+in the [Changelog](../CHANGELOG.md).
+
+```mermaid
+flowchart LR
+    W["work order"] --> V{"verify each item<br/>ACK / REJECT / UNSURE"}
+    V --> S["snapshot"]
+    S --> F["agent fixes"]
+    F --> P["prove"]
+    P -->|HOLD| F
+    P -->|REVIEWABLE| H["a person reviews"]
+```
+
+### Verification
+
+- Deliberate fake fixes (a suppression comment, an `fp:` declaration, a
+  disabled rule, an excluded file, a deleted or renamed function, a file that
+  no longer parses) come back `HOLD`, never `REVIEWABLE`. Every guard of the
+  loop was removed in a copy of the source and a test failed every time
+  (prove 44 of 44, MCP server 15 of 15).
+- Frozen 14-repository corpus against 3.18.2: no pattern finding added or
+  removed and scores equal; 43 dotted-import findings are reworded.
+- Wheel and sdist installed in isolated environments on Python 3.8 (base) and
+  3.14 (`[mcp]`): the CLI, the loop and the MCP server with the official
+  client.
+
+### Correction
+
+The 3.18.2 notes said a `locals()` / `vars()` snapshot that reaches the result
+"carries every parameter"; it counts as a use of every parameter.
+
+---
+
 ## v3.18.2 — 2026-11-26
 
 ### Summary
 
 A reliability patch for agents. `ignored_parameter` no longer reports
-parameters that a `locals()` / `vars()` snapshot carries into the result, a
+parameters when a `locals()` / `vars()` snapshot that reaches the result counts as a use of them, a
 well-known import name with no identified provider is an undeclared dependency
 (MEDIUM) instead of a phantom import (HIGH), `explain <rule>` gives the rule's
 own question, and the agent documents point at the work order. Scores change
@@ -2218,6 +2262,7 @@ Full spec: [HISTORY_TRACKING.md](HISTORY_TRACKING.md)
 
 | Version | Highlights |
 |---|---|
+| **v3.19.0** | agent remediation loop: `snapshot` / `prove` (receipt `REVIEWABLE` or `HOLD` with reasons, `reason_meanings`, `held_by_decision`); MCP server on the official SDK (`[mcp]`, Python 3.10+, 7 tools, the loop order on connect); `report.md` findings first; legacy `--fix` deprecated and safe; 3.18.2 frame, builtin and dotted-import edge cases fixed; work order ruleset 2.3.0 |
 | **v3.18.2** | reliability patch: `ignored_parameter` reads `locals()`/`vars()` snapshots as uses; well-known import names with no identified provider are `undeclared_dependency` MEDIUM, not `phantom_import`; `explain <rule>` from the work order ruleset (2.2.0, every rule in a family); agent docs show the work order |
 | **v3.18.1** | patch: VS Code extension 3.18.1 (phantom_import Quick Fix with the 3.18 message; gate, history, trends and pre-commit hook commands fixed; new icon, README screenshots); documentation corrected (import graph under the 3.18 module roots, phantom_import definition, score contract, REST, parallel claim); no change to findings or scores |
 | **v3.18.0** | import evidence release: providers judged by distribution (declared `Pillow` is `PIL`), PEP 735 groups read, the project's own `.venv` read as files, `evidence` on every import finding, `phantom_import` HIGH at most, new `undeclared_dependency` and `provider_conflict`; REST answers local clients only; `slop_detector.auth` removed; scores change where import findings occur |

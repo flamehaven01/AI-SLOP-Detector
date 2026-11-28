@@ -119,9 +119,12 @@ to make each one disappear. The work order is a contract instead:
   the code against the rule's VERIFY question, then answers ACK and fixes,
   or REJECT with the evidence the detector could not see. That is the
   false-alarm channel.
-- **Proved by a re-scan.** An item counts as fixed only when a re-scan with
-  the same configuration no longer finds it, no new item appears and the
-  project's tests pass.
+- **Proved by `prove`, not by a vanished warning.** `snapshot` records the
+  project before the fix; `prove` re-scans it read-only and compares item by
+  item. The receipt is `REVIEWABLE` (a candidate for a person to review, never
+  an approval) or `HOLD` with the reasons: a suppression, a deleted function,
+  a changed measurement, a new finding, a changed test file and more. It does
+  not run the tests; the agent runs the project's tests.
 - **One response line per item**, so a reviewer can check every claim.
 
 An excerpt of the real work order for `examples/demo_project`
@@ -211,8 +214,11 @@ flowchart TD
     R --> F
     P --> H["Hollow review candidates<br/>Python only, not scored"]
     F --> S["Project score<br/>weighted by lines of code"]
-    S --> O["Terminal, Markdown, HTML/PDF,<br/>JSON, AI work order"]
+    S --> O["For people: terminal,<br/>Markdown, HTML/PDF"]
     H --> O
+    S --> AI["For agents: AI report,<br/>AI work order, JSON"]
+    H --> AI
+    AI --> L["Fix loop: snapshot, prove<br/>CLI or MCP server"]
     S --> C["CI gate: soft, hard, quarantine"]
     F --> V["VS Code: line marks, hover, Problems"]
 ```
@@ -284,9 +290,33 @@ more: [CI/CD in the guide](https://github.com/flamehaven01/AI-SLOP-Detector/blob
 |---|---|
 | **Claude Code skill** | `cp -r claude-skills/slop-detector ~/.claude/skills/`: a review loop of `review`, `pulse`, `sweep` with JSON output |
 | **AI work order** | `--format ai-md`, bound to the SHA-256 of each scanned file (see [What You Get](#what-you-get)) |
-| **MCP server** | `slop-detector mcp --root .` on the official MCP SDK (`[mcp]` extra, Python 3.10+): the AI report, the work order and the snapshot / prove loop as tools; every path stays inside the root |
+| **MCP server** | `slop-detector mcp --root .` on the official MCP SDK (`[mcp]` extra, Python 3.10+): the AI report, the work order and the snapshot / prove loop as tools; on connect it tells the agent their order; every path stays inside the root |
+| **Fix loop (CLI)** | `slop-detector snapshot . -o before.json`, fix, then `slop-detector prove . --before before.json` (`--format md` for a person) |
 | **REST** | A local FastAPI server (`[api]` extra) that binds `127.0.0.1` |
 | **Node** | `npx ai-slop-detector` runs the same Python backend; typed results at `ai-slop-detector/types` |
+
+**The fix loop.** The detector never edits code: the agent fixes, the
+detector measures before and after, a person approves.
+
+```mermaid
+flowchart TD
+    W["slop_work_order<br/>findings, evidence, one VERIFY question per rule"] --> V{"Agent checks each item"}
+    V -->|"REJECT, with the evidence"| D["verify record<br/>ACK / REJECT / UNSURE"]
+    V -->|ACK| S["slop_snapshot<br/>before.json, before any edit"]
+    D --> S
+    S --> F["Agent fixes the ACKed items<br/>and runs the project's tests"]
+    F --> P["slop_prove<br/>read-only re-scan, item by item"]
+    P -->|"HOLD + reasons"| F
+    P -->|REVIEWABLE| H["A person reviews the receipt<br/>and approves or not"]
+```
+
+| Tool (MCP) | CLI | Use it for |
+|---|---|---|
+| `slop_work_order` | `--format ai-md` | starting a review or a fix: the work list with evidence and rules |
+| `slop_ai_report` | `--format ai` | the same findings as JSON Lines records with their ids |
+| `slop_snapshot` | `snapshot` | recording the project before any edit |
+| `slop_prove` | `prove` | the receipt after the fix (`output` keeps it in a file) |
+| `slop_analyze_file`, `slop_analyze_project` | - | metric snapshots; no finding ids, not a work list |
 
 **With Claude Code**, the skill turns the scanner into a review loop the
 agent follows instead of a list it reacts to:
@@ -396,44 +426,18 @@ Use a linter for correctness-of-form. Use this for "is this code real, or just p
 
 ## Release Highlights
 
-**v3.18.2**: fewer findings that would send an agent to change correct code:
-`ignored_parameter` understands `locals()` / `vars()`, a well-known import
-name that is only undeclared is no longer reported as a phantom import, and
-`explain <rule>` says what the rule checks and when its finding does not apply.
+| Version | What changed for you |
+|---|---|
+| **v3.19.0** | **The fix loop for agents.** `snapshot` before a fix and `prove` after it tell a real fix from a suppressed, deleted or unmeasured one: the receipt is `REVIEWABLE` or `HOLD` with the reasons, what each reason means and which decision holds which item. An MCP server on the official SDK (`[mcp]`, Python 3.10+) serves the work order, the AI report and the loop as tools and tells the agent their order on connect. `report.md` leads with the findings. The legacy `--fix` is deprecated and no longer damages files. Three edge cases of 3.18.2 are fixed; findings and scores change only where they occur. |
+| **v3.18.2** | Fewer findings that would send an agent to change correct code: `ignored_parameter` understands `locals()` / `vars()`, a well-known import name that is only undeclared is no longer a phantom import, and `explain <rule>` says what the rule checks and when its finding does not apply. |
+| **v3.18.1** | The VS Code extension follows the 3.18 backend (`phantom_import` Quick Fix, gate, history and pre-commit hook commands) and the documentation is corrected where it no longer described the code. Findings and scores do not change. |
+| **v3.18.0** | Python import findings are judged by which distribution provides the import and where that evidence comes from (a declared `Pillow` is no longer a missing `PIL`); every import finding carries its evidence; `phantom_import` is HIGH at most; the REST API answers local clients only. |
+| **v3.17.0** | The terminal summary fits one window (score, band, `Fix first`, one `Next` step), `--interactive` picks the reports to save, and six fix texts recommend only changes that resolve their finding. Scoring is unchanged. |
+| **v3.16.3** | A file with an `fp:` declaration stays in every scan (from the second scan on it failed to load from the analysis cache). Scoring is unchanged. |
+| **v3.16.2** | Self-calibration shows each rule's evidence, history covers all four languages and stores only measured values, and `--self-calibrate --json` prints the report. |
+| **v3.16.1** | Rust files are analyzed and judged by the CI gate; Go and JS/TS readers no longer report text inside strings or comments; the CI report states its verdict and lists files it could not analyze. |
 
-**v3.18.1**: the VS Code extension follows the 3.18 backend (the
-`phantom_import` Quick Fix works with the new message; gate, history and
-pre-commit hook commands fixed) and the documentation is corrected where it no
-longer described the code. Findings and scores do not change.
-
-**v3.18.0**: Python import findings are judged by which distribution provides
-the import and where that evidence comes from: a declared `Pillow` is no
-longer reported as a missing `PIL`, a different installed distribution no
-longer decides `phantom_member`, the project's own virtual environment is read
-as files, and every import finding carries its evidence. `phantom_import` is
-HIGH at most. The REST API answers local clients only. Scores change where
-import findings occur.
-
-**v3.17.0**: the terminal summary fits one window (score, band and meter,
-`Fix first`, one `Next` step), progress shows in a box, `--interactive` lets
-you pick the reports to save, and six fix texts now recommend only changes
-that resolve their finding. Scoring is unchanged.
-
-**v3.16.3**: a file with an `fp:` declaration stays in every scan; from the
-second scan on it failed to load from the analysis cache (a single-file scan
-failed, a project scan left the file out). Scoring is unchanged.
-
-**v3.16.2**: self-calibration shows each rule's evidence (a resolved
-warning, an unchanged warning, a suppression, a declared false positive with
-`fp:`), history covers all four languages and stores only measured values,
-and `--self-calibrate --json` prints the report; scoring is unchanged (a
-suppression comment with words after `fp:` can show findings again).
-
-**v3.16.1**: Rust files are analyzed (`todo!()`, `unimplemented!()`, `dbg!()`,
-TODO comments) and judged by the CI gate like the other languages; Go and
-JS/TS regex readers no longer report text inside strings or comments; the CI
-report states its verdict and lists files it could not analyze. Every
-release: [docs/RELEASE_NOTES.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/RELEASE_NOTES.md#release-highlights-one-line-per-version) ·
+Every release: [docs/RELEASE_NOTES.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/RELEASE_NOTES.md#release-highlights-one-line-per-version) ·
 [CHANGELOG.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/CHANGELOG.md).
 
 ## Document Map

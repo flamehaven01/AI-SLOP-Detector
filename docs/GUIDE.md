@@ -842,7 +842,7 @@ Real-time inline diagnostics, debounced lint-on-type, ML score and purity signal
 | Show Cleanup Plan | Webview: confidence-ranked `sweep` family (safe/needs/unsafe) |
 | Show Pulse Dashboard | Webview: project health + priority hotspots |
 | Show Changed-Code Review | Webview: diff-aware review, new-vs-inherited slop |
-| Auto-Fix Detected Issues | Apply (or dry-run preview) auto-fixable patterns |
+| Auto-Fix Detected Issues | Deprecated (`--fix`): unverified line edits, or a dry-run preview; for a checked fix use snapshot / prove |
 | Show Gate Decision (SNP) | PASS/HALT with sr9/di2/jsd/ove metrics |
 | Run Cross-File Analysis | Dependency + clone graph across project |
 | Show File History | Per-file deficit score trend |

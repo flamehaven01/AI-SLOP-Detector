@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.19.0] - 2026-11-29
+
+The agent remediation loop. An agent can take a finding, fix it and get an
+answer to "is it fixed?" that is not its own: `snapshot` before the fix,
+`prove` after it. The detector still never edits code; the agent fixes and a
+person approves.
+
+### Fix loop
+
+- `slop-detector snapshot <project> -o before.json` records the project
+  (`ai-slop-proof-snapshot/1`). `slop-detector prove <project> --before
+  before.json` re-scans it read-only and compares it item by item
+  (`ai-slop-prove-receipt/1`; `--format md` for a person, `-o` for a file).
+  Exit codes: 0 `REVIEWABLE`, 1 `HOLD`, 2 an input it refuses.
+- Each item is `FIXED_CANDIDATE`, `PERSISTS` or `HOLD` with its reason. A
+  finding that is gone counts only when its code changed and was measured the
+  same way; a new suppression or `fp:` declaration, a deleted or renamed
+  function, a file that no longer parses, a changed configuration or file set,
+  and a new finding hold it. A changed test file is held for a person.
+- `REVIEWABLE` is a candidate for a person to review, never an approval. Tests
+  are not run (`tests: NOT_MEASURED`); the receipt lists what it does not
+  check (`limits`).
+- `--decisions verify.json` (`ai-slop-verify-record/1`: ACK, REJECT or UNSURE
+  per item) holds a change to a REJECTed item's file (checked per file), a
+  change without a decision, a changed file with no ACKed item, and every
+  UNSURE item. `held_by_decision` names the items or files each reason holds;
+  `reason_meanings` explains every reason code the receipt uses.
+- `-o` never overwrites a file that is not a snapshot or receipt.
+- Work order ruleset `2.3.0`: editing needs P1-P3; the approved test profile
+  (P4) is needed only to run the target's tests. The PROVE suggestion names
+  the snapshot and prove commands and their MCP tools.
+
+### MCP server
+
+- `slop-detector mcp` / `slop-mcp` run on the official MCP SDK (`[mcp]`
+  extra, Python 3.10+; the base install keeps Python 3.8+). Without the SDK
+  the command exits 2 and names the extra; before 3.19 the server framed
+  messages with `Content-Length` and a client following the specification got
+  no reply.
+- Seven tools: `slop_work_order`, `slop_ai_report`, `slop_snapshot`,
+  `slop_prove` (with `output` to keep the receipt), `slop_analyze_file`,
+  `slop_analyze_project`, `slop_schema`. Every path a tool reads or writes
+  stays inside `--root` (default: the working directory).
+- On connect the server tells the agent the order (work order, snapshot, fix,
+  prove); `slop_schema` carries the same text.
+- `slop_work_order` answers with the document as text only: a client that
+  shows `structuredContent` instead of the text showed no work order.
+
+### Reports
+
+- `report.md` leads with the result: summary, findings, hollow candidates,
+  coverage and next steps, in the order of docs/REPORTS.md; the earlier
+  diagnostics follow after a rule. It no longer parses test files again while
+  rendering (the test function count column is gone; an unreadable file
+  counted 0).
+
+### Legacy `--fix`
+
+- Deprecated: its line edits are never verified, and it says so ("Proposed /
+  Applied N unverified edits", with a note pointing to snapshot / prove).
+- The `bare_except` patch is removed: on a one-line `except: pass` it dropped
+  the handler body and left a file that does not parse.
+- An edit set that does not parse, or a file that is not UTF-8, is refused
+  and the file is left as it was; an edit keeps the line ending of its line
+  (on Windows a write turned an LF file into CRLF).
+
+### Findings
+
+Three edge cases of the 3.18.2 changes:
+
+- A `locals()` / `vars()` snapshot inside a generator expression reads the
+  generator's own frame; inside a list, set or dict comprehension it reads its
+  own frame on Python 3.8-3.11 and the function's on 3.12+ (PEP 709), using
+  the Python version of the project's own `.venv`; when that is unknown the
+  snapshot is read as carrying the parameters.
+- `dict(locals())` is a copy only when `dict` is the builtin; a rebound name is
+  an unknown call that receives the snapshot.
+- A well-known top-level name says nothing about a dotted submodule: under a
+  namespace marked in `known_deps.yaml` `import_metadata` (`google`, `azure`) a
+  missing submodule is `phantom_import` HIGH again; other dotted imports stay
+  `undeclared_dependency` MEDIUM, worded for the top-level name, with
+  `known_name_scope` and `member_resolution` in the evidence.
+- Measured on the frozen 14-repository corpus against 3.18.2: no pattern
+  finding added or removed and scores equal; 43 dotted-import findings are
+  reworded.
+- Analysis cache `analysis-cache-v57`.
+
+### Corrections
+
+- 3.18.2 said a snapshot that reaches the result "carries every parameter";
+  it counts as a use of every parameter. The 3.18.2 entry below and its
+  GitHub release text (on 2026-11-27) are corrected.
+
+---
+
 ## [3.18.2] - 2026-11-26
 
 A reliability patch for agents. Running the tool as the agent documents say
@@ -18,7 +113,7 @@ the work order. Findings change in two places; scores change where they occur.
 
 - `ignored_parameter` treats a `locals()` / `vars()` snapshot as the semantic
   channel does: a snapshot that reaches the result, a call or a stored value
-  carries every parameter (a function that builds its options with
+  counts as a use of every parameter (a function that builds its options with
   `{k: v for k, v in locals().items() ...}` no longer has every option
   reported); a snapshot that is dropped (a bare statement, or assigned to a
   name nothing reads) is still no use; a shadowed `locals` is not a snapshot;

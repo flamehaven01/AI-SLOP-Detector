@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-11-26 (after v3.18.1)
+> Last updated: 2026-11-29 (v3.19.0)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.18.1)
+## Where it stands (v3.19.0)
 
 How deeply each language is read today:
 
@@ -55,16 +55,15 @@ How deeply each language is read today:
 | Go | regex | `[go]` installs tree-sitter-go, which the analyzer does not use yet | L0 |
 | Rust | token scanner | `[rust]`: tree-sitter | L0 / L1 |
 
-The remediation building blocks exist: the AI work order, source binding by
-SHA-256, `prove_state` (`FIXED_CANDIDATE`, `HOLD`, `PERSISTS`), `fp:`
-declarations and `review --base`. What is missing is the loop that connects
-them for an agent, and an MCP server that follows the specification (the
-current `slop-detector mcp` frames messages with `Content-Length`; see the
-README).
+The remediation loop exists: the AI work order, source binding by SHA-256,
+`snapshot` before a fix and `prove` after it (a receipt that is `REVIEWABLE`
+or `HOLD` with its reasons), and an MCP server on the official SDK that serves
+them as tools. What is not published yet is how often the loop's verdict is
+right on code it was not built on (see Independent validation).
 
 ---
 
-## Now: v3.19 — Agent remediation loop
+## Released: v3.19 — Agent remediation loop
 
 The goal is an agent that can take a finding, fix it, and get an independent
 answer to "is it fixed?". MCP is the delivery channel; the value is the
@@ -94,13 +93,18 @@ contract behind it, shared by the CLI, JSON, the work order and VS Code.
 resolution rate measured, every planted fake fix is caught, and CLI and JSON
 output stay compatible.
 
+**Status (3.19.0):** the loop ran end to end on real repositories before the
+release and every planted fake fix came back `HOLD`; CLI and JSON output stay
+compatible. The resolution rate is published with the first independent
+validation results (v3.20).
+
 ---
 
 ## Next
 
 Each step moves on when its acceptance check passes, not on a date.
 
-### v3.20 — JS/TS hollow analysis
+### v3.20 — JS/TS hollow analysis (now)
 
 Bring the Python hollow review concepts (success without effect, input never
 used, failure reported as success, promises the body cannot keep) to JS/TS on
@@ -139,7 +143,7 @@ results published. Not a rule count.
 
 ---
 
-## Independent validation (from v3.19, every release)
+## Independent validation (first results with v3.20, then every release)
 
 Evaluation data is prepared before the analyzers it will judge, so it cannot be
 chosen to suit them.
