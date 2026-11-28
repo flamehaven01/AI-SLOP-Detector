@@ -25,13 +25,24 @@ def _markdown(receipt: Dict[str, Any]) -> str:
         "",
         f"reasons: {', '.join(receipt['reasons']) or 'none'}",
         "",
-        "| state | reason | rule | file | symbol |",
-        "|---|---|---|---|---|",
+    ]
+    held = receipt.get("held_by_decision") or {}
+    if held:
+        lines += ["held by decision:"]
+        lines += [f"- {reason}: {', '.join(ids)}" for reason, ids in held.items()]
+        lines += [""]
+    lines += [
+        "| id | state | reason | rule | file | symbol |",
+        "|---|---|---|---|---|---|",
     ]
     lines += [
-        f"| {i['state']} | {i['reason']} | {i['rule']} | {i['file']} | {i['symbol']} |"
+        f"| {i['id']} | {i['state']} | {i['reason']} | {i['rule']} | {i['file']} | {i['symbol']} |"
         for i in receipt["items"]
     ]
+    meanings = receipt.get("reason_meanings") or {}
+    if meanings:
+        lines += ["", "what the reasons mean:"]
+        lines += [f"- {code}: {meaning}" for code, meaning in meanings.items()]
     if receipt["new_items"]:
         lines += ["", "new findings:"]
         lines += [f"- {n['rule']} in {n['file']} (+{n['count']})" for n in receipt["new_items"]]

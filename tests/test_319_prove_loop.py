@@ -473,6 +473,21 @@ def test_b10_a_rejected_finding_that_is_changed_anyway_is_held(proj):
     assert receipt["held_by_decision"]["rejected_but_changed"] == [_ids(before)[LOADER]]
 
 
+def test_b10_the_markdown_receipt_says_what_the_json_one_says(proj):
+    # 3.19: `prove --format md` left out reason_meanings and held_by_decision.
+    from slop_detector.cli_prove import _markdown
+
+    before = _snapshot(proj)
+    _fix_loader(proj)
+    receipt = _prove(proj, before, _decide(proj, before, [(LOADER, "REJECT")]))
+    text = _markdown(receipt)
+    held = _ids(before)[LOADER]
+    assert f"- rejected_but_changed: {held}" in text, text
+    for code, meaning in receipt["reason_meanings"].items():
+        assert f"- {code}: {meaning}" in text, code
+    assert all(f"| {i['id']} |" in text for i in receipt["items"])
+
+
 def test_b10_a_rejected_finding_left_alone_is_a_result(proj):
     before = _snapshot(proj)
     _fix_loader(proj)
