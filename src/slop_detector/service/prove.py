@@ -220,14 +220,29 @@ def _fields_used(snap: Dict[str, Any]) -> bool:
         for v in snap["inventory"].values()
     )
     hidden = all(
-        isinstance(v, dict)
-        and isinstance(v.get("ignored", []), list)
-        and all(isinstance(e, list) and len(e) == 3 for e in v.get("ledger", []))
-        for v in snap["suppressions"].values()
+        isinstance(v, dict) and _suppression_entry_shape(v) for v in snap["suppressions"].values()
     )
     tests = all(isinstance(v, str) for v in snap["tests"].values())
     return (
         inventory and hidden and tests and isinstance(snap["measurement"].get("fingerprint"), str)
+    )
+
+
+def _suppression_entry_shape(entry: Dict[str, Any]) -> bool:
+    """ledger: [rule, function, fp] lists of str, str, bool; ignored: function names."""
+    ledger, ignored = entry.get("ledger", []), entry.get("ignored", [])
+    return (
+        isinstance(ledger, list)
+        and isinstance(ignored, list)
+        and all(isinstance(name, str) for name in ignored)
+        and all(
+            isinstance(e, list)
+            and len(e) == 3
+            and isinstance(e[0], str)
+            and isinstance(e[1], str)
+            and isinstance(e[2], bool)
+            for e in ledger
+        )
     )
 
 
@@ -301,7 +316,12 @@ def _check_decision(entry: Dict[str, Any], known: Set[str], seen: Dict[str, Any]
         raise ProveInputError(f"two decisions for {item_id}")
     if item_id not in known:
         raise ProveInputError(f"{item_id} is not an item of the snapshot")
-    if entry.get("decision") not in _DECISIONS or not str(entry.get("reason") or "").strip():
+    decision = entry.get("decision")
+    if (
+        not isinstance(decision, str)
+        or decision not in _DECISIONS
+        or not str(entry.get("reason") or "").strip()
+    ):
         raise ProveInputError(f"{item_id}: a decision needs ACK, REJECT or UNSURE and a reason")
 
 

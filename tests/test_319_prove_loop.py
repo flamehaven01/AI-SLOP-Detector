@@ -533,9 +533,28 @@ def _empty_measurement(snap):
     return _redigest(snap)
 
 
+def _null_ledger(snap):
+    snap["suppressions"]["app/loader.py"] = {"ledger": None, "ignored": []}
+    return _redigest(snap)
+
+
+def _ignored_not_names(snap):
+    snap["suppressions"]["app/loader.py"] = {"ledger": [], "ignored": [[]]}
+    return _redigest(snap)
+
+
 @pytest.mark.parametrize(
     "tamper",
-    [_break_schema, _break_digest, _duplicate_id, _truncated, _null_inventory, _empty_measurement],
+    [
+        _break_schema,
+        _break_digest,
+        _duplicate_id,
+        _truncated,
+        _null_inventory,
+        _empty_measurement,
+        _null_ledger,
+        _ignored_not_names,
+    ],
     ids=lambda f: f.__name__,
 )
 def test_b11_an_invalid_snapshot_is_refused(proj, tamper):
@@ -559,7 +578,15 @@ def test_b11_a_snapshot_of_another_project_is_refused(proj, tmp_path):
 
 @pytest.mark.parametrize(
     "problem",
-    ["digest", "unknown_id", "duplicate_id", "no_reason", "not_a_dict", "id_not_a_string"],
+    [
+        "digest",
+        "unknown_id",
+        "duplicate_id",
+        "no_reason",
+        "not_a_dict",
+        "id_not_a_string",
+        "decision_not_a_string",
+    ],
 )
 def test_b11_an_invalid_verify_record_is_refused(proj, problem):
     before = _snapshot(proj)
@@ -575,6 +602,8 @@ def test_b11_an_invalid_verify_record_is_refused(proj, problem):
         record["decisions"] = ["ACK"]
     elif problem == "id_not_a_string":
         record["decisions"][0]["id"] = ["x"]
+    elif problem == "decision_not_a_string":
+        record["decisions"][0]["decision"] = []
     else:
         record["decisions"][0]["reason"] = ""
     decisions.write_text(json.dumps(record), encoding="utf-8")
