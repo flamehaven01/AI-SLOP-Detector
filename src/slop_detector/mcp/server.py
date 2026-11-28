@@ -24,10 +24,24 @@ NEEDS_SDK = (
     "[!] the MCP server needs the official MCP SDK on Python 3.10+: "
     "pip install 'ai-slop-detector[mcp]'"
 )
+# What an agent is told on connect (MCP instructions) and by slop_schema.
+_LOOP = (
+    "To review or fix code: call slop_work_order for the findings with their evidence "
+    "and rules; call slop_snapshot before any edit; fix; then call slop_prove with that "
+    "snapshot. Its receipt is a candidate for a person to review, never an approval. "
+    "slop_ai_report gives the same findings as JSON Lines records with their ids. "
+    "slop_analyze_file and slop_analyze_project return metric snapshots without "
+    "finding ids, not a work list."
+)
+_SNAPSHOT_NOTE = (
+    " A metric snapshot without finding ids; to review or fix code use slop_work_order."
+)
 _TOOLS = {
-    "slop_schema": "Return the structured AI-SLOP Detector agent surface manifest.",
-    "slop_analyze_file": "Analyze a single file and return the structured agent snapshot.",
-    "slop_analyze_project": "Analyze a project and return the structured agent project snapshot.",
+    "slop_schema": "Return the AI-SLOP Detector agent surface manifest: the tools and their order.",
+    "slop_analyze_file": "Analyze a single file and return its structured snapshot."
+    + _SNAPSHOT_NOTE,
+    "slop_analyze_project": "Analyze a project and return its structured snapshot."
+    + _SNAPSHOT_NOTE,
     "slop_ai_report": (
         "Return the AI report ai-slop-report/1 (JSON Lines) of a file or project: a header "
         "with measurement state and the shared verify / forbid / prove rules, then one "
@@ -71,21 +85,19 @@ def _inside(raw: Optional[str], root: Optional[Path]) -> Optional[Path]:
 def _surface_manifest() -> AgentSurfaceManifest:
     return AgentSurfaceManifest(
         capabilities=[
-            "structured project snapshots",
-            "structured file snapshots",
-            "priority hotspots",
-            "suppression ledger",
-            "structural coherence mode",
             "work order",
-            "before / after fix verification",
+            "AI report records with finding ids",
+            "before / after fix verification (snapshot, prove)",
+            "file and project metric snapshots",
         ],
         endpoints=[
             {"path": f"tool:{name}", "method": "CALL", "description": text}
             for name, text in _TOOLS.items()
         ],
         notes=[
-            "MCP wraps the same structured agent-native contract exposed by the REST API and the CLI.",
-            "Tool responses return JSON text plus structuredContent for downstream agents.",
+            _LOOP,
+            "slop_work_order answers with the document as text only; the other tools "
+            "answer with JSON, as text and as structuredContent.",
         ],
     )
 
@@ -252,7 +264,9 @@ def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     except ProveInputError as exc:
         return _tool_result({"error": "input_refused", "detail": str(exc)}, is_error=True)
     if output is not None:
-        output.write_text(json.dumps(receipt, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        output.write_text(
+            json.dumps(receipt, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
     return _tool_result(receipt)
 
 
@@ -293,7 +307,7 @@ def _build_server(root: Path) -> Any:
     from mcp.server.mcpserver import MCPServer
     from mcp.types import CallToolResult, TextContent
 
-    server = MCPServer(name="ai-slop-detector", version=__version__)
+    server = MCPServer(name="ai-slop-detector", version=__version__, instructions=_LOOP)
 
     def answer(name: str, arguments: Dict[str, Any]) -> CallToolResult:
         payload = _call_tool(name, {k: v for k, v in arguments.items() if v is not None}, root)

@@ -315,3 +315,27 @@ def test_b12_every_reason_in_a_receipt_is_explained_in_it(root):
     used = set(receipt["reasons"]) | {i["reason"] for i in receipt["items"]}
     assert used and set(receipt["reason_meanings"]) == used
     assert all(receipt["reason_meanings"][code].strip() for code in used)
+
+
+@needs_sdk
+def test_b12_the_server_tells_an_agent_the_loop(root):
+    # 3.19 D2: the agent's first call was slop_schema, which listed snapshots and
+    # hotspots but not the order work order -> snapshot -> fix -> prove; the
+    # server sent no instructions, and the manifest said every tool answers with
+    # structuredContent (the work order answers with text only).
+    async def steps(client):
+        tools = {
+            t["name"]: t["description"] for t in (await client.list_tools()).model_dump()["tools"]
+        }
+        schema = await _call(client, "slop_schema", {})
+        return client.instructions, tools, schema
+
+    instructions, tools, schema = _session("cli", root, steps)
+    order = [instructions.index(n) for n in ("slop_work_order", "slop_snapshot", "slop_prove")]
+    assert order == sorted(order), instructions
+    assert "slop_ai_report" in instructions
+    manifest = _shown(schema)
+    assert "slop_snapshot" in manifest and "slop_prove" in manifest
+    assert "JSON text plus structuredContent" not in manifest
+    for name in ("slop_analyze_file", "slop_analyze_project"):
+        assert "slop_work_order" in tools[name], tools[name]
