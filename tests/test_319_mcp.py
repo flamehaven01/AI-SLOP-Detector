@@ -335,7 +335,8 @@ def test_b12_the_server_tells_an_agent_the_loop(root):
     assert order == sorted(order), instructions
     assert "slop_ai_report" in instructions
     manifest = _shown(schema)
-    assert "slop_snapshot" in manifest and "slop_prove" in manifest
+    assert instructions in manifest  # the tool names alone are in the endpoint list
+
     assert "JSON text plus structuredContent" not in manifest
     for name in ("slop_analyze_file", "slop_analyze_project"):
         assert "slop_work_order" in tools[name], tools[name]
