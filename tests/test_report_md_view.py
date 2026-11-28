@@ -59,3 +59,47 @@ def test_no_fixed_text_that_ignores_the_scan():
 def test_report_md_names_the_tool_version():
     _, _, text = _demo()
     assert f"ai-slop-detector {__version__}" in text
+
+
+# 3.19: the findings lead report.md, and report.md renders from the analysis
+# only. Before, the findings came after ten other sections and the test
+# evidence table parsed the test files again at render time (a file it could
+# not read counted 0 test functions).
+
+
+def _headings(text):
+    return [line for line in text.splitlines() if line.startswith("## ")]
+
+
+def test_the_findings_follow_the_summary():
+    _, _, text = _demo()
+    heads = _headings(text)
+    findings = next(i for i, h in enumerate(heads) if h.startswith("## Findings"))
+    assert heads[:findings] == ["## Executive Summary", "## Finding Summary"], heads
+    for later in ("## Hollow Review Candidates", "## Scan Coverage", "## Project Metrics"):
+        assert any(h.startswith(later) for h in heads[findings + 1 :]), (later, heads)
+
+
+def test_report_md_renders_without_reading_a_source_file(tmp_path, monkeypatch):
+    (tmp_path / "app.py").write_text("def f(x):\n    return x\n", encoding="utf-8")
+    test_file = tmp_path / "it" / "test_flow.py"
+    test_file.parent.mkdir()
+    test_file.write_text("def test_f():\n    assert True\n", encoding="utf-8")
+    detector = SlopDetector(read_only=True)
+    result = detector.analyze_project(str(tmp_path))
+    # A project whose config keeps its tests: the scan result holds a test file.
+    result.file_results.append(detector.analyze_file(str(test_file)))
+
+    def no_read(*_a, **_k):
+        raise AssertionError("report.md read a file while rendering")
+
+    monkeypatch.setattr(Path, "read_text", no_read)
+    monkeypatch.setattr(Path, "read_bytes", no_read)
+    generate_markdown_report(result)
+
+
+def test_status_and_score_are_the_view_ones():
+    result, view, text = _demo()
+    summary = text.split("## Executive Summary", 1)[1].split("\n\n", 1)[0]
+    assert f"| {view.status} |" in summary, summary
+    assert f"{view.score:.2f}" in summary, summary

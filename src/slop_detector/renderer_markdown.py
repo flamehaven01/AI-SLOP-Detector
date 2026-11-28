@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 
 from slop_detector import __version__, language_registry
-from slop_detector.ast_index import walk_nodes
 from slop_detector.core_project import score_is_valid
 from slop_detector.finding_summary import get_finding_summary
 from slop_detector.metrics.context_jargon import PRODUCTION_CLAIMS
@@ -51,31 +49,17 @@ def _file_has_production_claims(f_res) -> bool:
     return any(e.jargon.lower() in _PRODUCTION_CLAIMS_CLI for e in ctx.evidence_details)
 
 
-def _count_test_functions_ast(file_path: str) -> int:
-    try:
-        tree = ast.parse(Path(file_path).read_text(encoding="utf-8"))
-        return sum(
-            1
-            for node in walk_nodes(tree)
-            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
-        )
-    except (OSError, SyntaxError):
-        return 0
-
-
 def _collect_test_evidence_stats(file_results, project_root=None) -> dict:
     """Collect test evidence statistics from file results.
 
     Test identity and kind are root-relative path facts (slop_detector.path_facts),
-    relative to `project_root` (without it, each file's single-file root).
+    relative to `project_root` (without it, each file's single-file root). Files
+    are counted from the result; no source file is read at render time.
     """
     stats = {
         "unit_test_files": 0,
         "integration_test_files": 0,
         "total_test_files": 0,
-        "unit_test_functions": 0,
-        "integration_test_functions": 0,
-        "total_test_functions": 0,
         "has_production_claims": False,
     }
     for f_res in file_results:
@@ -85,16 +69,10 @@ def _collect_test_evidence_stats(file_results, project_root=None) -> dict:
         if not facts.is_test:
             continue
         stats["total_test_files"] += 1
-        is_integration = facts.test_kind in ("integration", "e2e")
-        fn_count = _count_test_functions_ast(str(f_res.file_path))
-        if is_integration:
+        if facts.test_kind in ("integration", "e2e"):
             stats["integration_test_files"] += 1
-            stats["integration_test_functions"] += fn_count
-            stats["total_test_functions"] += fn_count
         else:
             stats["unit_test_files"] += 1
-            stats["unit_test_functions"] += fn_count
-            stats["total_test_functions"] += fn_count
     return stats
 
 
@@ -265,12 +243,12 @@ def _md_test_evidence_section(result) -> list:
     if test_evidence["total_test_files"] == 0:
         return []
     lines = [
-        "## 2. Test Evidence Summary",
-        "| Test Type | Files | Functions | Coverage Notes |",
-        "| :--- | :--- | :--- | :--- |",
-        f"| **Unit Tests** | {test_evidence['unit_test_files']} | {test_evidence['unit_test_functions']} | Fast, isolated tests |",
-        f"| **Integration Tests** | {test_evidence['integration_test_files']} | {test_evidence['integration_test_functions']} | Tests hitting real dependencies |",
-        f"| **Total** | {test_evidence['total_test_files']} | {test_evidence['total_test_functions']} | - |",
+        "## Test Evidence Summary",
+        "| Test Type | Files | Coverage Notes |",
+        "| :--- | :--- | :--- |",
+        f"| **Unit Tests** | {test_evidence['unit_test_files']} | Fast, isolated tests |",
+        f"| **Integration Tests** | {test_evidence['integration_test_files']} | Tests hitting real dependencies |",
+        f"| **Total** | {test_evidence['total_test_files']} | - |",
     ]
     if test_evidence["integration_test_files"] == 0 and test_evidence.get("has_production_claims"):
         lines += [
@@ -314,10 +292,9 @@ def _md_cell(text: object) -> str:
     return str(text).replace("|", chr(92) + "|").replace("\r", " ").replace("\n", " ")
 
 
-def _md_findings_section(result, root_dir: str, file_results) -> list:
+def _md_findings_section(result, root_dir: str) -> list:
     """The findings of the report view, the one behind the HTML report too:
-    every language, each with its own fix; then the files, then unjustified
-    jargon per file (docs/REPORTS.md)."""
+    every language, each with its own fix; then the files (docs/REPORTS.md)."""
     from slop_detector.report_view import build_report_view, short_path, where
 
     view = build_report_view(result)
@@ -342,7 +319,14 @@ def _md_findings_section(result, root_dir: str, file_results) -> list:
                 f"{state.replace('_', ' ')} | {count} |"
             )
         lines.append("")
+    return lines
 
+
+def _md_jargon_section(root_dir: str, file_results) -> list:
+    """Unjustified jargon per file (a diagnostic, not a finding)."""
+    from slop_detector.report_view import short_path
+
+    lines: list = []
     for file_path, f_res in file_results:
         jargon = [d for d in f_res.inflation.jargon_details if not d.get("justified")]
         if not jargon:
@@ -358,7 +342,7 @@ def _md_findings_section(result, root_dir: str, file_results) -> list:
                 f"| {det['line']} | `{det['word']}` | {det['category']} | {get_mitigation('jargon')} |"
             )
         lines.append("")
-    return lines
+    return ["## Unjustified Jargon", ""] + lines if lines else []
 
 
 def _md_hollow_section(result, root_dir: str) -> list:
@@ -435,32 +419,35 @@ def generate_markdown_report(result) -> str:
         status,
     )
 
+    # The result first, in the order of docs/REPORTS.md 5; then the diagnostics
+    # earlier releases printed, kept for compatibility.
+    if is_project:
+        lines += _md_finding_summary_section(result)
+    lines += _md_findings_section(result, root_dir)
+    lines += _md_hollow_section(result, root_dir)
+    if is_project:
+        lines += _md_scan_coverage_section(result)
+        lines += _md_next_steps_section(result)
+    lines += ["---", "", "_Additional diagnostics: the findings above are the result._", ""]
     if is_project:
         lines += _md_project_metrics_section(result)
-        lines += _md_finding_summary_section(result)
-        lines += _md_hollow_section(result, root_dir)
-        lines += _md_scan_coverage_section(result)
         lines += _md_ml_scoring_section(result)
-        lines += _md_next_steps_section(result)
         lines += _md_structural_coherence_section(result)
         lines += _md_suppression_section(result)
         lines += _md_test_evidence_section(result)
         lines += _md_priority_hotspots_section(result)
     else:
         lines += _md_file_metrics_section(result)
-        lines += _md_hollow_section(result, root_dir)
         lines += _md_ml_scoring_section(result)
         lines += _md_suppression_section(result)
-
-    if is_project:
-        if hasattr(result, "files") and result.files:
-            file_results = list(result.files.items())
-        elif hasattr(result, "file_results"):
-            file_results = [(r.file_path, r) for r in result.file_results]
-        else:
-            file_results = []
-    else:
-        file_results = [(result.file_path, result)]
-
-    lines += _md_findings_section(result, root_dir, file_results)
+    lines += _md_jargon_section(root_dir, _file_pairs(result, is_project))
     return "\n".join(lines)
+
+
+def _file_pairs(result, is_project: bool) -> list:
+    """(path, file result) of every analyzed file of the result."""
+    if not is_project:
+        return [(result.file_path, result)]
+    if getattr(result, "files", None):
+        return list(result.files.items())
+    return [(r.file_path, r) for r in getattr(result, "file_results", [])]

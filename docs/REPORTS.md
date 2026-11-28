@@ -178,7 +178,9 @@ most 5 findings and 3 review candidates, then what to do. Output for
 Sections, in this order: Summary (score, status, counts, measurement state) /
 Findings by severity (file:line, rule, evidence, suggestion) / Hollow review
 candidates (with the denominator of rule 4) / Coverage (what was and was not
-measured) / Next steps. Tables stay narrow (at most 4-5 columns); long text
+measured) / Next steps. Then, after a rule, the diagnostics earlier releases
+printed (metrics, ML scoring, coherence, suppressions, test files, hotspots,
+jargon); they read the result only. Tables stay narrow (at most 4-5 columns); long text
 goes into the row below, not into a wide column.
 
 ## 6. Human HTML and PDF (one design)
