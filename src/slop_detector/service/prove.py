@@ -182,6 +182,7 @@ def take_snapshot(target: Path) -> Dict[str, Any]:
     from slop_detector.ai_report import build_records, validate
     from slop_detector.core_project import is_parse_error
     from slop_detector.history import measurement_provenance
+    from slop_detector.language_registry import language_results
     from slop_detector.report_view import build_report_view, short_path
     from slop_detector.service.scan import ScanRequest, ScanService, WritePolicy
 
@@ -195,12 +196,9 @@ def take_snapshot(target: Path) -> Dict[str, Any]:
     header = records[0]
     inventory: Dict[str, Dict[str, Any]] = {}
     suppressions: Dict[str, Dict[str, Any]] = {}
-    groups = (
-        ("python", result.file_results),
-        ("javascript", result.js_file_results),
-        ("go", result.go_file_results),
-        ("rust", result.rust_file_results),
-    )
+    groups = [("python", result.file_results)] + [
+        (item.name, files) for item, files in language_results(result)
+    ]
     for language, files in groups:
         for f in files:
             rel = short_path(f.file_path, str(root))
