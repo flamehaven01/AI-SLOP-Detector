@@ -57,11 +57,11 @@ jobs:
         run: |
           pip install -e ".[dev]"
 
-      # REST tests skip without FastAPI; run them on one version. TestClient needs
-      # httpx, which the [api] extra does not include.
-      - name: Install REST API test dependencies
+      # REST tests skip without FastAPI and MCP tests without the official SDK; run
+      # them on one version. TestClient needs httpx, which the [api] extra does not include.
+      - name: Install REST API and MCP test dependencies
         if: matrix.python-version == '3.12'
-        run: pip install -e ".[dev,api]" httpx
+        run: pip install -e ".[dev,api,mcp]" httpx
 
       - name: Run tests
         run: pytest --cov --cov-report=xml
@@ -73,6 +73,14 @@ jobs:
           set -o pipefail
           pytest tests/test_interface_write_policy.py -q -rs --no-cov -p no:cacheprovider | tee rest_tests.txt
           if grep -q SKIPPED rest_tests.txt; then echo "REST tests were skipped"; exit 1; fi
+
+      - name: MCP tests must not skip
+        if: matrix.python-version == '3.12'
+        run: |
+          # The official SDK over stdio and the symlink root boundary (skipped on Windows).
+          set -o pipefail
+          pytest tests/test_319_mcp.py -q -rs --no-cov -p no:cacheprovider | tee mcp_tests.txt
+          if grep -q SKIPPED mcp_tests.txt; then echo "MCP tests were skipped"; exit 1; fi
 
       - name: Upload coverage
         continue-on-error: true
