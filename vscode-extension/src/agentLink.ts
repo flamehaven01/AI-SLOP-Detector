@@ -3,6 +3,8 @@
  *  it. Nothing here judges code or edits it: the backend measures, the agent
  *  fixes, a person decides. No `vscode` import, so the rules are tested in node. */
 
+import { isInside } from './backendText';
+
 export const MCP_PROVIDER_ID = 'ai-slop-detector';
 const SERVER_KEY = 'ai-slop-detector';
 
@@ -18,10 +20,11 @@ export function serverArgs(root: string): string[] {
     return ['-m', 'slop_detector.cli', 'mcp', '--root', root];
 }
 
-/** One server per workspace folder: each stays inside its own folder (the
+/** One server per workspace folder, run by that folder's interpreter
+ *  (slopDetector.pythonPath per folder); each stays inside its own folder (the
  *  server refuses any path outside `--root`). */
-export function mcpServerSpecs(folders: string[], python: string): McpServerSpec[] {
-    return folders.map((root) => ({
+export function mcpServerSpecs(folders: { root: string; python: string }[]): McpServerSpec[] {
+    return folders.map(({ root, python }) => ({
         label: folders.length > 1 ? `AI-SLOP Detector (${baseName(root)})` : 'AI-SLOP Detector',
         command: python,
         args: serverArgs(root),
@@ -72,11 +75,11 @@ export function agentTask(item: string, configPath: string): string {
         '',
         '---',
         'How to fix this item (the detector does not edit code):',
-        '1. Call slop_work_order on the project (or run `slop-detector --project . --format ai-md`) and find this item there.',
+        '1. Call slop_work_order on the project with mode "agent" (CLI: `slop-detector --project . --format ai-md --ai-mode agent`) and find this item there.',
         '2. Call slop_snapshot before any edit (CLI: `slop-detector snapshot . -o before.json`).',
-        '3. Verify the item; record ACK, REJECT or UNSURE with the id from the project snapshot, not the id above.',
-        '4. Fix the ACKed item and run the project\'s tests.',
-        '5. Call slop_prove with the snapshot (CLI: `slop-detector prove . --before before.json`). REVIEWABLE is for a person to review, not an approval.',
+        '3. Verify the item and write the decision to verify.json: {"schema": "ai-slop-verify-record/1", "before_snapshot_sha256": "<self_digest of before.json>", "decisions": [{"id": "<id from the project snapshot, not the id above>", "decision": "ACK | REJECT | UNSURE", "reason": "..."}]}.',
+        '4. Fix the ACKed item. Run the project\'s tests only under an approved test profile; otherwise report the tests as NOT_MEASURED.',
+        '5. Call slop_prove with the snapshot and decisions "verify.json" (CLI: `slop-detector prove . --before before.json --decisions verify.json`). REVIEWABLE is for a person to review, not an approval.',
     ];
     if (configPath) {
         lines.push(`Note: the editor scans with ${configPath}; slop_snapshot and slop_prove read the project's own .slopconfig.yaml, so their findings can differ.`);
@@ -91,4 +94,25 @@ function isObject(value: unknown): boolean {
 function baseName(p: string): string {
     const parts = p.split(/[\\/]/).filter((s) => s.length > 0);
     return parts.length > 0 ? parts[parts.length - 1] : p;
+}
+
+export interface FileIo {
+    exists(p: string): boolean;
+    read(p: string): string;
+    realpath(p: string): string;
+    write(p: string, text: string): void;
+}
+
+/** Writes `text` to `file` only when the file is still what was read before the
+ *  person confirmed (`expected`, undefined = no file), and only when it (links
+ *  resolved) is inside `folder`: a change made meanwhile is kept, not overwritten. */
+export function writeIfUnchanged(
+    file: string, folder: string, expected: string | undefined, text: string, io: FileIo,
+): 'written' | 'changed' | 'outside' {
+    const exists = io.exists(file);
+    if (exists && !isInside(io.realpath(file), io.realpath(folder))) { return 'outside'; }
+    const current = exists ? io.read(file) : undefined;
+    if (current !== expected) { return 'changed'; }
+    io.write(file, text);
+    return 'written';
 }

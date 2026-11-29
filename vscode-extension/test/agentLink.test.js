@@ -9,18 +9,19 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-    mcpServerSpecs, mergeMcpJson, agentTask, registerMcpProvider,
+    mcpServerSpecs, mergeMcpJson, agentTask, registerMcpProvider, writeIfUnchanged,
 } = require('../.test-out/harness.js');
 
 const ROOT = path.join(__dirname, '..');
 
-test('one MCP server per workspace folder, confined to that folder', () => {
-    const specs = mcpServerSpecs(['/w/api', '/w/web'], '/py/python');
+test('one MCP server per workspace folder, with the interpreter of that folder', () => {
+    // 3.19.1: one interpreter served every folder; slopDetector.pythonPath is read per folder.
+    const specs = mcpServerSpecs([{ root: '/w/api', python: '/py/api' }, { root: '/w/web', python: '/py/web' }]);
     assert.deepStrictEqual(specs.map((s) => s.args), [
         ['-m', 'slop_detector.cli', 'mcp', '--root', '/w/api'],
         ['-m', 'slop_detector.cli', 'mcp', '--root', '/w/web'],
     ]);
-    assert.ok(specs.every((s) => s.command === '/py/python'));
+    assert.deepStrictEqual(specs.map((s) => s.command), ['/py/api', '/py/web']);
     assert.notStrictEqual(specs[0].label, specs[1].label);
 });
 
@@ -61,6 +62,47 @@ test('the agent task keeps the item, names the loop and the project ids, edits n
     assert.ok(agentTask(item, 'cfg/strict.yaml').includes('cfg/strict.yaml'));
 });
 
+test('3.19.1: the decisions reach prove, the work order is the agent one, tests need a profile', () => {
+    // 3.19.0 asked for ACK / REJECT / UNSURE but proved without them (no --decisions),
+    // asked for the auditor work order, and told the agent to run the tests unconditionally.
+    const task = agentTask('### W01', '');
+    const line = (word) => task.split('\n').find((l) => l.includes(word)) || '';
+    assert.ok(line('slop_work_order').includes('mode "agent"'), line('slop_work_order'));
+    assert.ok(task.includes('verify.json'));
+    assert.ok(task.includes('--decisions verify.json'));
+    assert.ok(line('slop_prove').includes('decisions'), line('slop_prove'));
+    assert.match(task, /approved test profile/);
+    assert.match(task, /NOT_MEASURED/);
+    assert.ok(!/and run the project's tests/.test(task));
+});
+
+test('3.19.1: .mcp.json is written only when it is still what was read, inside the folder', () => {
+    const io = (files, real = (p) => p) => ({
+        written: undefined,
+        exists: (p) => p in files,
+        read: (p) => files[p],
+        realpath: real,
+        write(p, t) { this.written = [p, t]; },
+    });
+    const ok = io({ '/w/.mcp.json': '{}' });
+    assert.strictEqual(writeIfUnchanged('/w/.mcp.json', '/w', '{}', 'NEW', ok), 'written');
+    assert.deepStrictEqual(ok.written, ['/w/.mcp.json', 'NEW']);
+
+    const fresh = io({});
+    assert.strictEqual(writeIfUnchanged('/w/.mcp.json', '/w', undefined, 'NEW', fresh), 'written');
+
+    const raced = io({ '/w/.mcp.json': '{"mcpServers":{"other":{}}}' });
+    assert.strictEqual(writeIfUnchanged('/w/.mcp.json', '/w', '{}', 'NEW', raced), 'changed');
+    assert.strictEqual(raced.written, undefined);
+
+    const appeared = io({ '/w/.mcp.json': '{}' });
+    assert.strictEqual(writeIfUnchanged('/w/.mcp.json', '/w', undefined, 'NEW', appeared), 'changed');
+
+    const linked = io({ '/w/.mcp.json': '{}' }, (p) => (p === '/w/.mcp.json' ? '/elsewhere/.mcp.json' : p));
+    assert.strictEqual(writeIfUnchanged('/w/.mcp.json', '/w', '{}', 'NEW', linked), 'outside');
+    assert.strictEqual(linked.written, undefined);
+});
+
 test('the legacy Auto-Fix is labeled deprecated and unverified, the walkthrough agrees', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
     const autoFix = pkg.contributes.commands.find((c) => c.command === 'slop-detector.autoFix');
@@ -72,4 +114,11 @@ test('the legacy Auto-Fix is labeled deprecated and unverified, the walkthrough 
     assert.match(step, /prove/);
     const calibration = fs.readFileSync(path.join(ROOT, 'src', 'calibration.ts'), 'utf-8');
     assert.ok(!calibration.includes("'Apply Fixes'") && !calibration.includes('Fixes applied'));
+});
+
+test('3.19.1: slopDetector.pythonPath can be set per folder', () => {
+    // Without a resource scope VS Code applies no folder value, so each folder's
+    // MCP server would still get one interpreter.
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
+    assert.strictEqual(pkg.contributes.configuration.properties['slopDetector.pythonPath'].scope, 'resource');
 });

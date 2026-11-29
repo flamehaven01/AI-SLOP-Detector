@@ -2,7 +2,7 @@
   "name": "vscode-slop-detector",
   "displayName": "AI SLOP Detector",
   "description": "Real-time AI-generated code quality analysis for VS Code",
-  "version": "3.19.0",
+  "version": "3.19.1",
   "publisher": "Flamehaven",
   "engines": {
     "vscode": "^1.80.0"
@@ -283,7 +283,8 @@
         "slopDetector.pythonPath": {
           "type": "string",
           "default": "python",
-          "description": "Path to Python interpreter"
+          "scope": "resource",
+          "description": "Path to Python interpreter (can differ per folder of a multi-root workspace)"
         },
         "slopDetector.configPath": {
           "type": "string",

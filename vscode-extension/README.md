@@ -104,24 +104,31 @@ measures before and after; you decide.
 
 ```text
 hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
-  -> slop_snapshot (before any edit) -> fix, run the tests -> slop_prove
+  -> slop_snapshot (before any edit) -> verify.json (ACK / REJECT / UNSURE)
+  -> fix -> slop_prove with the decisions
   -> receipt REVIEWABLE or HOLD -> you review it
 ```
 
 - **Fix with Agent — Copy task** copies the item (agent mode) and the loop:
-  find the item in the project's work order, `slop_snapshot` before any edit,
-  verify it, fix it, `slop_prove`. VERIFY takes the ids of the project
-  snapshot: the copied item comes from a scan of its file alone, so its id
-  differs. Paste the task into your agent's chat.
+  find the item in the project's work order (`slop_work_order`, mode
+  `agent`), `slop_snapshot` before any edit, write the decision to
+  `verify.json`, fix, then `slop_prove` with those decisions
+  (`--decisions verify.json`), so an UNSURE or REJECTed item holds the
+  receipt. VERIFY takes the ids of the project snapshot: the copied item
+  comes from a scan of its file alone, so its id differs. The project's tests
+  run only under an approved test profile; otherwise they are NOT_MEASURED.
+  Paste the task into your agent's chat.
 - **MCP server for agents in VS Code**: on VS Code 1.101 or newer the extension
-  offers the backend's MCP server (one per workspace folder, confined to it)
+  offers the backend's MCP server (one per workspace folder, confined to it,
+  with that folder's `slopDetector.pythonPath`)
   to agents in the editor; VS Code asks you before it starts the server. It
   runs `slopDetector.pythonPath -m slop_detector.cli mcp` and needs
   `pip install "ai-slop-detector[mcp]"` (Python 3.10+). Older VS Code
   versions keep every other feature.
 - **Claude Code** reads `.mcp.json`: **Set Up MCP for Claude Code (.mcp.json)**
   adds the server to the folder's `.mcp.json` when you run it; other servers
-  stay, and an existing `ai-slop-detector` entry is never replaced.
+  stay, an existing `ai-slop-detector` entry is never replaced, and the file
+  is left alone if it changed while you decided or links outside the folder.
 - With `slopDetector.configPath` set, the editor scans with that file while
   `slop_snapshot` and `slop_prove` read the project's own `.slopconfig.yaml`,
   so their findings can differ; the copied task says so.
