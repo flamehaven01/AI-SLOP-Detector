@@ -77,6 +77,11 @@ _UNSUPPORTED_SOURCE_EXTENSIONS = {
 }
 
 
+def _reported(language: Optional[str], suffix: str) -> bool:
+    """Whether scan coverage reports a file: analyzed source, or unsupported source."""
+    return language is not None or suffix in _UNSUPPORTED_SOURCE_EXTENSIONS
+
+
 def ignore_reason(
     file_path: Path, patterns: List[str], root: Optional[Path] = None
 ) -> Optional[str]:
@@ -302,8 +307,10 @@ def collect_project_scan_coverage(project_path: Path, ignore_patterns: List[str]
         for item in project_files(project_path):
             path, relative = item.path, item.relative
             suffix = path.suffix.lower()
-            reason = item.ignore_reason(ignore_patterns)
             language = _supported_language(suffix)
+            if not _reported(language, suffix):
+                continue  # data, docs, assets: no ignore matching for a file never reported
+            reason = item.ignore_reason(ignore_patterns)
             adapter = registry.spec_for_suffix(suffix)
             if adapter is not None and adapter.extra_ignore and reason is None:
                 reason = item.ignore_reason(list(ignore_patterns) + list(adapter.extra_ignore))
@@ -319,7 +326,7 @@ def collect_project_scan_coverage(project_path: Path, ignore_patterns: List[str]
                         and bool(path_facts(path, project_path).is_test),
                     }
                 )
-            elif language is None and suffix in _UNSUPPORTED_SOURCE_EXTENSIONS and reason is None:
+            elif language is None and reason is None:  # an unsupported source file
                 unsupported.append({"path": relative, "extension": suffix})
     except OSError as exc:
         logger.debug("Could not collect full scan coverage for %s: %s", project_path, exc)
