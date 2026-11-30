@@ -518,6 +518,18 @@ def _decision_reasons(items, decisions, before, changed) -> tuple:
     return held, sorted(rejected)
 
 
+def _changed(items: List[Dict[str, Any]], new_items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What the fix changed, read off the receipt's own items: counts by state, the
+    ids of the items that are not PERSISTS (in item order), the new findings. A
+    summary to find them by; the full items stay in the receipt."""
+    states = [i["state"] for i in items]
+    return {
+        "counts": {state: states.count(state) for state in sorted(set(states))},
+        "ids": [i["id"] for i in items if i["state"] != "PERSISTS"],
+        "new_findings": len(new_items),
+    }
+
+
 def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None) -> Dict[str, Any]:
     """The receipt of a re-scan of `target` against the snapshot at `before_path`."""
     root = Path(target).resolve()
@@ -579,6 +591,7 @@ def prove(target: Path, before_path: Path, decisions_path: Optional[Path] = None
             for code in sorted(set(reasons) | {i["reason"] for i in items.values()})
         },
         "items": list(items.values()),
+        "changed": _changed(list(items.values()), new_items),
         "new_items": new_items,
         "measurement_changes": changes,
         "rejected": rejected,

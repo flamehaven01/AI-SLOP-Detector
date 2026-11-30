@@ -31,6 +31,22 @@ def _markdown(receipt: Dict[str, Any]) -> str:
         lines += ["held by decision:"]
         lines += [f"- {reason}: {', '.join(ids)}" for reason, ids in held.items()]
         lines += [""]
+    changed = receipt.get("changed")
+    if changed is not None:
+        counts = ", ".join(f"{state} {n}" for state, n in changed["counts"].items())
+        by_id = {i["id"]: i for i in receipt["items"]}
+        lines += [
+            f"changed items: {len(changed['ids'])} of {len(receipt['items'])} ({counts}); "
+            f"new findings: {changed['new_findings']}",
+            "",
+            "| id | state | reason | rule | file |",
+            "|---|---|---|---|---|",
+        ]
+        lines += [
+            f"| {i['id']} | {i['state']} | {i['reason']} | {i['rule']} | {i['file']} |"
+            for i in (by_id[fid] for fid in changed["ids"])
+        ]
+        lines += ["", "all items:"]
     lines += [
         "| id | state | reason | rule | file | symbol |",
         "|---|---|---|---|---|---|",
