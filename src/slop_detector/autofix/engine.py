@@ -11,9 +11,10 @@ the file is left as it was; an edit keeps the line ending of its line.
 `bare_except` has no patch: a rewrite of the line cannot keep its body.
 `pass_placeholder` and `ellipsis_placeholder` have none either (3.20): a body
 rewritten to `raise NotImplementedError` is reported as not_implemented.
+`mutable_default_arg` has none (3.20): `x=[]` became `x=None` with no guard, so the
+function returned None, or failed on None, where it had a list.
 
 Supported patterns (auto-fixable):
-  mutable_default_arg  -> None default + guard
   js_push              -> .append(
   csharp_length        -> len(...)
 """
@@ -87,22 +88,6 @@ def _register(pattern_id: str):
         return fn
 
     return decorator
-
-
-@_register("mutable_default_arg")
-def _fix_mutable_default_arg(lines: List[str], idx: int, issue) -> Optional[FixChange]:
-    line = lines[idx]
-    # Replace =[] with =None, =dict() with =None, ={} with =None
-    new_line = re.sub(r"=\s*(\[\]|\{\}|dict\(\)|list\(\)|set\(\))", "=None", line)
-    if new_line != line:
-        return FixChange(
-            pattern_id="mutable_default_arg",
-            line=idx + 1,
-            original=line,
-            replacement=new_line,
-            confidence=0.85,
-        )
-    return None
 
 
 @_register("js_push")

@@ -12,9 +12,11 @@ stay as they were (the VS Code extension reads `--gate --json`).
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from slop_detector.autofix import engine as autofix
 from slop_detector.autofix.engine import FixEngine
@@ -55,24 +57,69 @@ def project(tmp_path):
     return proj
 
 
-@pytest.mark.parametrize(
-    "flag, extra",
-    [
-        ("--gate", ["--json"]),
-        ("--governance", []),
-        ("--emit-leda-yaml", ["--leda-output", "leda.yaml"]),
-    ],
-)
-def test_d2_a_legacy_option_still_runs_and_says_so_on_stderr(
-    flag, extra, project, tmp_path, monkeypatch, capsys
-):
-    target = [str(project / "app.py")] if flag == "--gate" else ["--project", str(project)]
+def test_d2_gate_json_then_the_decision_the_extension_reads(project, tmp_path, monkeypatch, capsys):
     base_code, base_out, _ = _run(
-        target + extra[:1] if flag == "--gate" else target, tmp_path, monkeypatch, capsys
+        [str(project / "app.py"), "--json"], tmp_path, monkeypatch, capsys
     )
-    code, out, err = _run(target + [flag] + extra, tmp_path, monkeypatch, capsys)
-    assert f"{flag} is deprecated" in err, err
-    assert "deprecated" not in out
-    if flag == "--gate":
-        assert out.startswith(base_out.rstrip()[:200])  # the JSON first, then the decision
+    code, out, err = _run(
+        [str(project / "app.py"), "--json", "--gate"], tmp_path, monkeypatch, capsys
+    )
+    assert "--gate is deprecated" in err and "deprecated" not in out
     assert code == base_code
+    report, _, decision = out.partition("\n[Gate Decision]\n")
+    assert json.loads(report) == json.loads(base_out)  # the whole JSON, unchanged
+    body = [line.strip() for line in decision.splitlines() if line.startswith("  ")]
+    field = {
+        line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in body if ":" in line
+    }
+    # what vscode-extension/src/backendText.ts parseGateDecision reads
+    assert (field["Status"], field["Allowed"]) in {("PASS", "True"), ("HALT", "False")}, field
+    assert any(line.startswith("sr9=") for line in body), body
+
+
+def test_d2_governance_still_writes_its_session(project, tmp_path, monkeypatch, capsys):
+    base_code, _, _ = _run(["--project", str(project)], tmp_path, monkeypatch, capsys)
+    code, out, err = _run(
+        ["--project", str(project), "--governance"], tmp_path, monkeypatch, capsys
+    )
+    assert "--governance is deprecated" in err and "deprecated" not in out
+    assert code == base_code
+    session = json.loads((project / ".cr-ep" / "session.json").read_text(encoding="utf-8"))
+    assert session
+
+
+def test_d2_the_injection_yaml_is_still_written(project, tmp_path, monkeypatch, capsys):
+    base_code, _, _ = _run(["--project", str(project)], tmp_path, monkeypatch, capsys)
+    code, out, err = _run(
+        ["--project", str(project), "--emit-leda-yaml", "--leda-output", "out.yaml"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert "--emit-leda-yaml is deprecated" in err and "deprecated" not in out
+    assert code == base_code
+    payload = yaml.safe_load((tmp_path / "out.yaml").read_text(encoding="utf-8"))
+    assert isinstance(payload, dict) and payload
+
+
+# D4. The mutable_default_arg patch turned `x=[]` into `x=None` and added no guard: the
+# function then returned None, or failed on None, where it had a list. It is withdrawn;
+# the detection rule stays.
+
+
+def test_d4_a_mutable_default_is_reported_and_not_rewritten(tmp_path, capsys):
+    from slop_detector.cli_commands import _run_autofix
+    from slop_detector.core import SlopDetector
+
+    src = tmp_path / "m.py"
+    before = b"def collect(value, items=[]):\n    items.append(value)\n    return items\n"
+    src.write_bytes(before)
+    found = SlopDetector(read_only=True).analyze_file(str(src)).pattern_issues
+    issues = [i for i in found if i.pattern_id == "mutable_default_arg"]
+    assert issues, [i.pattern_id for i in found]
+    assert "mutable_default_arg" not in autofix._PATCHERS
+    result = FixEngine().fix_file(str(src), issues, dry_run=False)
+    assert result.change_count == 0 and "mutable_default_arg" in result.unfixable
+    _run_autofix(SimpleNamespace(file_path=str(src), pattern_issues=issues), dry_run=True)
+    assert "Proposed 0 unverified edits" in capsys.readouterr().out
+    assert src.read_bytes() == before

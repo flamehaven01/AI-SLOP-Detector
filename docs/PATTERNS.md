@@ -33,7 +33,7 @@ The detailed sections below explain the main rules and may not cover every id.
 | ID | Language | Severity | Category | Auto-Fix | Description |
 |---|---|---|---|---|---|
 | `bare_except` | Python | Critical | Structural | No | Catches all exceptions including SystemExit (one finding per bare handler; says when it only passes) |
-| `mutable_default_arg` | Python | Critical with mutation or escape evidence, else High | Structural | Yes | Mutable default argument (list/dict/set) |
+| `mutable_default_arg` | Python | Critical with mutation or escape evidence, else High | Structural | No | Mutable default argument (list/dict/set) |
 | `star_import` | Python | High | Structural | No | `from module import *` |
 | `global_statement` | Python | High | Structural | No | `global` keyword usage |
 | `empty_except` | Python | Medium (Low for an import guard) | Placeholder | No | Typed exception handler with only `pass` (a bare handler is `bare_except`'s) |
