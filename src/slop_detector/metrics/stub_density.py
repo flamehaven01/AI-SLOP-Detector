@@ -136,7 +136,7 @@ class StubDensityResult:
 def _node_histogram(func_node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> List[float]:
     """Normalized 30-dim AST node-type histogram for a single function body."""
     counts = [0.0] * _NDIM
-    for node in ast.walk(func_node):
+    for node in walk_nodes(func_node):
         idx = _NODE_INDEX.get(type(node).__name__)
         if idx is not None:
             counts[idx] += 1.0
@@ -229,7 +229,7 @@ def _find_largest_clone_group(
         return 0, []
 
     histograms = [_node_histogram(f) for f in funcs]
-    node_counts = [sum(1 for _ in ast.walk(f)) for f in funcs]
+    node_counts = [sum(1 for _ in walk_nodes(f)) for f in funcs]
 
     # Build adjacency for mutually clone-like functions.
     clone_edges: List[set[int]] = [set() for _ in range(n)]

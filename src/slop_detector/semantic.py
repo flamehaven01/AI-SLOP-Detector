@@ -206,7 +206,9 @@ def _module_binding_counts(tree: ast.AST) -> Dict[str, int]:
         return counts  # most modules: no function walk needed
     for function in walk_nodes(tree):
         if isinstance(function, _FUNCTIONS):
-            declared = {n for g in ast.walk(function) if isinstance(g, ast.Global) for n in g.names}
+            declared = {
+                n for g in walk_nodes(function) if isinstance(g, ast.Global) for n in g.names
+            }
             for name in declared:
                 counts[name] = counts.get(name, 0) + 1
     return counts
@@ -329,7 +331,7 @@ def _class_rebinds(klass: ast.ClassDef) -> Set[str]:
         for name in _statement_targets(node):
             seen[name] = seen.get(name, 0) + 1
     rebound = {name for name, count in seen.items() if count > 1}
-    for sub in ast.walk(klass):
+    for sub in walk_nodes(klass):
         if (
             isinstance(sub, ast.Attribute)
             and isinstance(sub.ctx, (ast.Store, ast.Del))
@@ -419,7 +421,7 @@ class _Graph:
         bound: Set[str] = set()
         outer: Set[str] = set()
         imported: Set[str] = set()
-        for inner in ast.walk(function):
+        for inner in walk_nodes(function):
             if inner is not function and isinstance(inner, _BINDING_NODES):
                 names = _binds(inner)
                 bound |= names
@@ -940,7 +942,7 @@ def _bound_names_in_nested(nodes: List[ast.AST]) -> Set[str]:
     names: Set[str] = set()
     for node in nodes:
         if isinstance(node, _NESTED_SCOPES):
-            names |= {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            names |= {n.id for n in walk_nodes(node) if isinstance(n, ast.Name)}
     return names
 
 

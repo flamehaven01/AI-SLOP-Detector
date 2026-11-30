@@ -19,7 +19,7 @@ def _collect_numbered_vars(
 ) -> dict:
     """Return {prefix: [nums]} for all numbered assignment targets in node."""
     numbered: dict = {}
-    for stmt in ast.walk(node):
+    for stmt in walk_nodes(node):
         if not isinstance(stmt, ast.Assign):
             continue
         for target in stmt.targets:

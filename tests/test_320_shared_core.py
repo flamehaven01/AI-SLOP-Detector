@@ -140,3 +140,43 @@ def test_b2_a_module_is_walked_once_per_analysis(tmp_path, monkeypatch):
     monkeypatch.setattr(ast, "walk", counted)
     SlopDetector(read_only=True).analyze_file(str(source))
     assert walks and max(walks.values()) == 1, sorted(walks.values())
+
+
+def test_b2_a_function_or_class_is_walked_once_per_analysis(tmp_path, monkeypatch):
+    # Complexity, naming, semantics and the stub histogram each walked the same
+    # function again; within one file's analysis its node list is now shared.
+    import ast
+
+    from slop_detector.core import SlopDetector
+
+    source = tmp_path / "mod.py"
+    source.write_text(MODULE, encoding="utf-8")
+    walks = {}
+    keep = []
+    real = ast.walk
+
+    def counted(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            walks[id(node)] = walks.get(id(node), 0) + 1
+            keep.append(node)
+        return real(node)
+
+    monkeypatch.setattr(ast, "walk", counted)
+    SlopDetector(read_only=True).analyze_file(str(source))
+    assert walks and max(walks.values()) == 1, sorted(walks.values())
+
+
+def test_b2_walk_nodes_shares_a_function_only_inside_an_analysis():
+    import ast
+
+    from slop_detector.ast_index import shared_walks, walk_nodes
+
+    func = ast.parse("def f(x):\n    return x + 1\n").body[0]
+    assert walk_nodes(func) == list(ast.walk(func))
+    assert walk_nodes(func) is not walk_nodes(func)  # no analysis: nothing kept
+    with shared_walks():
+        first = walk_nodes(func)
+        assert walk_nodes(func) is first
+        assert first == list(ast.walk(func))  # ast.walk order
+    assert walk_nodes(func) is not first  # the analysis ended: released
+    assert not any(k.startswith("_slop") for k in vars(func))  # nothing on the node

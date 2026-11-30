@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 from slop_detector import language_registry as registry
 from slop_detector import semantic
 from slop_detector.analysis_cache import CACHE_ENGINE_VERSION, FileAnalysisCache, fingerprint_config
+from slop_detector.ast_index import shared_walks
 from slop_detector.claim_findings import claim_analysis, fully_measured
 from slop_detector.config import Config
 from slop_detector.core_project import (
@@ -503,7 +504,22 @@ class SlopDetector:
         content_origin: str = "",
     ) -> FileAnalysis:
         """Build a FileAnalysis from already-read source and parsed AST;
-        `source_sha256` is the SHA-256 of the bytes `content` was decoded from."""
+        `source_sha256` is the SHA-256 of the bytes `content` was decoded from.
+        Function walks are shared while the file is analyzed (ast_index)."""
+        with shared_walks():
+            return self._build_in_scope(
+                file_path, content, tree, facts, source_sha256, content_origin
+            )
+
+    def _build_in_scope(
+        self,
+        file_path: str,
+        content: str,
+        tree: ast.AST,
+        facts: Optional[PathFacts],
+        source_sha256: str,
+        content_origin: str,
+    ) -> FileAnalysis:
         from slop_detector.file_role import ROLE_SKIP
 
         facts = facts if facts is not None else facts_for(file_path)

@@ -58,7 +58,7 @@ def _cyclomatic_complexity(func_node: ast.FunctionDef | ast.AsyncFunctionDef) ->
     +1 for each additional boolean operator (and/or) in a BoolOp.
     """
     complexity = 1
-    for node in ast.walk(func_node):
+    for node in walk_nodes(func_node):
         if isinstance(node, _BRANCH_NODES):
             complexity += 1
         elif isinstance(node, ast.BoolOp):
@@ -216,7 +216,7 @@ class GodFunctionPattern(BasePattern):
             logic_lines = len(
                 {
                     child.lineno
-                    for child in ast.walk(node)
+                    for child in walk_nodes(node)
                     if isinstance(child, (ast.stmt, ast.ExceptHandler))
                     and child.lineno not in docstrings
                 }

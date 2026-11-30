@@ -142,7 +142,7 @@ def _qualified_clone_names(tree: ast.AST, clone_names: List[str]) -> List[str]:
 def _semantic_signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[str, ...]:
     """Capture values erased by the coarse AST histogram without using local names."""
     tokens: List[str] = []
-    for child in ast.walk(node):
+    for child in walk_nodes(node):
         if isinstance(child, ast.Constant) and child.value is not Ellipsis:
             tokens.append(f"constant:{child.value!r}")
         elif isinstance(child, ast.Attribute):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from typing import Optional
 
+from slop_detector.ast_index import walk_nodes
 from slop_detector.patterns.base import ASTPattern, Axis, Issue, Severity
 
 
@@ -99,7 +100,7 @@ def _shares_default(function: ast.FunctionDef, names: set) -> bool:
     def is_param(node: ast.AST) -> bool:
         return isinstance(node, ast.Name) and node.id in names
 
-    for node in ast.walk(function):
+    for node in walk_nodes(function):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             if is_param(node.func.value) and node.func.attr in _MUTATING_METHODS:
                 return True
