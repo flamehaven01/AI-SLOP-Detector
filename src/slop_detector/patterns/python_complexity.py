@@ -117,7 +117,7 @@ def _find_dead_code_in_tree(root: ast.AST) -> list[ast.stmt]:
     """Recursively find all unreachable statements in every block."""
     dead: list[ast.stmt] = []
 
-    for node in ast.walk(root):
+    for node in walk_nodes(root):
         for field_name in ("body", "orelse", "finalbody"):
             stmts = getattr(node, field_name, None)
             if isinstance(stmts, list) and stmts:

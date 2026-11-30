@@ -28,6 +28,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple, Union
 
+from slop_detector.ast_index import walk_nodes
 from slop_detector.patterns.declared_intent import declared_intent
 from slop_detector.patterns.ignored_parameter import (
     DYNAMIC_EXECUTORS as _DYNAMIC_EXECUTORS,
@@ -201,9 +202,9 @@ def _module_binding_counts(tree: ast.AST) -> Dict[str, int]:
             counts[name] = counts.get(name, 0) + 1
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             pending.extend(n for n in ast.iter_child_nodes(node) if isinstance(n, ast.stmt))
-    if not any(isinstance(node, ast.Global) for node in ast.walk(tree)):
+    if not any(isinstance(node, ast.Global) for node in walk_nodes(tree)):
         return counts  # most modules: no function walk needed
-    for function in ast.walk(tree):
+    for function in walk_nodes(tree):
         if isinstance(function, _FUNCTIONS):
             declared = {n for g in ast.walk(function) if isinstance(g, ast.Global) for n in g.names}
             for name in declared:
@@ -310,7 +311,7 @@ def _value_bindings(tree: ast.AST) -> Set[str]:
                 for n in ast.walk(t)
                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
             }
-    return names | {n for g in ast.walk(tree) if isinstance(g, ast.Global) for n in g.names}
+    return names | {n for g in walk_nodes(tree) if isinstance(g, ast.Global) for n in g.names}
 
 
 def _all_params(function: FunctionNode) -> Set[str]:

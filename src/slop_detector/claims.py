@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from slop_detector.ast_index import walk_nodes
 from slop_detector.patterns.declared_intent import (
     _body_without_docstring,
     _first_sentence,
@@ -250,8 +251,8 @@ def extract_claims(tree: ast.AST, is_test: Optional[bool]) -> ClaimExtraction:
     unknown (None, e.g. no project root): only False is analyzed."""
     out = ClaimExtraction()
     intent = declared_intent(tree)
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    for function in (n for n in ast.walk(tree) if isinstance(n, _FUNCTIONS)):
+    parents = {child: node for node in walk_nodes(tree) for child in ast.iter_child_nodes(node)}
+    for function in (n for n in walk_nodes(tree) if isinstance(n, _FUNCTIONS)):
         out.functions += 1
         doc = ast.get_docstring(function)
         if not doc:

@@ -12,6 +12,7 @@ import ast
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from slop_detector.ast_index import walk_nodes
 from slop_detector.claim_judge import CONTRADICTED, UNMEASURED, judge_claims
 from slop_detector.claims import _docstring_line
 
@@ -91,7 +92,7 @@ def _def_lines(tree: ast.AST) -> Dict[int, int]:
     """Docstring line -> def line (a claim is keyed by its docstring line)."""
     return {
         _docstring_line(n): n.lineno
-        for n in ast.walk(tree)
+        for n in walk_nodes(tree)
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
 

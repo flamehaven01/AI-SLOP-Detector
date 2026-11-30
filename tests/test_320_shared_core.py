@@ -88,3 +88,55 @@ def test_b1_coverage_reports_what_it_reported_before(tmp_path):
             "by_extension": {".rb": 1},
         },
     }
+
+
+# B2. Most of the AST work walked a root again: on the 40 largest files of a large
+# repository, 67% of the walked nodes came from roots already walked, 39% from
+# the module itself (9 to 13 full walks per module, by eight callers). A module is
+# walked once (ast_index.walk_nodes) and its node list is shared.
+
+MODULE = '''
+import os
+
+TOTAL = 0
+
+
+def load(path, cache={}):
+    """Load the file."""
+    global TOTAL
+    try:
+        with open(path) as handle:
+            return handle.read()
+    except:
+        pass
+    TOTAL += 1
+
+
+class Store:
+    def get(self, key):
+        if key:
+            return os.environ.get(key)
+        return None
+'''
+
+
+def test_b2_a_module_is_walked_once_per_analysis(tmp_path, monkeypatch):
+    import ast
+
+    from slop_detector.core import SlopDetector
+
+    source = tmp_path / "mod.py"
+    source.write_text(MODULE, encoding="utf-8")
+    walks = {}
+    keep = []
+    real = ast.walk
+
+    def counted(node):
+        if isinstance(node, ast.Module):
+            walks[id(node)] = walks.get(id(node), 0) + 1
+            keep.append(node)  # ids stay unique while counting
+        return real(node)
+
+    monkeypatch.setattr(ast, "walk", counted)
+    SlopDetector(read_only=True).analyze_file(str(source))
+    assert walks and max(walks.values()) == 1, sorted(walks.values())

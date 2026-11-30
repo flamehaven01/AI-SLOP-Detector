@@ -23,6 +23,7 @@ import ast
 from dataclasses import dataclass, field
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
+from slop_detector.ast_index import walk_nodes
 from slop_detector.claims import (
     Claim,
     ClaimExtraction,
@@ -839,10 +840,10 @@ def judge_claims(tree: ast.AST, is_test: Optional[bool]) -> ClaimJudgment:
     if not extraction.claims:
         return result
     mod = _Module(tree)
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    parents = {child: node for node in walk_nodes(tree) for child in ast.iter_child_nodes(node)}
     functions = {
         (_qualname(parents, n), _docstring_line(n)): n
-        for n in ast.walk(tree)
+        for n in walk_nodes(tree)
         if isinstance(n, _FUNCTIONS)
     }
     for claim in extraction.claims:

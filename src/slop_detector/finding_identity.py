@@ -25,6 +25,7 @@ import hashlib
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
+from slop_detector.ast_index import walk_nodes
 from slop_detector.claims import _qualname
 
 MODULE = "<module>"
@@ -38,11 +39,11 @@ _Span = Tuple[int, int, str, ast.AST]
 def _spans(tree: ast.AST) -> List[_Span]:
     """(def line, end line, qualname, node) of every function and class."""
     parents: Dict[ast.AST, ast.AST] = {
-        c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)
+        c: n for n in walk_nodes(tree) for c in ast.iter_child_nodes(n)
     }
     return [
         (n.lineno, getattr(n, "end_lineno", None) or n.lineno, _qualname(parents, n), n)
-        for n in ast.walk(tree)
+        for n in walk_nodes(tree)
         if isinstance(n, _SCOPES)
     ]
 
