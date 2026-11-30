@@ -176,7 +176,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
 ## 5. Human Markdown
 
 Sections, in this order: Summary (score, status, counts, measurement state) /
-Findings by severity (file:line, rule, evidence, suggestion) / Hollow review
+Findings by severity (file:line, rule and its id, evidence, suggestion) / Hollow review
 candidates (with the denominator of rule 4) / Coverage (what was and was not
 measured) / Next steps. Then, after a rule, the diagnostics earlier releases
 printed (metrics, ML scoring, coherence, suppressions, test files, hotspots,
@@ -184,6 +184,12 @@ jargon); they read the result only. Tables stay narrow (at most 4-5 columns); lo
 goes into the row below, not into a wide column.
 
 ## 6. Human HTML and PDF (one design)
+
+Each item, in Markdown, HTML and PDF, shows its id from the AI report of
+the same scan (`ai_report.item_id`), the id a work order, a verify record
+and a prove receipt use. A project scan names files from the project root, a
+single-file scan from that file's folder, so one finding has a different id in
+each.
 
 The PDF is the HTML printed. Same sections, same order, one stylesheet with a
 print part, so the two cannot drift.

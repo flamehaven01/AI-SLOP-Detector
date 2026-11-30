@@ -55,6 +55,7 @@ h2 { font-size: 17px; margin: 26px 0 8px; padding-bottom: 4px; border-bottom: 1p
 .badge { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; color: #fff; }
 .loc { font: 12.5px ui-monospace, Consolas, monospace; }
 .rule { font: 12.5px ui-monospace, Consolas, monospace; color: var(--muted); }
+.fid { font: 11px ui-monospace, Consolas, monospace; color: var(--muted); margin-left: auto; }
 .sev-critical { border-left-color: var(--critical); } .sev-critical .badge { background: var(--critical); }
 .sev-high { border-left-color: var(--high); } .sev-high .badge { background: var(--high); }
 .sev-medium { border-left-color: var(--medium); } .sev-medium .badge { background: var(--medium); }
@@ -117,6 +118,8 @@ def _root(view: ReportView) -> str:
 
 
 def _item(item: Item, root: str) -> str:
+    from slop_detector.ai_report import item_id
+
     review = item.kind == REVIEW_CANDIDATE
     sev = "review" if review else item.severity
     at = where(item, root)
@@ -125,7 +128,9 @@ def _item(item: Item, root: str) -> str:
         f'<div class="item sev-{sev}" data-sev="{sev}"><div class="l1">'
         f'<span class="badge">{"REVIEW" if review else _e(item.severity.upper())}</span>'
         f'<code class="loc" title="{_e(item.file)}:{item.line}">{_e(_middle(at))}</code>'
-        f'<span class="rule">{_e(item.rule)}</span></div>'
+        f'<span class="rule">{_e(item.rule)}</span>'
+        f'<code class="fid" title="id in the AI report, work order and prove receipt">'
+        f"{item_id(item, root)}</code></div>"
         f'<div class="l2">{_e(item.message)}{fix}</div></div>'
     )
 

@@ -165,6 +165,17 @@ def _item_id(item: Item, rel: str) -> str:
     return prefix + hashlib.sha256(key).hexdigest()[:12]
 
 
+def report_root(view: ReportView) -> str:
+    """The root item paths are relative to: the project, or a single file's folder."""
+    return view.target if view.is_project else str(Path(view.target).parent)
+
+
+def item_id(item: Item, root: str) -> str:
+    """The item's id in the AI report of the same scan (`root`: report_root);
+    the human reports show this one, never an id of their own."""
+    return _item_id(item, short_path(item.file, root))
+
+
 def _record(item: Item, root: str, view: ReportView) -> Dict[str, Any]:
     rel = short_path(item.file, root)
     finding = item.kind == FINDING
@@ -214,7 +225,7 @@ def build_records(
     candidates), at most `limit` items; the header says how many were left."""
     from slop_detector.analysis_cache import CACHE_ENGINE_VERSION
 
-    root = view.target if view.is_project else str(Path(view.target).parent)
+    root = report_root(view)
     items = view.findings + view.candidates
     kept = items if limit is None else items[: max(0, limit)]
     header = {
