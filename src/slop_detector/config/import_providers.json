@@ -36,6 +36,9 @@
     "grpcio": [
       "grpc"
     ],
+    "hydra-core": [
+      "hydra"
+    ],
     "jwt": [
       "jwt"
     ],
@@ -151,6 +154,9 @@
       "status": "AUDIT_PENDING"
     },
     "grpcio": {
+      "status": "AUDIT_PENDING"
+    },
+    "hydra-core": {
       "status": "AUDIT_PENDING"
     },
     "jwt": {

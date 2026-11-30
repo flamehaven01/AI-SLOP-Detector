@@ -169,7 +169,7 @@ def _imports(tmp_path: Path, source: str, target: Optional[str] = None):
 def test_a11_a_missing_submodule_of_a_marked_namespace_has_no_provider(tmp_path):
     found = _imports(tmp_path, "import google.fake_x\n\n\ndef f():\n    return google\n")
     assert [(i.pattern_id, i.severity.value) for i in found] == [("phantom_import", "high")]
-    assert found[0].message.startswith("Provider not found:")
+    assert found[0].message.startswith("Provider not identified:")
     assert found[0].evidence.get("known_name_scope") == "TOP_LEVEL_ONLY"
 
 

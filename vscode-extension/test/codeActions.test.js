@@ -54,6 +54,14 @@ test('3.18.2 message: the module name is read', () => {
     'zzz_pkg');
 });
 
+test('3.20 message: the module name is read, not a declared distribution after it', () => {
+    assert.strictEqual(extractModuleName(
+        "Provider not identified: no installed distribution, dependency declaration or known provider "
+        + "mapping was identified that supplies 'zzz_pkg'; 1 declared distribution(s) with unknown "
+        + "import names may still provide it (example-core)"),
+    'zzz_pkg');
+});
+
 test('a dotted import gives its top-level module', () => {
     assert.strictEqual(extractModuleName(
         "Phantom import: no installed distribution, dependency declaration or known provider supplies 'foo.bar'"),

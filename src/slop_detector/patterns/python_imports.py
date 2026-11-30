@@ -10,7 +10,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from slop_detector.ast_index import walk_nodes
 from slop_detector.dependency_declarations import (
@@ -804,11 +804,11 @@ class PhantomImportPattern(BasePattern):
                     ev["known_name_scope"] = "TOP_LEVEL_ONLY"
                     ev["member_resolution"] = "UNKNOWN"
                 if top != module and top in namespace_import_names():
-                    issue = self._unknown_provider(file, line, column, module)
+                    issue = self._unknown_provider(file, line, column, module, ctx, ev)
                 else:
                     issue = self._undeclared_named(file, line, column, module)
             else:
-                issue = self._unknown_provider(file, line, column, module)
+                issue = self._unknown_provider(file, line, column, module, ctx, ev)
         issue.subject = module  # one import line can name several modules
         ev["target_platform"] = knowledge.target.platform if knowledge.target is not None else None
         issue.evidence = ev
@@ -937,14 +937,40 @@ class PhantomImportPattern(BasePattern):
             ),
         )
 
-    def _unknown_provider(self, file: Path, line: int, column: int, module: str) -> Issue:
+    def _unknown_provider(
+        self,
+        file: Path,
+        line: int,
+        column: int,
+        module: str,
+        ctx: "_FileContext",
+        ev: Dict[str, Any],
+    ) -> Issue:
+        # Not identified is not absent: a declared distribution whose import names are not
+        # known (only guessed from its name) may still provide it. Those are where to look,
+        # not matches; a distribution whose names are known is left out.
+        unresolved = sorted(
+            {
+                req.written
+                for req in ctx.requirements
+                if ctx.knowledge.view(req).state == NAME_CANDIDATE
+            }
+        )
+        where = ""
+        if unresolved:
+            ev["unresolved_declarations"] = unresolved
+            shown = ", ".join(unresolved[:3]) + (", ..." if len(unresolved) > 3 else "")
+            where = (
+                f"; {len(unresolved)} declared distribution(s) with unknown import names "
+                f"may still provide it ({shown})"
+            )
         return self.create_issue(
             file=file,
             line=line,
             column=column,
             message=(
-                f"Provider not found: no installed distribution, dependency declaration or "
-                f"known provider supplies '{module}'"
+                "Provider not identified: no installed distribution, dependency declaration "
+                f"or known provider mapping was identified that supplies '{module}'{where}"
             ),
             suggestion=(
                 f"Confirm which package '{module}' was meant to come from before installing or "

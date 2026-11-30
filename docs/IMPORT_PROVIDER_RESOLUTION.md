@@ -366,6 +366,13 @@ moved it next to the two rules it adds for provider findings:
   `config/known_deps.yaml` (a well-known import name, such as `numpy`) is
   `undeclared_dependency` MEDIUM with `known_name: true`, not `phantom_import`;
   the remaining `phantom_import` message reads "Provider not found".
+- 3.20: that message reads "Provider not identified": not identified is not
+  absent. When the project declares distributions whose import names are not
+  known (no target environment, analyzer metadata or shipped mapping names
+  them), the finding counts them, names up to three in the message and lists
+  them in `evidence.unresolved_declarations` as where to look, never as
+  matches; the severity is unchanged. The shipped mapping gains
+  `hydra-core` -> `hydra` (`AUDIT_PENDING`).
 - `phantom_import` is HIGH, at most (it was CRITICAL through 3.17). This is a
   change of the finding's severity, not of a weight, so every consumer of
   CRITICAL changes with it: the CI gate's `critical_patterns_fail`, purity,

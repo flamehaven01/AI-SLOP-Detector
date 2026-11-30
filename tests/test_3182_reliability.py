@@ -134,7 +134,7 @@ def test_a_known_import_name_is_an_undeclared_dependency(tmp_path):
 def test_a_name_known_nowhere_stays_high_and_is_not_called_invented(tmp_path):
     found = _import_findings(tmp_path, "zzqx_not_a_known_name")
     assert [(i.pattern_id, i.severity.value) for i in found] == [("phantom_import", "high")]
-    assert found[0].message.startswith("Provider not found:")
+    assert found[0].message.startswith("Provider not identified:")
     assert "supplies 'zzqx_not_a_known_name'" in found[0].message  # the VS Code Quick Fix reads it
 
 

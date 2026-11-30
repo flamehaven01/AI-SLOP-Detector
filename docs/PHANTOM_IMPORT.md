@@ -352,8 +352,8 @@ simultaneously. Both contribute to the deficit score.
 
 ```
 [HIGH] phantom_import — src/pipeline.py:4
-  Provider not found: no installed distribution, dependency declaration or
-  known provider supplies 'tensorflow_magic'
+  Provider not identified: no installed distribution, dependency declaration
+  or known provider mapping was identified that supplies 'tensorflow_magic'
   Suggestion: Confirm which package 'tensorflow_magic' was meant to come from
   before installing or declaring anything: the name may be new, private,
   misspelled or invented, and a name that can be found on a package index is
