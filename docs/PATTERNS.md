@@ -38,8 +38,8 @@ The detailed sections below explain the main rules and may not cover every id.
 | `global_statement` | Python | High | Structural | No | `global` keyword usage |
 | `empty_except` | Python | Medium (Low for an import guard) | Placeholder | No | Typed exception handler with only `pass` (a bare handler is `bare_except`'s) |
 | `not_implemented` | Python | High | Placeholder | No | `raise NotImplementedError` stub |
-| `pass_placeholder` | Python | High | Placeholder | Yes | Function/class body is only `pass` |
-| `ellipsis_placeholder` | Python | High | Placeholder | Yes | Function body is only `...` (skips `@abstractmethod`, `Protocol` methods and `@overload` / `@typing.overload` signatures) |
+| `pass_placeholder` | Python | High | Placeholder | No | Function/class body is only `pass` |
+| `ellipsis_placeholder` | Python | High | Placeholder | No | Function body is only `...` (skips `@abstractmethod`, `Protocol` methods and `@overload` / `@typing.overload` signatures) |
 | `return_none_placeholder` | Python | Medium | Placeholder | No | `return None` as only statement (skips `Optional[T]` annotations) |
 | `return_constant_stub` | Python | High | Placeholder | No | Function returns a constant with nothing but logging in front of it |
 | `return_input_stub` | Python | Medium | Placeholder | No | Function only logs and returns an argument unchanged |

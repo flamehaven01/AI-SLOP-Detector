@@ -9,11 +9,11 @@ Deprecated (3.19): the edits are line rewrites, never verified. An edit set
 that does not parse, or a file that does not decode as UTF-8, is refused and
 the file is left as it was; an edit keeps the line ending of its line.
 `bare_except` has no patch: a rewrite of the line cannot keep its body.
+`pass_placeholder` and `ellipsis_placeholder` have none either (3.20): a body
+rewritten to `raise NotImplementedError` is reported as not_implemented.
 
 Supported patterns (auto-fixable):
   mutable_default_arg  -> None default + guard
-  pass_placeholder     -> raise NotImplementedError
-  ellipsis_placeholder -> raise NotImplementedError
   js_push              -> .append(
   csharp_length        -> len(...)
 """
@@ -101,41 +101,6 @@ def _fix_mutable_default_arg(lines: List[str], idx: int, issue) -> Optional[FixC
             original=line,
             replacement=new_line,
             confidence=0.85,
-        )
-    return None
-
-
-@_register("pass_placeholder")
-def _fix_pass_placeholder(lines: List[str], idx: int, issue) -> Optional[FixChange]:
-    # Find the 'pass' line inside the function and replace with NotImplementedError
-    line = lines[idx]
-    stripped = line.strip()
-    if stripped == "pass":
-        indent = len(line) - len(line.lstrip())
-        replacement = " " * indent + "raise NotImplementedError\n"
-        return FixChange(
-            pattern_id="pass_placeholder",
-            line=idx + 1,
-            original=line,
-            replacement=replacement,
-            confidence=0.80,
-        )
-    return None
-
-
-@_register("ellipsis_placeholder")
-def _fix_ellipsis_placeholder(lines: List[str], idx: int, issue) -> Optional[FixChange]:
-    line = lines[idx]
-    stripped = line.strip()
-    if stripped == "...":
-        indent = len(line) - len(line.lstrip())
-        replacement = " " * indent + "raise NotImplementedError\n"
-        return FixChange(
-            pattern_id="ellipsis_placeholder",
-            line=idx + 1,
-            original=line,
-            replacement=replacement,
-            confidence=0.80,
         )
     return None
 

@@ -30,16 +30,17 @@ def test_a_bare_except_is_never_rewritten(tmp_path):
 
 
 def test_an_edit_keeps_the_line_endings_of_the_file(tmp_path):
+    # 3.20: the pass/ellipsis patches are gone; the mutable-default patch carries the check.
     src = tmp_path / "m.py"
-    src.write_bytes(b"def todo():\n    pass\n\n\nx = 1\n")
-    result = FixEngine().fix_file(str(src), [_issue("pass_placeholder", 2)], dry_run=False)
+    src.write_bytes(b"def load(cache=[]):\n    return cache\n\n\nx = 1\n")
+    result = FixEngine().fix_file(str(src), [_issue("mutable_default_arg", 1)], dry_run=False)
     assert result.change_count == 1
-    assert src.read_bytes() == b"def todo():\n    raise NotImplementedError\n\n\nx = 1\n"
+    assert src.read_bytes() == b"def load(cache=None):\n    return cache\n\n\nx = 1\n"
 
     crlf = tmp_path / "w.py"
-    crlf.write_bytes(b"def todo():\r\n    pass\r\n")
-    FixEngine().fix_file(str(crlf), [_issue("pass_placeholder", 2)], dry_run=False)
-    assert crlf.read_bytes() == b"def todo():\r\n    raise NotImplementedError\r\n"
+    crlf.write_bytes(b"def load(cache=[]):\r\n    return cache\r\n")
+    FixEngine().fix_file(str(crlf), [_issue("mutable_default_arg", 1)], dry_run=False)
+    assert crlf.read_bytes() == b"def load(cache=None):\r\n    return cache\r\n"
 
 
 def test_a_file_that_does_not_decode_is_left_alone(tmp_path):
@@ -70,14 +71,14 @@ def test_an_edit_that_breaks_the_syntax_is_refused_and_not_counted(tmp_path, mon
 
 def test_the_cli_calls_edits_unverified_and_points_to_prove(tmp_path, capsys):
     src = tmp_path / "m.py"
-    src.write_bytes(b"def todo():\n    pass\n")
-    scan = SimpleNamespace(file_path=str(src), pattern_issues=[_issue("pass_placeholder", 2)])
+    src.write_bytes(b"def load(cache=[]):\n    return cache\n")
+    scan = SimpleNamespace(file_path=str(src), pattern_issues=[_issue("mutable_default_arg", 1)])
 
     _run_autofix(scan, dry_run=True)
     dry = capsys.readouterr()
     assert "Proposed 1 unverified edits" in dry.out
     assert "deprecated" in dry.err and "prove" in dry.err
-    assert src.read_bytes() == b"def todo():\n    pass\n"
+    assert src.read_bytes() == b"def load(cache=[]):\n    return cache\n"
 
     _run_autofix(scan, dry_run=False)
     applied = capsys.readouterr()
