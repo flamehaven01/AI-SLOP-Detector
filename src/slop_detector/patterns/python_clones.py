@@ -289,7 +289,7 @@ class FunctionClonePattern(BasePattern):
             calculate_stub_density,
         )
 
-        result = calculate_stub_density(content)
+        result = calculate_stub_density(content, tree=tree)
         if result is None or result.total_functions < _MIN_FUNCTIONS_FOR_CLONE:
             return []
 

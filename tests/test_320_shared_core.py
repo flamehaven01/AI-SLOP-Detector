@@ -180,3 +180,40 @@ def test_b2_walk_nodes_shares_a_function_only_inside_an_analysis():
         assert first == list(ast.walk(func))  # ast.walk order
     assert walk_nodes(func) is not first  # the analysis ended: released
     assert not any(k.startswith("_slop") for k in vars(func))  # nothing on the node
+
+
+# B3. The analyzed source was parsed three times per file: by the core, again by
+# radon (cc_visit) for the average complexity, and again by the stub histogram.
+# Both now read the core's tree. Dependency sources that external_members reads
+# are other files and stay parsed on their own.
+
+
+def test_b3_the_analyzed_source_is_parsed_once(tmp_path, monkeypatch):
+    import ast
+
+    from slop_detector.core import SlopDetector
+
+    source = tmp_path / "mod.py"
+    source.write_text(MODULE, encoding="utf-8")
+    parsed = []
+    real = ast.parse
+
+    def counted(text, *args, **kwargs):
+        parsed.append(text)
+        return real(text, *args, **kwargs)
+
+    content = source.read_bytes().decode("utf-8")  # the text the core decodes
+    monkeypatch.setattr(ast, "parse", counted)
+    SlopDetector(read_only=True).analyze_file(str(source))
+    assert sum(1 for text in parsed if text == content) == 1, len(parsed)
+
+
+def test_b3_stub_density_keeps_its_source_api():
+    import ast
+
+    from slop_detector.metrics.stub_density import calculate_stub_density
+
+    assert calculate_stub_density("def broken(:\n") is None
+    by_source = calculate_stub_density(MODULE)
+    assert by_source is not None
+    assert calculate_stub_density(MODULE, tree=ast.parse(MODULE)) == by_source

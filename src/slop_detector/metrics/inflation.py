@@ -215,7 +215,7 @@ def justifier_lines(tree: ast.AST, modules: Mapping[str, Sequence[str]]) -> Dict
 
 
 try:
-    from radon.complexity import cc_visit
+    from radon.complexity import cc_visit_ast
 
     RADON_AVAILABLE = True
 except ImportError:
@@ -389,7 +389,9 @@ class InflationCalculator:
         if self.use_radon:
             avg: float = 1.0  # safe default if radon fails
             try:
-                results = cc_visit(content)
+                # The core's tree of `content`: radon's cc_visit(content) is
+                # cc_visit_ast(ast.parse(content)), a second parse of the file.
+                results = cc_visit_ast(tree)
                 if results:
                     avg = sum(r.complexity for r in results) / len(results)
             except Exception as exc:  # noqa: BLE001 — radon parse errors are unpredictable

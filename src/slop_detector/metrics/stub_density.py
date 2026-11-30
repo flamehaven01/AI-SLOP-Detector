@@ -277,17 +277,21 @@ def _find_largest_clone_group(
 # ---------------------------------------------------------------------------
 
 
-def calculate_stub_density(source: str) -> Optional[StubDensityResult]:
+def calculate_stub_density(
+    source: str, *, tree: Optional[ast.AST] = None
+) -> Optional[StubDensityResult]:
     """Compute stub ratio and function clone group size for a Python source string.
 
     Returns None if the source cannot be parsed.
     Returns a result with total_functions=0 if there are no functions
-    (not enough data to score).
+    (not enough data to score). `tree`: the already parsed module of `source`
+    (the core's), read instead of parsing it again.
     """
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return None
+    if tree is None:
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
 
     all_funcs: List[Union[ast.FunctionDef, ast.AsyncFunctionDef]] = [
         n for n in walk_nodes(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
