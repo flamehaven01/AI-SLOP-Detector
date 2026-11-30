@@ -264,6 +264,9 @@ def _run_optional_features(args, result) -> None:
 
 def _emit_leda_yaml(args, result) -> None:
     """Build and write LEDA injection YAML."""
+    from slop_detector.cli_commands import deprecated_option
+
+    deprecated_option("--emit-leda-yaml")
     payload = build_leda_injection(
         result,
         path=args.path,

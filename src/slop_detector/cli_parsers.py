@@ -27,12 +27,12 @@ Examples:
   slop-detector --project . -o report.html   # HTML report
   slop-detector file.py --fix --dry-run      # Preview auto-fixes
   slop-detector file.py --fix                # Apply auto-fixes
-  slop-detector file.py --gate               # Show SNP gate decision
+  slop-detector file.py --gate               # Deprecated: SNP gate decision
   slop-detector src/ --js                    # Analyze JS/TS files
   slop-detector src/ --cross-file            # Cross-file analysis
-  slop-detector src/ --governance            # Emit CR-EP session artifacts
+  slop-detector src/ --governance            # Deprecated: governance session artifacts
   slop-detector --self-calibrate             # Advisory weight report from run history
-  slop-detector --project . --emit-leda-yaml # Emit LEDA injection YAML
+  slop-detector --project . --emit-leda-yaml # Deprecated: injection YAML
   slop-detector --version                    # Show version
         """,
     )
@@ -134,7 +134,7 @@ Examples:
     parser.add_argument(
         "--gate",
         action="store_true",
-        help="Show SNP-compatible gate decision (PASS/HALT) with sr9/di2/jsd/ove metrics",
+        help="Deprecated: SNP-compatible gate decision (PASS/HALT); use --ci-mode for a CI verdict",
     )
     parser.add_argument(
         "--js",
@@ -149,12 +149,12 @@ Examples:
     parser.add_argument(
         "--governance",
         action="store_true",
-        help="Emit CR-EP v2.7.2 session artifacts to .cr-ep/ directory",
+        help="Deprecated: emit governance session artifacts to the .cr-ep/ directory",
     )
     parser.add_argument(
         "--emit-leda-yaml",
         action="store_true",
-        help="Emit LEDA injection YAML for downstream SPAR review",
+        help="Deprecated: emit the injection YAML for downstream review",
     )
     parser.add_argument(
         "--leda-output",

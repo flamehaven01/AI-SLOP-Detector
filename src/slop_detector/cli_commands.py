@@ -51,9 +51,20 @@ def _gate_project_inputs(result) -> tuple:
     )
 
 
+def deprecated_option(flag: str, instead: str = "") -> None:
+    """Say on stderr that a legacy option is deprecated; stdout stays machine-readable."""
+    print(
+        f"[!] {flag} is deprecated: it predates the fix loop, still runs in this release "
+        f"and may be removed in a later one.{instead}",
+        file=sys.stderr,
+    )
+
+
 def _run_gate(result) -> None:
     """Display SNP-compatible gate decision."""
     from slop_detector.gate.slop_gate import SlopGate
+
+    deprecated_option("--gate", " For a CI verdict use --ci-mode.")
 
     gate = SlopGate()
     if hasattr(result, "file_results"):
@@ -300,6 +311,7 @@ def _run_governance(path: str, result) -> None:
     """Emit CR-EP v2.7.2 session artifacts."""
     from slop_detector.governance.session import AnalysisSession
 
+    deprecated_option("--governance")
     project_path = Path(path).resolve()
     if not project_path.is_dir():
         project_path = project_path.parent
