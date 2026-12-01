@@ -1,65 +1,131 @@
-// Run with `npm test`. 3.20 E4: the read-only Fix Loop view shows a prove receipt bound
-// to the snapshot and the verify record the user picks. It checks the bindings by the
-// snapshot digest, lists the changed items first and keeps all of them, names any
-// measurement change, reads a 3.19 receipt (no `changed`), and never calls REVIEWABLE
-// an approval.
+// Run with `npm test`. 3.20 E4: the read-only Fix Loop view shows a prove receipt beside
+// the snapshot and the verify record the user picks. A matching digest is a reference
+// match (the view does not re-hash a snapshot); a missing or malformed digest is invalid.
+// It shows what the receipt holds by decision, rejects, the new findings, the reason
+// meanings and the limits, lists the changed items first and keeps all items, reads a
+// 3.19 receipt (no `changed`), refuses a file whose real path is outside the workspace,
+// and never calls REVIEWABLE an approval. fixtures/fixloop is a real 3.20 backend run on
+// the prove-loop project (tests/test_319_prove_loop.py): bare_except ACKed and fixed,
+// pass_placeholder UNSURE (still PERSISTS same_id), todo_comment REJECTed, two new bare
+// excepts under one key in app/store.py.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { fixLoopModel, renderFixLoop } = require('../.test-out/harness.js');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { fixLoopModel, renderFixLoop, artifactInside } = require('../.test-out/harness.js');
 
+const FIX = path.join(__dirname, 'fixtures', 'fixloop');
+const load = (name) => JSON.parse(fs.readFileSync(path.join(FIX, `${name}.json`), 'utf-8'));
 const DIGEST = 'a'.repeat(64);
 const items = [
     { id: 'Faaaaaaaaaaaa', state: 'FIXED_CANDIDATE', reason: 'finding_gone', rule: 'bare_except', file: 'app/loader.py', symbol: 'load' },
     { id: 'Fbbbbbbbbbbbb', state: 'PERSISTS', reason: 'moved', rule: 'lint_escape', file: 'app/data.py', symbol: 'read' },
     { id: 'Fcccccccccccc', state: 'PERSISTS', reason: 'same_id', rule: 'todo_comment', file: 'app/report.py', symbol: 'render' },
 ];
+// A REVIEWABLE receipt as the backend writes one: a fix candidate, nothing new, nothing held.
 const receipt = (extra = {}) => Object.assign({
     schema: 'ai-slop-prove-receipt/1', before_sha256: DIGEST, acceptance: 'REVIEWABLE', reasons: [],
-    items, new_items: [{ rule: 'bare_except', file: 'app/store.py', count: 2 }], measurement_changes: [],
-    tests: 'NOT_MEASURED',
-    changed: { counts: { FIXED_CANDIDATE: 1, PERSISTS: 2 }, ids: ['Faaaaaaaaaaaa', 'Fbbbbbbbbbbbb'], new_findings: 2 },
+    items, new_items: [], measurement_changes: [], tests: 'NOT_MEASURED',
+    changed: { counts: { FIXED_CANDIDATE: 1, PERSISTS: 2 }, ids: ['Faaaaaaaaaaaa', 'Fbbbbbbbbbbbb'], new_findings: 0 },
 }, extra);
 const snapshot = (digest = DIGEST) => ({ schema: 'ai-slop-proof-snapshot/1', self_digest: digest });
 const verify = (digest = DIGEST) => ({ schema: 'ai-slop-verify-record/1', before_snapshot_sha256: digest, decisions: [] });
+const states = (m) => m.bindings.map((b) => b.state);
 
-test('bindings are checked by the snapshot digest; a missing file is not given, not bound', () => {
-    const bound = fixLoopModel(receipt(), snapshot(), verify()).bindings.map((b) => b.state);
-    assert.deepStrictEqual(bound, ['bound', 'bound']);
-    const other = fixLoopModel(receipt(), snapshot('b'.repeat(64)), verify('c'.repeat(64))).bindings.map((b) => b.state);
-    assert.deepStrictEqual(other, ['mismatch', 'mismatch']);
-    assert.deepStrictEqual(fixLoopModel(receipt()).bindings.map((b) => b.state), ['not given', 'not given']);
+test('a digest match is a reference match; a missing or malformed digest is invalid, never a match', () => {
+    assert.deepStrictEqual(states(fixLoopModel(receipt(), snapshot(), verify())), ['reference match', 'reference match']);
+    assert.deepStrictEqual(states(fixLoopModel(receipt(), snapshot('b'.repeat(64)), verify('c'.repeat(64)))), ['mismatch', 'mismatch']);
+    assert.deepStrictEqual(states(fixLoopModel(receipt())), ['not given', 'not given']);
+    const bare = { schema: 'ai-slop-proof-snapshot/1' };
+    assert.deepStrictEqual(states(fixLoopModel(receipt(), bare, { schema: 'ai-slop-verify-record/1' })), ['invalid', 'invalid']);
+    assert.deepStrictEqual(states(fixLoopModel(receipt(), snapshot('A'.repeat(64)))), ['invalid', 'not given']);
+    assert.throws(() => fixLoopModel(receipt({ before_sha256: '' }), bare), /before_sha256/);
+    assert.match(renderFixLoop(fixLoopModel(receipt(), snapshot())), /does not prove the file is authentic/);
+});
+
+test('the real 3.20 receipt shows what is held by decision, rejected and new, and its limits', () => {
+    const r = load('receipt');
+    const m = fixLoopModel(r, load('snapshot'), load('verify'));
+    assert.deepStrictEqual(states(m), ['reference match', 'reference match']);
+    assert.strictEqual(m.acceptance, 'HOLD');
+    const html = renderFixLoop(m);
+    const unsure = r.held_by_decision.unsure[0];
+    const item = r.items.find((i) => i.id === unsure);
+    assert.deepStrictEqual([item.state, item.reason], ['PERSISTS', 'same_id']);  // held, though unchanged
+    assert.match(html, new RegExp(`unsure: <code>${unsure}</code>`));
+    assert.match(html, /unrelated_change: <code>app\/store\.py<\/code>/);
+    assert.match(html, new RegExp(`rejected and unchanged</h3><ul><li><code>${r.rejected[0]}</code>`));
+    assert.match(html, /bare_except in app\/store\.py \(\+2\)/);
+    assert.match(html, /new findings: 2/);
+    for (const code of Object.keys(r.reason_meanings)) { assert.ok(html.includes(`${code}: `), code); }
+    for (const limit of r.limits) { assert.ok(html.includes(limit.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')), limit); }
+    assert.match(html, /tests: NOT_MEASURED/);
+    for (const i of r.items) { assert.ok(html.includes(i.id), i.id); }
 });
 
 test('the changed items come first, all items stay, REVIEWABLE is not an approval', () => {
     const html = renderFixLoop(fixLoopModel(receipt(), snapshot(), verify()));
     const [head, all] = html.split('<h3>all items</h3>');
-    assert.ok(head.includes('Faaaaaaaaaaaa') && head.includes('Fbbbbbbbbbbbb'));
-    assert.ok(!head.includes('Fcccccccccccc'), 'a PERSISTS same_id item is not a changed item');
+    const changedPart = head.split('<h3>changed items</h3>')[1];
+    assert.ok(changedPart.includes('Faaaaaaaaaaaa') && changedPart.includes('Fbbbbbbbbbbbb'));
+    assert.ok(!changedPart.includes('Fcccccccccccc'), 'a PERSISTS same_id item is not a changed item');
     for (const i of items) { assert.ok(all.includes(i.id), i.id); }
-    assert.match(head, /new findings: 2/);
     assert.match(head, /not an approval/);
     assert.ok(!/APPROVED/.test(html));
-    assert.match(all, /tests: NOT_MEASURED/);
     assert.ok(!/<script/i.test(html), 'read-only: no script');
 });
 
 test('a measurement change is named; a 3.19 receipt still shows all items', () => {
     const changedRun = renderFixLoop(fixLoopModel(receipt({ acceptance: 'HOLD', reasons: ['measurement_changed'], measurement_changes: ['analyzed files'] })));
     assert.match(changedRun, /measurement changed:<\/b> analyzed files/);
-    const old = receipt();
+    const old = load('receipt');
     delete old.changed;
     const model = fixLoopModel(old);
     assert.strictEqual(model.changedIds, undefined);
     assert.strictEqual(model.newFindings, 2);  // summed from new_items, not counted per key
     const html = renderFixLoop(model);
     assert.match(html, /backend before 3\.20/);
-    for (const i of items) { assert.ok(html.includes(i.id), i.id); }
+    for (const i of old.items) { assert.ok(html.includes(i.id), i.id); }
 });
 
-test('a file that is not what it claims is refused, and text is escaped', () => {
+test('a receipt with fields of the wrong type is refused; text is escaped', () => {
     assert.throws(() => fixLoopModel({ schema: 'x' }), /receipt/);
     assert.throws(() => fixLoopModel(receipt(), { schema: 'x' }), /snapshot/);
     assert.throws(() => fixLoopModel(receipt(), snapshot(), { schema: 'x' }), /verify/);
-    const evil = receipt({ items: [Object.assign({}, items[0], { file: '<img src=x onerror=1>' })] });
+    const bad = [
+        { acceptance: 'APPROVED' },
+        { items: [{ id: 1 }] },
+        { items: 'all' },
+        { new_items: [{ rule: 'r', file: 'f', count: '<b>2</b>' }] },
+        { changed: { ids: ['x'], counts: {}, new_findings: '<i>9</i>' } },
+        { changed: { ids: [1], counts: {}, new_findings: 0 } },
+        { held_by_decision: { unsure: 'Fx' } },
+        { rejected: [{}] },
+        { measurement_changes: 'all' },
+        { limits: [1] },
+    ];
+    for (const extra of bad) { assert.throws(() => fixLoopModel(receipt(extra)), Error, JSON.stringify(extra)); }
+    const evil = receipt({ items: [Object.assign({}, items[0], { file: '<img src=x onerror=1>' })], changed: undefined });
     assert.ok(!renderFixLoop(fixLoopModel(evil)).includes('<img'));
+});
+
+test('a file whose real path leaves the workspace (a junction or link) is outside', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'fixloop-'));
+    try {
+        const ws = path.join(base, 'ws');
+        const outside = path.join(base, 'outside');
+        fs.mkdirSync(ws);
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(outside, 'receipt.json'), '{}');
+        fs.writeFileSync(path.join(ws, 'receipt.json'), '{}');
+        fs.symlinkSync(outside, path.join(ws, 'linked'), 'junction');
+        const real = (p) => fs.realpathSync(p);
+        assert.strictEqual(artifactInside(path.join(ws, 'receipt.json'), [ws], real), true);
+        assert.strictEqual(artifactInside(path.join(ws, 'linked', 'receipt.json'), [ws], real), false);
+        assert.strictEqual(artifactInside(path.join(outside, 'receipt.json'), [ws], real), false);
+        assert.strictEqual(artifactInside(path.join(ws, 'receipt.json'), [], real), false);
+    } finally {
+        fs.rmSync(base, { recursive: true, force: true });
+    }
 });

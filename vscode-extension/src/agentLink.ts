@@ -3,6 +3,7 @@
  *  it. Nothing here judges code or edits it: the backend measures, the agent
  *  fixes, a person decides. No `vscode` import, so the rules are tested in node. */
 
+import * as path from 'path';
 import { isInside } from './backendText';
 
 export const MCP_PROVIDER_ID = 'ai-slop-detector';
@@ -85,11 +86,18 @@ export function agentTask(item: string, configPath: string, version = ''): strin
     if (atLeast(version, 3, 20)) {
         // 3.20 snapshot and prove take config_path; MCP work orders never look for the
         // project's file, snapshot and prove do: one explicit file keeps the three alike.
-        lines.push(`Config: pass ${config} as config_path to slop_work_order, slop_snapshot and slop_prove (CLI: --config), so all three measure alike; SLOP_CONFIG wins over it.`);
+        lines.push(`Config: pass ${config} as config_path to slop_work_order, slop_snapshot and slop_prove (CLI: --config), so all three use one config; SLOP_CONFIG wins over it.`);
+        lines.push(`This work order came from backend ${version}; if your MCP server runs another backend, check that it accepts config_path and whether its SLOP_CONFIG differs, or the three may not be measured alike.`);
     } else if (configPath) {
         lines.push(`Note: the editor scans with ${configPath}; slop_snapshot and slop_prove read the project's own .slopconfig.yaml, so their findings can differ.`);
     }
     return lines.join('\n') + '\n';
+}
+
+/** The config file the work order's scan read, as an absolute path: the CLI ran in
+ *  `cwd`, so a relative setting names a file there, not under an MCP server's root. */
+export function configUsed(configPath: string, cwd: string): string {
+    return configPath ? path.resolve(cwd, configPath) : '';
 }
 
 /** The backend version a work order names in its header (`| tool <name> X.Y.Z |`),

@@ -6,7 +6,7 @@ import * as client from './client';
 import { fileResults, outputChannel } from './state';
 import { lineItems } from './findings';
 import { workOrderForItem } from './workorder';
-import { agentTask, workOrderVersion } from './agentLink';
+import { agentTask, configUsed, workOrderVersion } from './agentLink';
 
 type Format = 'html' | 'pdf' | 'md' | 'ai' | 'aimd' | 'bundle';
 
@@ -239,7 +239,7 @@ export async function copyItemForAgent(filePath: string, line: number, rule: str
         vscode.window.showWarningMessage('The file changed since this analysis and the item is not in a fresh work order: analyze it again.');
         return;
     }
-    await vscode.env.clipboard.writeText(task ? agentTask(text, configPath, version) : text);
+    await vscode.env.clipboard.writeText(task ? agentTask(text, configUsed(configPath, path.dirname(filePath)), version) : text);
     vscode.window.setStatusBarMessage(task
         ? '$(copy) SLOP task copied: paste it to your agent (nothing was edited)'
         : `$(copy) SLOP work order (${mode}) copied for an AI agent`, 4000);

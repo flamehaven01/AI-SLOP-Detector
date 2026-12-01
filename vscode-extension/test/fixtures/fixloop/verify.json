@@ -1,0 +1,21 @@
+{
+ "schema": "ai-slop-verify-record/1",
+ "before_snapshot_sha256": "b5243c97190e717a75e73c8ce065cec086a9cfcbc552831f0bfdf8c2561db92d",
+ "decisions": [
+  {
+   "id": "Fe27c969ed9c3",
+   "decision": "ACK",
+   "reason": "real"
+  },
+  {
+   "id": "Ffbc202d1bba3",
+   "decision": "UNSURE",
+   "reason": "unclear"
+  },
+  {
+   "id": "Faadca0539c04",
+   "decision": "REJECT",
+   "reason": "intended"
+  }
+ ]
+}

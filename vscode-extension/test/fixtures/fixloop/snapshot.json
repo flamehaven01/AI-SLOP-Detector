@@ -1,0 +1,109 @@
+{
+ "schema": "ai-slop-proof-snapshot/1",
+ "truncated": 0,
+ "items": [
+  {
+   "record": "item",
+   "id": "Fe27c969ed9c3",
+   "semantic_key": "213d02ac6ecdf9ae",
+   "cause_key": "33fb518852f5abb9",
+   "symbol": "load",
+   "locator": "body[0]/handlers[0]",
+   "kind": "FINDING",
+   "rule": "bare_except",
+   "severity": "critical",
+   "file": "app/loader.py",
+   "line": 8,
+   "source_sha256": "27e85e0bf4b1dd4745967d268481ae7965f01fe84c41180bdaf007c13f560311",
+   "source_origin": "file_bytes",
+   "channel_state": "COMPLETE",
+   "evidence": "Bare except catches everything including SystemExit and KeyboardInterrupt",
+   "fix": "Catch specific exceptions: except ValueError as e:"
+  },
+  {
+   "record": "item",
+   "id": "Ffbc202d1bba3",
+   "semantic_key": "edbc01663c7292e5",
+   "cause_key": "297cc8a711e3ea13",
+   "symbol": "save",
+   "locator": "",
+   "kind": "FINDING",
+   "rule": "pass_placeholder",
+   "severity": "high",
+   "file": "app/store.py",
+   "line": 1,
+   "source_sha256": "d63c07e03c10c4941e38591e1502ad2880ea2e03293d415428de43f6dc8b68e5",
+   "source_origin": "file_bytes",
+   "channel_state": "COMPLETE",
+   "evidence": "Empty function with only pass - placeholder not implemented",
+   "fix": "Implement the function or remove it"
+  },
+  {
+   "record": "item",
+   "id": "Faadca0539c04",
+   "semantic_key": "4fa947f72d10c48c",
+   "cause_key": "e070ca32f0eb9f28",
+   "symbol": "render",
+   "locator": "body[0]~before0",
+   "kind": "FINDING",
+   "rule": "todo_comment",
+   "severity": "medium",
+   "file": "app/report.py",
+   "line": 2,
+   "source_sha256": "ad588b043285ab8ba15e4060b09656021f3af5e1702dbff99ccad86132d86e3a",
+   "source_origin": "file_bytes",
+   "channel_state": "COMPLETE",
+   "evidence": "TODO comment - incomplete implementation",
+   "fix": "Complete the TODO. If the work is tracked elsewhere, replace the TODO with the reference: a TODO with a ticket number is still a TODO."
+  }
+ ],
+ "inventory": {
+  "app/loader.py": {
+   "sha256": "27e85e0bf4b1dd4745967d268481ae7965f01fe84c41180bdaf007c13f560311",
+   "language": "python",
+   "measured": true,
+   "semantic": "MEASURED"
+  },
+  "app/report.py": {
+   "sha256": "ad588b043285ab8ba15e4060b09656021f3af5e1702dbff99ccad86132d86e3a",
+   "language": "python",
+   "measured": true,
+   "semantic": "MEASURED"
+  },
+  "app/store.py": {
+   "sha256": "d63c07e03c10c4941e38591e1502ad2880ea2e03293d415428de43f6dc8b68e5",
+   "language": "python",
+   "measured": true,
+   "semantic": "MEASURED"
+  }
+ },
+ "excluded": [
+  "{'path': 'app/__init__.py', 'language': 'python', 'reason': 'pattern:**/__init__.py'}",
+  "{'path': 'tests/test_loader.py', 'language': 'python', 'reason': 'pattern:tests/**'}"
+ ],
+ "measurement": {
+  "fingerprint": "f42d022baa155e24a049ed70fc1d8e08957a4363e7bd60afc1b30079d9f0168c",
+  "version": "3.19.0",
+  "engine": "analysis-cache-v57",
+  "channels": {
+   "pattern": "COMPLETE",
+   "hollow": "MEASURED",
+   "claims": "MEASURED"
+  }
+ },
+ "environment": {
+  "parsers": {
+   "tree_sitter_javascript": true,
+   "tree_sitter_typescript": true,
+   "tree_sitter_go": true,
+   "tree_sitter_rust": true
+  },
+  "target_environment": null,
+  "target_python": null
+ },
+ "tests": {
+  "tests/test_loader.py": "08b29639b188d01412a0b9b53523fbcc11f299d1adbaf8c39d2cdcbe870a7fec"
+ },
+ "suppressions": {},
+ "self_digest": "b5243c97190e717a75e73c8ce065cec086a9cfcbc552831f0bfdf8c2561db92d"
+}

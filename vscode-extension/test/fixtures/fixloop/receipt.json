@@ -1,0 +1,81 @@
+{
+ "schema": "ai-slop-prove-receipt/1",
+ "before_sha256": "b5243c97190e717a75e73c8ce065cec086a9cfcbc552831f0bfdf8c2561db92d",
+ "acceptance": "HOLD",
+ "reasons": [
+  "regression",
+  "unrelated_change",
+  "unsure"
+ ],
+ "reason_meanings": {
+  "finding_gone": "the finding is gone from code that changed, measured the same way",
+  "regression": "the change added findings (new_items)",
+  "same_id": "the finding is still there",
+  "unrelated_change": "a file with no ACKed item changed",
+  "unsure": "an item is decided UNSURE: a person decides it"
+ },
+ "items": [
+  {
+   "id": "Fe27c969ed9c3",
+   "rule": "bare_except",
+   "file": "app/loader.py",
+   "symbol": "load",
+   "state": "FIXED_CANDIDATE",
+   "reason": "finding_gone"
+  },
+  {
+   "id": "Ffbc202d1bba3",
+   "rule": "pass_placeholder",
+   "file": "app/store.py",
+   "symbol": "save",
+   "state": "PERSISTS",
+   "reason": "same_id"
+  },
+  {
+   "id": "Faadca0539c04",
+   "rule": "todo_comment",
+   "file": "app/report.py",
+   "symbol": "render",
+   "state": "PERSISTS",
+   "reason": "same_id"
+  }
+ ],
+ "changed": {
+  "counts": {
+   "FIXED_CANDIDATE": 1,
+   "PERSISTS": 2
+  },
+  "ids": [
+   "Fe27c969ed9c3"
+  ],
+  "new_findings": 2
+ },
+ "new_items": [
+  {
+   "semantic_key": "4745927903f70ca0",
+   "rule": "bare_except",
+   "file": "app/store.py",
+   "count": 2
+  }
+ ],
+ "measurement_changes": [],
+ "rejected": [
+  "Faadca0539c04"
+ ],
+ "held_by_decision": {
+  "unsure": [
+   "Ffbc202d1bba3"
+  ],
+  "unrelated_change": [
+   "app/store.py"
+  ]
+ },
+ "tests": "NOT_MEASURED",
+ "limits": [
+  "self_digest checks that the snapshot is intact, not who made it",
+  "a snapshot of another directory with the same file paths is compared as this project",
+  "tests are not run: behavior and final acceptance are decided outside the tool",
+  "a test file that changed is held for review; a weakened assertion is not judged",
+  "an item that persists is not compared by its measured values: a worse metric shows only in a new scan"
+ ]
+}

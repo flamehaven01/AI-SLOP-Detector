@@ -137,9 +137,11 @@ hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
   `slopDetector.configPath` scan; the copied task says so.
 - `REVIEWABLE` is a candidate for you to review, not an approval.
 - **Show Fix Loop** (3.20) shows a prove receipt you pick, read-only: whether
-  the snapshot and verify record you pick belong to it (by the snapshot
-  digest), the changed items first, any measurement change, then all items.
-  Files outside the workspace are refused; nothing is edited or approved.
+  the snapshot and verify record you pick declare its snapshot digest (a
+  reference match, not a check that the files are authentic), what the
+  receipt holds by decision or rejects, the new findings, any measurement
+  change, the changed items, all items and the receipt's limits. Files whose
+  real path is outside the workspace are refused; nothing is edited or approved.
 
 The reports need the backend 3.14 or newer; an older backend gets a message
 saying so.

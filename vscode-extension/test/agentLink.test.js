@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-    mcpServerSpecs, mergeMcpJson, agentTask, workOrderVersion, registerMcpProvider, writeIfUnchanged,
+    mcpServerSpecs, mergeMcpJson, agentTask, configUsed, workOrderVersion, registerMcpProvider, writeIfUnchanged,
 } = require('../.test-out/harness.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -141,4 +141,14 @@ test('3.20: the task names one config for work order, snapshot and prove only on
         assert.ok(task.includes("read the project's own .slopconfig.yaml"), old);
         assert.ok(!agentTask('### W01', '', old).includes('config'), old);
     }
+});
+
+test('3.20 E4a-001: the task names the config the scan read, absolute, and the backend it came from', () => {
+    const cwd = path.resolve('/w/project/src');
+    assert.strictEqual(configUsed('../cfg/strict.yaml', cwd), path.resolve('/w/project/cfg/strict.yaml'));
+    assert.strictEqual(configUsed('', cwd), '');
+    const task = agentTask('### W01', configUsed('../cfg/strict.yaml', cwd), '3.20.0');
+    assert.ok(task.includes(path.resolve('/w/project/cfg/strict.yaml')));
+    assert.match(task, /backend 3\.20\.0; if your MCP server runs another backend, check that it accepts config_path and whether its SLOP_CONFIG differs/);
+    assert.ok(!/measure alike;/.test(task), 'one config is named, identical measurement is not claimed');
 });
