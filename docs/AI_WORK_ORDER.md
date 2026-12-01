@@ -216,9 +216,11 @@ Reading the receipt:
 - `held_by_decision`: with `--decisions`, what each decision reason holds: the
   item ids, or the files for `unrelated_change`.
 - `changed`: what the fix changed, read off the receipt's own items: `counts`
-  by state, the `ids` of the items that are not `PERSISTS` (in item order) and
-  `new_findings`. A summary to find them by; `items` stays complete, and
-  `--format md` shows these items first, then all of them.
+  by state, the `ids` of the items that changed (every item but `PERSISTS`
+  `same_id`, in item order; a finding that `moved` is listed) and
+  `new_findings` (the sum of the `new_items` counts). A summary to find them by;
+  `items` stays complete, and `--format md` shows these items and any
+  `measurement_changes` first, then all of them.
 - `tests: NOT_MEASURED`: `prove` does not run tests. Run them under an approved
   test profile (precondition P4) before accepting a fix.
 

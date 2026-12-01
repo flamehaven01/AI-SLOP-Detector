@@ -520,13 +520,14 @@ def _decision_reasons(items, decisions, before, changed) -> tuple:
 
 def _changed(items: List[Dict[str, Any]], new_items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """What the fix changed, read off the receipt's own items: counts by state, the
-    ids of the items that are not PERSISTS (in item order), the new findings. A
-    summary to find them by; the full items stay in the receipt."""
+    ids of the items that changed (all but PERSISTS same_id, in item order; a finding
+    that moved is listed), the number of new findings (the sum of the new_items
+    counts). A summary to find them by; the full items stay in the receipt."""
     states = [i["state"] for i in items]
     return {
         "counts": {state: states.count(state) for state in sorted(set(states))},
-        "ids": [i["id"] for i in items if i["state"] != "PERSISTS"],
-        "new_findings": len(new_items),
+        "ids": [i["id"] for i in items if (i["state"], i["reason"]) != ("PERSISTS", "same_id")],
+        "new_findings": sum(n["count"] for n in new_items),
     }
 
 

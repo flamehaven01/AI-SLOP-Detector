@@ -38,6 +38,10 @@ def _markdown(receipt: Dict[str, Any]) -> str:
         lines += [
             f"changed items: {len(changed['ids'])} of {len(receipt['items'])} ({counts}); "
             f"new findings: {changed['new_findings']}",
+        ]
+        if receipt["measurement_changes"]:
+            lines += [f"measurement changed: {', '.join(receipt['measurement_changes'])}"]
+        lines += [
             "",
             "| id | state | reason | rule | file |",
             "|---|---|---|---|---|",

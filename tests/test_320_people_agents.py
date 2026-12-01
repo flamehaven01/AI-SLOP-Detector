@@ -83,12 +83,19 @@ def test_e1_the_reports_render_without_reading_a_source_file(monkeypatch):
 # E2. A receipt lists every item of the snapshot; on a real project most of them
 # PERSIST (77 of 79 in an agent run), so what the fix changed was hard to find. The
 # receipt adds `changed`, derived from its own items: counts by state, the ids of
-# the items that are not PERSISTS (in item order) and the number of new findings.
+# the items that changed (every state but PERSISTS same_id: a finding that moved is
+# listed), and the number of new findings (the sum of the new_items counts, not the
+# number of semantic keys). The markdown receipt also names the measurement changes.
 # Nothing else in the receipt changes; REVIEWABLE is still not an approval.
 
 import pytest  # noqa: E402
 
-from tests.test_319_prove_loop import FILES, LOADER, _fix_loader, _prove, _snapshot  # noqa: E402
+from tests.test_319_prove_loop import FILES, LOADER, STORE, _prove, _snapshot  # noqa: E402
+
+TWICE = (
+    "\n\ndef twice(record):\n    try:\n        save(record)\n    except:\n        pass\n"
+    "    try:\n        save(record)\n    except:\n        pass\n"
+)
 
 
 @pytest.fixture
@@ -105,29 +112,54 @@ def project(tmp_path, monkeypatch):
     return root
 
 
+def _mixed_edit(root):
+    """The loader's bare except moves (a statement before its try), store.py gains two
+    bare excepts under one semantic key, and a new file changes the analyzed files."""
+    loader = root / LOADER[1]
+    text = loader.read_text(encoding="utf-8")
+    loader.write_text(
+        text.replace("def load(path):\n", "def load(path):\n    path = str(path)\n", 1),
+        encoding="utf-8",
+    )
+    store = root / STORE[1]
+    store.write_text(store.read_text(encoding="utf-8") + TWICE, encoding="utf-8")
+    (root / "app" / "extra.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+
+def _mixed_receipt(root):
+    before = _snapshot(root)
+    _mixed_edit(root)
+    return _prove(root, before)
+
+
 def test_e2_the_receipt_summarizes_what_changed_from_its_own_items(project):
-    before = _snapshot(project)
-    _fix_loader(project)
-    receipt = _prove(project, before)
+    receipt = _mixed_receipt(project)
     changed = receipt["changed"]
     states = [i["state"] for i in receipt["items"]]
     assert changed["counts"] == {s: states.count(s) for s in sorted(set(states))}
-    assert changed["ids"] == [i["id"] for i in receipt["items"] if i["state"] != "PERSISTS"]
-    assert changed["new_findings"] == len(receipt["new_items"])
-    assert any(i["rule"] == LOADER[0] for i in receipt["items"] if i["id"] in changed["ids"])
+    moved = [i for i in receipt["items"] if i["reason"] == "moved"]
+    assert [i["rule"] for i in moved] == [LOADER[0]]
+    assert changed["ids"] == [
+        i["id"] for i in receipt["items"] if (i["state"], i["reason"]) != ("PERSISTS", "same_id")
+    ]
+    assert moved[0]["id"] in changed["ids"]
+    counts = [n["count"] for n in receipt["new_items"]]
+    assert 2 in counts and len(counts) < sum(counts)
+    assert changed["new_findings"] == sum(counts)
 
 
 def test_e2_the_markdown_receipt_leads_with_the_changed_items(project):
     from slop_detector.cli_prove import _markdown
 
-    before = _snapshot(project)
-    _fix_loader(project)
-    receipt = _prove(project, before)
+    receipt = _mixed_receipt(project)
+    assert receipt["measurement_changes"] == ["analyzed files"]
     text = _markdown(receipt)
     head, _, full = text.partition("| id | state | reason | rule | file | symbol |")
     assert "changed items" in head
+    assert f"new findings: {receipt['changed']['new_findings']}" in head
+    assert "measurement changed: analyzed files" in head
     for fid in receipt["changed"]["ids"]:
         assert f"| {fid} |" in head, fid
-    unchanged = [i["id"] for i in receipt["items"] if i["state"] == "PERSISTS"]
-    assert all(f"| {fid} |" not in head for fid in unchanged)
+    unchanged = [i["id"] for i in receipt["items"] if i["reason"] == "same_id"]
+    assert unchanged and all(f"| {fid} |" not in head for fid in unchanged)
     assert all(f"| {i['id']} |" in full for i in receipt["items"])  # the full table stays
