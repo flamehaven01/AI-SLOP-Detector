@@ -129,9 +129,12 @@ hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
   adds the server to the folder's `.mcp.json` when you run it; other servers
   stay, an existing `ai-slop-detector` entry is never replaced, and the file
   is left alone if it changed while you decided or links outside the folder.
-- With `slopDetector.configPath` set, the editor scans with that file while
-  `slop_snapshot` and `slop_prove` read the project's own `.slopconfig.yaml`,
-  so their findings can differ; the copied task says so.
+- With a 3.20 or newer backend the copied task tells the agent to pass one
+  config (`slopDetector.configPath`, else the project's `.slopconfig.yaml`) as
+  `config_path` to the work order, snapshot and prove, so all three measure
+  alike. With an older backend `slop_snapshot` and `slop_prove` read the
+  project's own `.slopconfig.yaml`, so their findings can differ from a
+  `slopDetector.configPath` scan; the copied task says so.
 - `REVIEWABLE` is a candidate for you to review, not an approval.
 
 The reports need the backend 3.14 or newer; an older backend gets a message

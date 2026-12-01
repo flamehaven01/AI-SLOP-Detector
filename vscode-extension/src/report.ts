@@ -6,7 +6,7 @@ import * as client from './client';
 import { fileResults, outputChannel } from './state';
 import { lineItems } from './findings';
 import { workOrderForItem } from './workorder';
-import { agentTask } from './agentLink';
+import { agentTask, workOrderVersion } from './agentLink';
 
 type Format = 'html' | 'pdf' | 'md' | 'ai' | 'aimd' | 'bundle';
 
@@ -223,9 +223,12 @@ export async function copyItemForAgent(filePath: string, line: number, rule: str
     const args = ['scan', path.basename(filePath), '--format', 'ai-md', '--ai-mode', mode, '--no-history',
         ...(configPath ? ['--config', configPath] : []), '-o', out];
     let text: string | undefined;
+    let version = '';
     try {
         await client.runText(args, path.dirname(filePath));
-        text = workOrderForItem(fs.readFileSync(out, 'utf-8'), path.basename(filePath), line, rule);
+        const whole = fs.readFileSync(out, 'utf-8');
+        version = workOrderVersion(whole);
+        text = workOrderForItem(whole, path.basename(filePath), line, rule);
     } catch (error) {
         vscode.window.showErrorMessage(`Work order not built: ${explainFailure(error)}`);
         return;
@@ -236,7 +239,7 @@ export async function copyItemForAgent(filePath: string, line: number, rule: str
         vscode.window.showWarningMessage('The file changed since this analysis and the item is not in a fresh work order: analyze it again.');
         return;
     }
-    await vscode.env.clipboard.writeText(task ? agentTask(text, configPath) : text);
+    await vscode.env.clipboard.writeText(task ? agentTask(text, configPath, version) : text);
     vscode.window.setStatusBarMessage(task
         ? '$(copy) SLOP task copied: paste it to your agent (nothing was edited)'
         : `$(copy) SLOP work order (${mode}) copied for an AI agent`, 4000);

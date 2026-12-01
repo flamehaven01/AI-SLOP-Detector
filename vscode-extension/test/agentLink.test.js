@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-    mcpServerSpecs, mergeMcpJson, agentTask, registerMcpProvider, writeIfUnchanged,
+    mcpServerSpecs, mergeMcpJson, agentTask, workOrderVersion, registerMcpProvider, writeIfUnchanged,
 } = require('../.test-out/harness.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -121,4 +121,24 @@ test('3.19.1: slopDetector.pythonPath can be set per folder', () => {
     // MCP server would still get one interpreter.
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
     assert.strictEqual(pkg.contributes.configuration.properties['slopDetector.pythonPath'].scope, 'resource');
+});
+
+test('3.20: the task names one config for work order, snapshot and prove only on a 3.20+ backend', () => {
+    const header = '# AI-SLOP work order\nformat: x | records ai-slop-report/1 | tool ai-slop-detector 3.20.0 | engine python\n';
+    assert.strictEqual(workOrderVersion(header), '3.20.0');
+    assert.strictEqual(workOrderVersion('### W01 no header'), '');
+    const line = (task) => task.split('\n').find((l) => l.startsWith('Config:')) || '';
+    const custom = agentTask('### W01', 'cfg/strict.yaml', '3.20.0');
+    for (const word of ['cfg/strict.yaml', 'config_path', 'slop_work_order', 'slop_snapshot', 'slop_prove', '--config', 'SLOP_CONFIG']) {
+        assert.ok(line(custom).includes(word), word);
+    }
+    assert.ok(!custom.includes("read the project's own"), 'no old mismatch note on 3.20');
+    assert.ok(line(agentTask('### W01', '', '3.21.2')).includes(".slopconfig.yaml"));
+    assert.ok(line(agentTask('### W01', '', '4.0.0')));
+    for (const old of ['3.19.1', '3.9.9', '']) {
+        const task = agentTask('### W01', 'cfg/strict.yaml', old);
+        assert.strictEqual(line(task), '', old);
+        assert.ok(task.includes("read the project's own .slopconfig.yaml"), old);
+        assert.ok(!agentTask('### W01', '', old).includes('config'), old);
+    }
 });

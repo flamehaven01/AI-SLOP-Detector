@@ -69,7 +69,7 @@ export function mergeMcpJson(existing: string | undefined, python: string, root:
 /** The task "Fix with Agent" copies: the work order item, then how the fix is
  *  proved. The item comes from a scan of its file alone, so its id differs from
  *  the project snapshot's; VERIFY takes the project's ids. */
-export function agentTask(item: string, configPath: string): string {
+export function agentTask(item: string, configPath: string, version = ''): string {
     const lines = [
         item.trimEnd(),
         '',
@@ -81,10 +81,27 @@ export function agentTask(item: string, configPath: string): string {
         '4. Fix the ACKed item. Run the project\'s tests only under an approved test profile; otherwise report the tests as NOT_MEASURED.',
         '5. Call slop_prove with the snapshot and decisions "verify.json" (CLI: `slop-detector prove . --before before.json --decisions verify.json`). REVIEWABLE is for a person to review, not an approval.',
     ];
-    if (configPath) {
+    const config = configPath || "the project's .slopconfig.yaml, if it has one";
+    if (atLeast(version, 3, 20)) {
+        // 3.20 snapshot and prove take config_path; MCP work orders never look for the
+        // project's file, snapshot and prove do: one explicit file keeps the three alike.
+        lines.push(`Config: pass ${config} as config_path to slop_work_order, slop_snapshot and slop_prove (CLI: --config), so all three measure alike; SLOP_CONFIG wins over it.`);
+    } else if (configPath) {
         lines.push(`Note: the editor scans with ${configPath}; slop_snapshot and slop_prove read the project's own .slopconfig.yaml, so their findings can differ.`);
     }
     return lines.join('\n') + '\n';
+}
+
+/** The backend version a work order names in its header (`| tool <name> X.Y.Z |`),
+ *  or '' when it names none. */
+export function workOrderVersion(text: string): string {
+    const m = /\| tool \S+ (\d+\.\d+\.\d+)/.exec(text);
+    return m ? m[1] : '';
+}
+
+function atLeast(version: string, major: number, minor: number): boolean {
+    const m = /^(\d+)\.(\d+)/.exec(version);
+    return !!m && (Number(m[1]) > major || (Number(m[1]) === major && Number(m[2]) >= minor));
 }
 
 function isObject(value: unknown): boolean {
