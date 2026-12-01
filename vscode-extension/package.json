@@ -44,6 +44,7 @@
     "onCommand:slop-detector.showCleanupPlan",
     "onCommand:slop-detector.showPulse",
     "onCommand:slop-detector.showReview",
+    "onCommand:slop-detector.showFixLoop",
     "onView:slopDetector.fileTree",
     "onLanguage:python",
     "onLanguage:javascript",
@@ -157,6 +158,11 @@
         "title": "Show Changed-Code Review (diff-aware)",
         "category": "SLOP Detector",
         "icon": "$(git-compare)"
+      },
+      {
+        "command": "slop-detector.showFixLoop",
+        "title": "Show Fix Loop (prove receipt, read-only)",
+        "category": "SLOP Detector"
       },
       {
         "command": "slop-detector.exportReport",
@@ -424,7 +430,7 @@
     "watch": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --platform=node --format=cjs --watch",
     "lint": "eslint src --ext ts",
     "package": "vsce package",
-    "test": "esbuild src/findings.ts --bundle --platform=node --format=cjs --outfile=.test-out/findings.js && esbuild test/harness.js --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-stub.js --outfile=.test-out/harness.js && node --test test/findings.test.js test/codeActions.test.js test/backendText.test.js test/agentLink.test.js"
+    "test": "esbuild src/findings.ts --bundle --platform=node --format=cjs --outfile=.test-out/findings.js && esbuild test/harness.js --bundle --platform=node --format=cjs --alias:vscode=./test/vscode-stub.js --outfile=.test-out/harness.js && node --test test/findings.test.js test/codeActions.test.js test/backendText.test.js test/agentLink.test.js test/fixLoop.test.js"
   },
   "dependencies": {
     "ai-slop-detector": "file:../npm-wrapper"

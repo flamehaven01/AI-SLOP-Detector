@@ -4,4 +4,5 @@ export { initState } from '../src/state';
 export { updateDiagnostics } from '../src/diagnostics';
 export { SlopCodeActionProvider, extractModuleName, appendListEntry } from '../src/codeActions';
 export { parseGateDecision, isInside } from '../src/backendText';
+export { fixLoopModel, renderFixLoop } from '../src/fixLoop';
 export { mcpServerSpecs, mergeMcpJson, agentTask, workOrderVersion, registerMcpProvider, writeIfUnchanged } from '../src/agentLink';

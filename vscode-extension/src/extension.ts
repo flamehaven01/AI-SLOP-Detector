@@ -14,6 +14,7 @@ import { showBreakdownPanel } from './breakdownPanel';
 import { showCleanupPanel } from './cleanupPanel';
 import { showPulsePanel } from './pulsePanel';
 import { showReviewPanel } from './reviewPanel';
+import { showFixLoop } from './fixLoop';
 import { outputChannel } from './state';
 import { SlopTreeProvider } from './treeview';
 import { SlopCodeLensProvider } from './codelens';
@@ -124,6 +125,7 @@ export function activate(context: vscode.ExtensionContext): void {
         ['slop-detector.showCleanupPlan',         showCleanupPanel],
         ['slop-detector.showPulse',               showPulsePanel],
         ['slop-detector.showReview',              showReviewPanel],
+        ['slop-detector.showFixLoop',             showFixLoop],
         ['slop-detector.addFileToIgnore',         (relPath: string) => addFileToIgnore(relPath)],
         ['slop-detector.addModuleToAllowlist',    (mod: string) => addModuleToAllowlist(mod)],
         // P3: TreeView refresh
