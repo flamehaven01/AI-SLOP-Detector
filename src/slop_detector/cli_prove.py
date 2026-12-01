@@ -72,10 +72,14 @@ def _markdown(receipt: Dict[str, Any]) -> str:
 
 def run(command: str, argv: Sequence[str]) -> int:
     from slop_detector.service.prove import ProveInputError, check_output, prove, take_snapshot
+    from slop_detector.service.scan import ScanFailedError
 
     parser = argparse.ArgumentParser(prog=f"slop-detector {command}")
     parser.add_argument("target", help="project directory")
     parser.add_argument("-o", "--output", help="write to this file instead of stdout")
+    parser.add_argument(
+        "--config", help="config file to scan with (SLOP_CONFIG wins over it)", default=None
+    )
     if command == "prove":
         parser.add_argument("--before", required=True, help="snapshot taken before the fix")
         parser.add_argument("--decisions", help="verify record (ai-slop-verify-record/1)")
@@ -91,16 +95,21 @@ def run(command: str, argv: Sequence[str]) -> int:
     except ProveInputError as exc:
         print(f"[!] {exc}", file=sys.stderr)
         return 2
+    config = Path(args.config) if args.config else None
+    try:
+        if command == "snapshot":
+            snap = take_snapshot(target, config)
+        else:
+            receipt = prove(
+                target, Path(args.before), Path(args.decisions) if args.decisions else None, config
+            )
+    except (ProveInputError, ScanFailedError) as exc:  # ScanFailedError: e.g. a bad config
+        print(f"[!] {exc}", file=sys.stderr)
+        return 2
     if command == "snapshot":
-        snap = take_snapshot(target)
         _write(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", args.output)
         print(f"snapshot {snap['self_digest']}", file=sys.stderr)
         return 0
-    try:
-        receipt = prove(target, Path(args.before), Path(args.decisions) if args.decisions else None)
-    except ProveInputError as exc:
-        print(f"[!] {exc}", file=sys.stderr)
-        return 2
     text = (
         _markdown(receipt)
         if args.format == "md"

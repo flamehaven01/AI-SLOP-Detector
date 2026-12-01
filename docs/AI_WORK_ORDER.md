@@ -178,6 +178,11 @@ project with no file in common; a verify record for another snapshot; an `-o`
 path that is an existing file of another kind); then no receipt is written.
 Over MCP the same loop is `slop_snapshot` and `slop_prove`; `slop_prove` keeps
 the receipt in a file only when it is given `output` (same overwrite rule).
+Both read the project's `.slopconfig.yaml`; `--config FILE` (MCP: `config_path`)
+scans with that file instead, and `SLOP_CONFIG` still wins over both (see
+docs/CONFIGURATION.md). Pass the same config to snapshot and prove: a different
+one makes the receipt `HOLD` with `measurement_changed`. Over MCP the config a
+scan reads, `SLOP_CONFIG` included, must be inside the server's root.
 
 Reading the receipt:
 

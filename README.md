@@ -314,7 +314,7 @@ flowchart TD
 |---|---|---|
 | `slop_work_order` | `--format ai-md` | starting a review or a fix: the work list with evidence and rules |
 | `slop_ai_report` | `--format ai` | the same findings as JSON Lines records with their ids |
-| `slop_snapshot` | `snapshot` | recording the project before any edit |
+| `slop_snapshot` | `snapshot` | recording the project before any edit (`config_path` / `--config` to scan with a given config) |
 | `slop_prove` | `prove` | the receipt after the fix (`output` keeps it in a file) |
 | `slop_analyze_file`, `slop_analyze_project` | - | metric snapshots; no finding ids, not a work list |
 

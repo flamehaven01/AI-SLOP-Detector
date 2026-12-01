@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, overload
@@ -52,14 +53,17 @@ _TOOLS = {
         "evidence excerpts; agent: locators and the preconditions to fix)."
     ),
     "slop_snapshot": (
-        "Before a fix: record the project's state (ai-slop-proof-snapshot/1) in `output`."
+        "Before a fix: record the project's state (ai-slop-proof-snapshot/1) in `output`. "
+        "With `config_path` it scans with that file (SLOP_CONFIG still wins); pass the same "
+        "one to slop_prove."
     ),
     "slop_prove": (
         "After a fix: re-scan read-only and compare with the snapshot. The receipt says "
         "REVIEWABLE (a candidate for a person to review, never an approval) or HOLD with "
         "the reasons: a suppression, a deleted function, a changed measurement, new "
         "findings, a changed test file and more; `reason_meanings` explains each reason. "
-        "Tests are not run. With `output` the receipt is also kept in that file."
+        "Tests are not run. With `output` the receipt is also kept in that file; "
+        "`config_path` as for slop_snapshot."
     ),
 }
 
@@ -229,6 +233,11 @@ def _project_config_inside(project: Path, root: Optional[Path]) -> None:
         _inside(str(config), root)
 
 
+def _config(arguments: Dict[str, Any]) -> Optional[Path]:
+    raw = arguments.get("config_path")
+    return Path(raw) if raw else None
+
+
 def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     from slop_detector.service.prove import ProveInputError, check_output, take_snapshot
 
@@ -243,7 +252,10 @@ def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]
         check_output(output)
     except ProveInputError as exc:
         return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
-    snap = take_snapshot(project)
+    try:
+        snap = take_snapshot(project, _config(arguments))
+    except ScanFailedError as exc:
+        return _tool_result({"error": exc.kind, "detail": exc.detail}, is_error=True)
     output.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return _tool_result(
         {"output": str(output), "self_digest": snap["self_digest"], "items": len(snap["items"])}
@@ -268,9 +280,11 @@ def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     except ProveInputError as exc:
         return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
     try:
-        receipt = prove(project, before, decisions)
+        receipt = prove(project, before, decisions, _config(arguments))
     except ProveInputError as exc:
         return _tool_result({"error": "input_refused", "detail": str(exc)}, is_error=True)
+    except ScanFailedError as exc:
+        return _tool_result({"error": exc.kind, "detail": exc.detail}, is_error=True)
     if output is not None:
         output.write_text(
             json.dumps(receipt, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -300,6 +314,9 @@ def _call_tool(
     if required not in arguments:
         return _tool_result({"error": f"missing_{required}"}, is_error=True)
     try:
+        env = os.environ.get("SLOP_CONFIG")
+        if env:  # the config every scan reads (it wins over config_path), from the working dir
+            _inside(str(Path(env).resolve()), root)
         config = _inside(arguments.get("config_path"), root)
         if config is not None:  # read the file that was checked, not one beside the working dir
             arguments = dict(arguments, config_path=str(config))
@@ -346,14 +363,18 @@ def _build_server(root: Path) -> Any:
             "slop_work_order", {"target": target, "mode": mode, "config_path": config_path}
         )
 
-    def slop_snapshot(project_path: str, output: str):
-        return answer("slop_snapshot", {"project_path": project_path, "output": output})
+    def slop_snapshot(project_path: str, output: str, config_path: Optional[str] = None):
+        return answer(
+            "slop_snapshot",
+            {"project_path": project_path, "output": output, "config_path": config_path},
+        )
 
     def slop_prove(
         project_path: str,
         before: str,
         decisions: Optional[str] = None,
         output: Optional[str] = None,
+        config_path: Optional[str] = None,
     ):
         return answer(
             "slop_prove",
@@ -362,6 +383,7 @@ def _build_server(root: Path) -> Any:
                 "before": before,
                 "decisions": decisions,
                 "output": output,
+                "config_path": config_path,
             },
         )
 
