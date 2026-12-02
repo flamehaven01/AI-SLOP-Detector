@@ -5,6 +5,52 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.20.0 — 2026-12-02
+
+### Summary
+
+Reliability and the people around the fix loop, with no new analysis. A
+Python file is parsed once per analysis and its walks are shared, so the same
+findings come out faster. Two detection defects are fixed: suppression
+comments after code on lines with strings were missed, and `hydra` imports
+from `hydra-core` read as phantom. The `--fix` patches that changed behaviour
+without a test are withdrawn and three legacy flags are deprecated. Reports
+show each item's id, the prove receipt leads with what changed, `snapshot` and
+`prove` take a config, and the VS Code extension shows a receipt read-only in
+**Show Fix Loop**. Details in the [Changelog](../CHANGELOG.md).
+
+```mermaid
+flowchart LR
+    R["report.md / html<br/>item ids"] --> W["work order<br/>same ids"]
+    W --> S["snapshot --config"]
+    S --> F["agent fixes"]
+    F --> P["prove --config"]
+    P --> V["Show Fix Loop<br/>read-only"]
+    V --> H["a person reviews"]
+```
+
+### Verification
+
+- Full test suites at the release candidate: Python 3.14 2,622 passed,
+  Python 3.8 2,556 passed.
+- 14-repository corpus against 3.19.0: all 86 pattern-finding changes are the
+  intended ones (74 `lint_escape` added; 6 `hydra` imports move from
+  `phantom_import` HIGH to `runtime_unavailable_dependency` MEDIUM), 339
+  messages are reworded, and no semantic, claim or scan-coverage difference
+  was observed. The performance steps were each replayed with identical JSON.
+- Each new receipt, config and Fix Loop check was removed one at a time
+  (mutation) and a test failed each time.
+
+### Limits
+
+- Detection accuracy was not independently validated in this release: the
+  checks above show the findings changed only where intended, not how many of
+  them are right.
+- In the Fix Loop view a matching snapshot digest is a reference match; the
+  view does not re-hash files.
+
+---
+
 ## v3.19.0 — 2026-11-29
 
 ### Summary

@@ -7,6 +7,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.20.0] - 2026-12-02
+
+Reliability and the people around the fix loop. The same findings come out
+faster, two detection defects are fixed, untested automatic edits are
+withdrawn, and a person can follow a fix from the report to the receipt by
+one id. Independent accuracy validation (labelled precision and recall) is
+not part of this release.
+
+### Faster analysis, same findings
+
+- A Python file is parsed once per analysis, and its module, function and
+  class walks are shared by the analyses that read them. On a 14-repository
+  test corpus, parse calls fell from 5,766 to 2,049 (-64.5%) and AST child
+  visits by 46.8% against 3.19.0; a read-only scan of two of the larger
+  projects took 15-20% less time (one run each). Findings, coverage
+  and scores were identical to 3.19.0 after each step (strict JSON replay).
+- Scan coverage checks ignore patterns only for files it reports.
+
+### Findings
+
+- `lint_escape` reads comment tokens: a suppression comment after code on the
+  same line (`x = f()  # noqa`, `# type: ignore`, `# pylint: disable=`) is
+  now found on lines that contain a string too. A file that cannot be tokenized
+  falls back to the 3.19 rule.
+- `hydra` is provided by `hydra-core` (provider mapping). An import whose
+  provider is not identified now says so ("Provider not identified ...")
+  instead of reading as absent, and names the declared distributions whose
+  import names are unknown (`evidence.unresolved_declarations`).
+
+### Fix loop: people and agents
+
+- `report.md` and `report.html` show each item's id, the same id the AI
+  report, the work order, the verify record and the receipt use (a project
+  scan names files from the project root, a single-file scan from that file's
+  folder, so their ids differ).
+- The prove receipt adds `changed`: counts by state, the ids of the items
+  that changed (every item but `PERSISTS` `same_id`; a finding that moved is
+  listed) and `new_findings` (the sum of the new occurrences). `prove
+  --format md` shows the changed items and any measurement change first, then
+  all items.
+- `snapshot` and `prove` take `--config` (MCP `slop_snapshot` / `slop_prove`:
+  `config_path`). `SLOP_CONFIG` still wins over it, and it wins over the
+  project's `.slopconfig.yaml`. A config the scan refuses exits 2. Over MCP,
+  the config a scan reads, `SLOP_CONFIG` included, must be inside the
+  server's root.
+
+### VS Code extension 3.20.0
+
+- **Show Fix Loop** shows a prove receipt you pick, read-only: whether the
+  snapshot and verify record you pick declare its snapshot digest (a
+  reference match, not a check that the files are authentic), what the
+  receipt holds by decision or rejects, the new findings, any measurement
+  change, the changed items, all items and the receipt's limits. A file whose
+  real path is outside the workspace is refused. Nothing is edited or
+  approved; `REVIEWABLE` is shown as a candidate for review.
+- **Fix with Agent** with a 3.20 backend tells the agent to pass one config,
+  as an absolute path, to the work order, snapshot and prove, and to check
+  `config_path` and `SLOP_CONFIG` on another MCP backend. With an older
+  backend the task keeps the 3.19 note.
+
+### Legacy
+
+- `--fix` no longer offers the `pass` / `...` placeholder patches or the
+  mutable default argument patch: they changed behaviour without a test that
+  the change was right. `--fix` stays deprecated.
+- `--gate` (use `--ci-mode`), `--governance` and `--emit-leda-yaml` are
+  deprecated and print a notice to stderr; their output is unchanged.
+
+### Verification
+
+- Full test suites: Python 3.14 2,622 passed, Python 3.8 2,556 passed.
+- 14-repository corpus against 3.19.0: all 86 pattern-finding changes are the
+  intended ones (74 `lint_escape` added; 6 `hydra` imports move from
+  `phantom_import` HIGH to `runtime_unavailable_dependency` MEDIUM), 339
+  messages are reworded, and no semantic, claim or scan-coverage difference
+  was observed.
+- Each new receipt, config and Fix Loop check was removed one at a time
+  (mutation) and a test failed each time.
+
+---
+
 ## [3.19.0] - 2026-11-29
 
 The agent remediation loop. An agent can take a finding, fix it and get an
