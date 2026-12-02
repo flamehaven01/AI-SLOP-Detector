@@ -41,6 +41,10 @@ flowchart LR
   was observed. The performance steps were each replayed with identical JSON.
 - Targeted mutation tests of the new receipt, config and Fix Loop checks:
   every tested mutant was caught by a test.
+- Linux CI (Python 3.8 to 3.12, with the MCP and REST tests that must not
+  skip) and the wheel and sdist installed in clean Python 3.8 and Python
+  3.14 `[mcp]` environments: the CLI, the loop with `--config` and the MCP
+  server with the official client.
 
 ### Limits
 
