@@ -77,14 +77,16 @@ not part of this release.
 
 ### Verification
 
-- Full test suites: Python 3.14 2,622 passed, Python 3.8 2,556 passed.
+- Full test suites on the candidate source before the version change (the
+  release differs in version strings and documentation only): Python 3.14
+  2,622 passed, Python 3.8 2,556 passed.
 - 14-repository corpus against 3.19.0: all 86 pattern-finding changes are the
   intended ones (74 `lint_escape` added; 6 `hydra` imports move from
   `phantom_import` HIGH to `runtime_unavailable_dependency` MEDIUM), 339
   messages are reworded, and no semantic, claim or scan-coverage difference
   was observed.
-- Each new receipt, config and Fix Loop check was removed one at a time
-  (mutation) and a test failed each time.
+- Targeted mutation tests of the new receipt, config and Fix Loop checks:
+  every tested mutant was caught by a test.
 
 ---
 
