@@ -12,9 +12,12 @@ from typing import List, Optional, Tuple
 from slop_detector.ast_index import walk_nodes
 from slop_detector.patterns.base import Axis, BasePattern, Issue, Severity
 
-_NOQA_BARE = re.compile(r"#\s*noqa\s*$", re.IGNORECASE)
+# Bare as flake8 and ruff read it: the noqa word not followed by a colon,
+# even with text after it.
+_NOQA_BARE = re.compile(r"#\s*noqa\b(?!\s*:)", re.IGNORECASE)
 _NOQA_SPECIFIC = re.compile(r"#\s*noqa\s*:\s*[\w,\s]+", re.IGNORECASE)
-_TYPE_IGNORE = re.compile(r"#\s*type\s*:\s*ignore", re.IGNORECASE)
+# As mypy reads it: a comment that starts with the type-ignore words, whole word.
+_TYPE_IGNORE = re.compile(r"#\s*type\s*:\s*ignore(?=$|[\s\[#])", re.IGNORECASE)
 _PYLINT_DISABLE = re.compile(r"#\s*pylint\s*:\s*disable\s*=", re.IGNORECASE)
 # Tokens that are not code: a comment after only these is a whole-line comment.
 _NOT_CODE = {
@@ -83,7 +86,8 @@ class LintEscapePattern(BasePattern):
         for lineno, raw in enumerate(content.splitlines(), start=1):
             stripped = raw.lstrip()
             if stripped and not stripped.startswith("#") and lineno not in string_lines:
-                candidates.append((lineno, raw.find("#"), raw))
+                column = raw.find("#")
+                candidates.append((lineno, column, raw[column:] if column >= 0 else ""))
         return candidates
 
     def check(self, tree: ast.AST, file: Path, content: str) -> list[Issue]:
@@ -122,7 +126,7 @@ class LintEscapePattern(BasePattern):
                     )
                 )
 
-            if _TYPE_IGNORE.search(raw):
+            if _TYPE_IGNORE.match(raw):
                 issues.append(
                     self.create_issue(
                         file=file,
