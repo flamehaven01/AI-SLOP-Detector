@@ -30,7 +30,7 @@ src/slop_detector/
   patterns/               registry and advanced pattern detectors
   analysis/               cross-file import graph, structure and connection evidence
   autofix/                line-oriented patchers (`--fix`)
-  gate/                   legacy SlopGate (`--gate`)
+  gate/                   legacy SlopGate (`--gate`, deprecated in 3.20)
   governance/             governance session and `verify-governance`
   ml/                     optional ML scoring and self-calibration
   config/                 bundled data (known dependency names)

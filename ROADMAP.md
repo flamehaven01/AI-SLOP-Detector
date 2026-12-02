@@ -96,7 +96,7 @@ output stay compatible.
 **Status (3.19.0):** the loop ran end to end on real repositories before the
 release and every planted fake fix came back `HOLD`; CLI and JSON output stay
 compatible. The resolution rate is published with the first independent
-validation results (v3.20).
+validation results.
 
 ---
 
@@ -104,7 +104,7 @@ validation results (v3.20).
 
 Each step moves on when its acceptance check passes, not on a date.
 
-### v3.20 — Reliability, shared core and independent validation (now)
+### v3.20 — Reliability, shared core and independent validation
 
 Before another analyzer is added, make the one that exists cheaper, more
 reliable and measured on code it was not built on.
@@ -127,6 +127,12 @@ reliable and measured on code it was not built on.
 - **People and agents**: finding ids in the human reports, and the VS Code
   extension shows the snapshot, the decisions and the receipt the loop already
   writes, without judging anything itself.
+
+**Status (3.20.0):** shared analysis, detection reliability, older surfaces and
+people and agents are done; optimization and detection changes were checked
+on the replay corpus (see the [Changelog](CHANGELOG.md)). Independent
+validation is not in 3.20.0: its first results come with a later release,
+once labels by at least two people exist.
 
 **Acceptance:** optimization commits change no finding on the replay corpus
 and report time and memory before and after under the same conditions (cold
@@ -173,7 +179,7 @@ results published. Not a rule count.
 
 ---
 
-## Independent validation (first results with v3.20, then every release)
+## Independent validation (first results pending, then every release)
 
 Evaluation data is prepared before the analyzers it will judge, so it cannot be
 chosen to suit them.

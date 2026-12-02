@@ -261,10 +261,13 @@ import type {
 MCP: `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK.
 It needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`);
 without it the command exits with an error. Every path a tool reads or writes
-stays inside `--root` (default: the working directory). Tools: `slop_ai_report`,
+stays inside `--root` (default: the working directory), and so does the config
+a scan reads, `SLOP_CONFIG` included. Tools: `slop_ai_report`,
 `slop_work_order`, `slop_snapshot` and `slop_prove` (the fix loop), plus
 `slop_analyze_file`, `slop_analyze_project` and `slop_schema`. On connect the
-server tells the agent that order (work order, snapshot, fix, prove).
+server tells the agent that order (work order, snapshot, fix, prove). Since
+3.20 `slop_snapshot` and `slop_prove` take `config_path`; pass the same config
+to the work order, snapshot and prove (`SLOP_CONFIG` wins over it).
 
 ---
 

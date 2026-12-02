@@ -893,6 +893,11 @@ Detects lint and type suppression comments. Three sub-signals:
 | `# type: ignore` | MEDIUM | Hides real type errors from static analysis |
 | `# pylint: disable=` | MEDIUM | Inline disables harder to audit than config entries |
 
+Since 3.20 only real comments count: the rule reads Python's comment tokens,
+so a suppression after code on the same line is found even when the line
+contains a string, and the same text inside a string is not a comment. A file
+that cannot be tokenized falls back to the line rule of 3.19.
+
 ---
 
 ## Phantom Import
