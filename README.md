@@ -8,8 +8,10 @@
 <h3 align="center">Ship Code. Not Slop.</h3>
 
 <p align="center">
-Find warning signs of unfinished code in Python, JavaScript/TypeScript, Go, and Rust.<br/>
-<b>No API key. No network calls. Your code never leaves your machine.</b>
+<b>Detect structural warning signs. Review AI-generated fixes against evidence.</b><br/>
+Local, deterministic static analysis for Python, JavaScript/TypeScript, Go and Rust,<br/>
+with Python hollow-code review and an evidence-bound fix loop for developers and AI agents.<br/>
+<b>No API key. No model download. No network calls during analysis.</b>
 </p>
 
 <p align="center">
@@ -53,9 +55,17 @@ and gives every file a 0-100 score (higher = more warning signs). It does not
 tell whether a person or an AI wrote the code; it reports what is in the code.
 
 - **57 rules** across Python (39), JavaScript/TypeScript (8), Go (6) and Rust (4)
+- **Hollow-code review (Python)**: success without effect, inputs never used,
+  failure reported as success; review candidates for a person, kept out of the score
 - **Deterministic**: the same input gives byte-identical JSON
 - **Local only**: no API key, no model download, no network call during a scan
 - **Everywhere you work**: terminal, VS Code, CI gates, pre-commit, AI agents (CLI JSON and a Claude Code skill)
+
+> **A finding that disappears is not proof of a fix.** Take a `snapshot` before
+> an agent edits and `prove` after it: the receipt is `REVIEWABLE` (a candidate
+> for a person to review, never an approval) or `HOLD` with the reasons, such as
+> a new suppression, a deleted function or a changed measurement.
+> Scan, work order, snapshot, fix, prove; then a person decides.
 
 ## Quick Start
 
@@ -75,6 +85,9 @@ No configuration is needed. Then:
 | JSON for scripts (UTF-8, safe on Windows PowerShell) | `slop-detector --project . --json --output slop.json` |
 | Fail a CI build | `slop-detector --project . --ci-mode hard --ci-report` |
 | No install | `uvx ai-slop-detector --project .` or `npx ai-slop-detector --project .` |
+| A work order for an AI agent | `slop-detector --project . --format ai-md --ai-mode agent` |
+| Before and after an agent's fix | `slop-detector snapshot . -o before.json`, then `slop-detector prove . --before before.json --format md` |
+| MCP server for agents (Python 3.10+) | `pip install "ai-slop-detector[mcp]"`, then `slop-detector mcp --root .` ([AI Agents](#ai-agents)) |
 
 Every command and option: [docs/GUIDE.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#all-commands).
 
@@ -392,19 +405,18 @@ More: [security considerations in the guide](https://github.com/flamehaven01/AI-
 
 ## Why Not Just Use a Linter?
 
-Ruff, pylint, ESLint, and SonarQube primarily check syntax, style, and general static-quality rules. They'll happily pass code that follows every rule and still does nothing — which is exactly what AI assistants tend to produce. This tool checks the other half: **does the code contain structural evidence for what it and its docs claim?** Structural evidence is not proof that a claim is true; the tool does not run your code.
+Linters such as ruff, pylint and ESLint, and platforms such as SonarQube, check form, style and many quality rules, and some of them flag empty or unused code too. This tool asks a narrower question: **does the code contain structural evidence for what it and its docs claim, and did a fix really change it?** Structural evidence is not proof that a claim is true; the tool does not run your code.
 
-| Can it catch... | ruff / pylint / SonarQube | AI-SLOP Detector |
-|---|---|---|
-| Style, formatting, syntax | Yes | No (not its job) |
-| An empty function with a real-looking body or fake return | No | Yes |
-| A module imported but never actually used downstream | Partial (unused-import) | Yes (usage ratio) |
-| A handler or pipeline that's defined but never wired in | No | Yes |
-| Docs or comments that oversell what the code does | No | Yes |
-| Copy-pasted duplicate functions across files | Partial | Partial (exact duplicates) |
-| Runs offline, no API key, deterministic core score | Yes | Yes |
+| What it adds | How |
+|---|---|
+| Structural warning signs | 57 rules in four languages, each with the file, line, rule and fix |
+| Hollow-code review (Python) | success without effect, inputs never used, failure reported as success; unscored review candidates |
+| Work orders for AI agents | each item bound to the SHA-256 of the scanned bytes; fixes that only hide a finding are forbidden |
+| Agent counterarguments | ACK / REJECT / UNSURE per item in a verify record |
+| Before and after a fix | `snapshot` and `prove`: `REVIEWABLE` or `HOLD` with the reasons |
+| Final approval | a person; `REVIEWABLE` is never an approval |
 
-Use a linter for correctness-of-form. Use this for "is this code real, or just plausible-looking." The two are complementary — run both.
+It does not check style or formatting. Use a linter for correctness of form and this for whether the code does what it appears to do; run both.
 
 ## When NOT to Use This
 
@@ -412,6 +424,14 @@ Use a linter for correctness-of-form. Use this for "is this code real, or just p
 - **You need a runtime correctness guarantee** — a low score means cleaner structure, not that the code works. Keep your tests.
 - **Your code isn't Python, JS/TS, Go or Rust** — other languages aren't analyzed yet.
 - **You expect thresholds tuned to your repository** — weights are the defaults or the values in your `.slopconfig.yaml`; nothing tunes them automatically. Treat findings as leads, not verdicts.
+
+## Help Improve Detection
+
+Found a false positive, a missed pattern, or a finding that misreads your code?
+Post a minimal, non-sensitive reproduction in
+[Discussions](https://github.com/flamehaven01/AI-SLOP-Detector/discussions)
+with the detector version, the rule ID, what you expected and what you got.
+False alarms and misses both help.
 
 ## How Results Are Checked
 
@@ -428,7 +448,7 @@ Use a linter for correctness-of-form. Use this for "is this code real, or just p
 
 | Version | What changed for you |
 |---|---|
-| **v3.20.0** | **Reliability around the fix loop.** The same findings come out faster (each Python file is parsed once per analysis; parse calls -64.5% on a 14-repository test corpus, findings identical). Suppression comments after code are now found on lines with strings, and `hydra` is recognised as provided by `hydra-core`. Untested `--fix` patches are withdrawn and `--gate`, `--governance` and `--emit-leda-yaml` are deprecated. Reports show each item's id; the prove receipt summarizes what changed; `snapshot` / `prove` take `--config`; the VS Code extension adds a read-only **Show Fix Loop** view. Independent accuracy validation is not part of this release. |
+| **v3.20.0** | **Reliability around the fix loop.** Faster analysis: each Python file is parsed once per analysis (parse calls -64.5% on a 14-repository test corpus, with identical findings at each optimization step; the detection changes below are listed in the changelog). Suppression comments after code are now found on lines with strings, and `hydra` is recognised as provided by `hydra-core`. Untested `--fix` patches are withdrawn and `--gate`, `--governance` and `--emit-leda-yaml` are deprecated. Reports show each item's id; the prove receipt summarizes what changed; `snapshot` / `prove` take `--config`; the VS Code extension adds a read-only **Show Fix Loop** view. Independent accuracy validation is not part of this release. |
 | **v3.19.0** | **The fix loop for agents.** `snapshot` before a fix and `prove` after it tell a real fix from a suppressed, deleted or unmeasured one: the receipt is `REVIEWABLE` or `HOLD` with the reasons, what each reason means and which decision holds which item. An MCP server on the official SDK (`[mcp]`, Python 3.10+) serves the work order, the AI report and the loop as tools and tells the agent their order on connect. `report.md` leads with the findings. The legacy `--fix` is deprecated and no longer damages files. Three edge cases of 3.18.2 are fixed; findings and scores change only where they occur. |
 | **v3.18.2** | Fewer findings that would send an agent to change correct code: `ignored_parameter` understands `locals()` / `vars()`, a well-known import name that is only undeclared is no longer a phantom import, and `explain <rule>` says what the rule checks and when its finding does not apply. |
 | **v3.18.1** | The VS Code extension follows the 3.18 backend (`phantom_import` Quick Fix, gate, history and pre-commit hook commands) and the documentation is corrected where it no longer described the code. Findings and scores do not change. |
