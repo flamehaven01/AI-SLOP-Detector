@@ -114,6 +114,11 @@ def scan_root_scope(root: Optional[Path]) -> Iterator[None]:
         _SCAN_ROOT.reset(token)
 
 
+def current_scan_root() -> Optional[Path]:
+    """The root set by scan_root_scope, or None (a single-file analysis)."""
+    return _SCAN_ROOT.get()
+
+
 _NO_LOCATION: ContextVar[bool] = ContextVar("slop_no_location", default=False)
 
 

@@ -6,8 +6,11 @@ It reads the tree the structural analysis already parsed and returns
 existing vocabulary:
 
 - MEASURED: the rules ran on this file.
-- NOT_APPLICABLE (reason `test_file`): a test file; mocks and stubs look hollow on
-  purpose. Out of scope, so not counted against the total.
+- NOT_APPLICABLE (reason `test_file` or `generated_file`): a test, mock or fixture file
+  (mocks and stubs look hollow on purpose), or generated code with a strong header.
+  Out of scope, so not counted against the total. A benchmark is measured and marked
+  (`role: benchmark`). The role is read from the path below the scan root, never from
+  folders above the project (a single-file scan reads only the file name).
 - UNMEASURED (reason `no_parser`, `parse_error`, `error`): the rules did not run. A
   tree with ERROR or missing nodes is not judged at all: an error outside a
   function can still change its bindings and boundaries.
@@ -23,9 +26,11 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from slop_detector.finding_identity import fingerprint
+from slop_detector.project_resolution import current_scan_root
 from slop_detector.semantic import SemanticFinding
 
 logger = logging.getLogger(__name__)
@@ -33,15 +38,44 @@ logger = logging.getLogger(__name__)
 Rule = Callable[[Any, str], List[SemanticFinding]]
 RULES: List[Rule] = []
 
-# Test conventions of JS/TS projects; only these paths count as tests.
-_TEST_PATH = re.compile(
-    r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/|\.(test|spec)\.[cm]?[jt]sx?$",
-    re.IGNORECASE,
-)
+# Test conventions of JS/TS projects (vitest and jest defaults; knip models the same).
+_TEST_DIR = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/", re.IGNORECASE)
+_TEST_NAME = re.compile(r"\.(test|spec|test-d|spec-d)\.[cm]?[jt]sx?$", re.IGNORECASE)
+_BENCH_NAME = re.compile(r"\.bench\.[cm]?[jt]sx?$", re.IGNORECASE)
+# Strong generated-code evidence, read only in the comments before the first code.
+_GENERATED_TAG = re.compile(r"@generated\b", re.IGNORECASE)
+_GENERATED_BY = re.compile(r"\bgenerated\b", re.IGNORECASE)
+_DO_NOT_EDIT = re.compile(r"\b(do not|don't|must not) (edit|modify)\b", re.IGNORECASE)
+
+
+def project_path(file_path: str) -> str:
+    """The path below the scan root (`/`-separated), or the file name when the file is
+    not under a scan root: the folders above a project say nothing about its files."""
+    path = Path(file_path).resolve()
+    root = current_scan_root()
+    if root is not None and (root == path or root in path.parents):
+        return path.relative_to(root).as_posix()
+    return path.name
 
 
 def is_test_path(file_path: str) -> bool:
-    return bool(_TEST_PATH.search(file_path.replace("\\", "/")))
+    rel = project_path(file_path)
+    return bool(_TEST_NAME.search(rel) or _TEST_DIR.search(rel))
+
+
+def is_generated(root: Any, content: str) -> bool:
+    """`@generated`, or `generated` with a do-not-edit warning, in the comments that
+    come before the first code of the file."""
+    leading = []
+    raw = content.encode("utf-8", errors="replace")  # the bytes tree-sitter parsed
+    for child in root.children:
+        if child.type != "comment":
+            break
+        leading.append(raw[child.start_byte : child.end_byte].decode("utf-8", "replace"))
+    text = "\n".join(leading)
+    return bool(
+        _GENERATED_TAG.search(text) or (_GENERATED_BY.search(text) and _DO_NOT_EDIT.search(text))
+    )
 
 
 def hollow_channel(
@@ -54,6 +88,8 @@ def hollow_channel(
         return [], {"state": "NOT_APPLICABLE", "reason": "test_file"}
     if root is None:
         return [], {"state": "UNMEASURED", "reason": "no_parser"}
+    if is_generated(root, content):
+        return [], {"state": "NOT_APPLICABLE", "reason": "generated_file"}
     if root.has_error:
         return [], {"state": "UNMEASURED", "reason": "parse_error"}
     findings: List[SemanticFinding] = []
@@ -64,7 +100,10 @@ def hollow_channel(
         logger.warning(f"JS/TS hollow channel failed: {e}")
         return [], {"state": "UNMEASURED", "reason": "error", "error_type": type(e).__name__}
     bind_semantic(findings, content)
-    return sorted(findings, key=lambda f: (f.line, f.kind)), {"state": "MEASURED"}
+    coverage: Dict[str, Any] = {"state": "MEASURED"}
+    if _BENCH_NAME.search(project_path(file_path)):
+        coverage["role"] = "benchmark"
+    return sorted(findings, key=lambda f: (f.line, f.kind)), coverage
 
 
 def bind_semantic(findings: List[SemanticFinding], content: str) -> None:

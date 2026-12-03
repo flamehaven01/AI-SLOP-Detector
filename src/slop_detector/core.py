@@ -663,9 +663,15 @@ class SlopDetector:
         if not files:
             return []
         analyzer = self._get_language_analyzer(adapter)
+
+        def analyze(fp: Path) -> Any:
+            # the scan root, so a file's role (test, generated) is read below it
+            with scan_root_scope(project_path_obj):
+                return analyzer.analyze(str(fp))
+
         results = self._analyze_each(
             files,
-            lambda fp: analyzer.analyze(str(fp)),
+            analyze,
             adapter.name,
             project_path_obj,
             failures,
