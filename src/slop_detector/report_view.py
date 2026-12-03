@@ -64,6 +64,9 @@ class SemanticState:
     functions: int = 0
     unknown: int = 0
     unknown_reasons: Dict[str, int] = field(default_factory=dict)
+    # 3.21: the same per language ("python", "javascript" for JS/TS): its state, its
+    # files per state and why files were not measured. `state` above stays the total.
+    languages: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 # Claim counts kept in the view (claim_judge.ClaimJudgment.coverage keys).
@@ -383,23 +386,51 @@ def _semantic_state(files: List[Any]) -> SemanticState:
     states: Dict[str, int] = {}
     functions = unknown = 0
     reasons: Dict[str, int] = {}
+    by_language: Dict[str, Dict[str, Any]] = {}
     for f in files:
         coverage = getattr(f, "semantic_coverage", None) or {}
         state = coverage.get("state")
         if not state:
             continue
-        states[state] = states.get(state, 0) + 1
+        lang = by_language.setdefault(_semantic_language(f), {"files": {}, "reasons": {}})
+        if state != NOT_APPLICABLE:  # out of the channel's scope (a JS/TS test file)
+            states[state] = states.get(state, 0) + 1
+        lang["files"][state] = lang["files"].get(state, 0) + 1
+        if coverage.get("reason"):
+            lang["reasons"][coverage["reason"]] = lang["reasons"].get(coverage["reason"], 0) + 1
         functions += int(coverage.get("functions", 0) or 0)
         unknown += int((coverage.get("effect_states") or {}).get("EFFECT_UNKNOWN", 0) or 0)
         for reason, n in (coverage.get("unknown_reasons") or {}).items():
             reasons[reason] = reasons.get(reason, 0) + int(n)
+    for lang in by_language.values():
+        lang["state"] = _overall({k: n for k, n in lang["files"].items() if k != NOT_APPLICABLE})
     return SemanticState(
         state=_overall(states),
         files=states,
         functions=functions,
         unknown=unknown,
         unknown_reasons=reasons,
+        languages=dict(sorted(by_language.items())),
     )
+
+
+def language_states(view: Any) -> Optional[str]:
+    """`python MEASURED; javascript UNMEASURED (no_rules 3)`: the hollow channel per
+    language, or None when Python is the only language it reads (the total says it)."""
+    languages = view.semantic.languages
+    if set(languages) <= {"python"}:
+        return None
+    parts = []
+    for name, lang in languages.items():
+        why = ", ".join(f"{k} {v}" for k, v in sorted(lang["reasons"].items()))
+        parts.append(f"{name} {lang['state']}" + (f" ({why})" if why else ""))
+    return "; ".join(parts)
+
+
+def _semantic_language(f: Any) -> str:
+    """The hollow channel a file result belongs to: JS and TS share one."""
+    language = str(getattr(f, "language", "") or "python")
+    return "javascript" if language in ("javascript", "typescript") else language
 
 
 def _claim_state(files: List[Any]) -> ClaimState:

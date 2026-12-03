@@ -393,6 +393,8 @@ export interface AiReportHeader {
   severity: Record<string, number>;
   hollow_functions: number;
   hollow_not_decidable: number;
+  /** 3.21: the hollow channel per language; `measurement.hollow` stays the total. */
+  hollow_by_language?: Record<string, { state: string; files: Record<string, number>; reasons: Record<string, number> }>;
   emitted: number;
   truncated: number;
   loop: string[];

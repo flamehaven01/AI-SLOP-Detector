@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.finding_identity import bind_lines, read_source
 from slop_detector.languages.code_view import code_lines
+from slop_detector.languages.js_semantic import hollow_channel
 from slop_detector.masking import FrameworkMasker
 from slop_detector.models import MaskedIssue
 
@@ -205,6 +206,9 @@ class JSFileAnalysis:
     # SHA-256 of the bytes this result was computed from (finding_identity.read_source)
     source_sha256: str = ""
     content_origin: str = ""
+    # 3.21 hollow channel (js_semantic): review candidates, never in `issues` or the score
+    semantic_findings: List[Any] = field(default_factory=list)
+    semantic_coverage: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -243,6 +247,8 @@ class JSFileAnalysis:
                 }
                 for f in self.function_metrics
             ],
+            "semantic_findings": [f.to_dict() for f in self.semantic_findings],
+            "semantic_coverage": dict(self.semantic_coverage),
         }
 
 
@@ -447,6 +453,7 @@ class JSAnalyzer:
         pattern_penalty = min(sum(self.SEVERITY_WEIGHTS.get(i.severity, 1.0) for i in issues), 50.0)
         slop_score = round(min(max(0.0, (0.70 - ldr_equiv) * 50) + pattern_penalty, 100.0), 2)
         status = classify_deficit(slop_score).value
+        semantic_findings, semantic_coverage = hollow_channel(root, file_path, content)
 
         return JSFileAnalysis(
             file_path=file_path,
@@ -471,6 +478,8 @@ class JSAnalyzer:
             ast_mode=True,
             slop_score=slop_score,
             status=status,
+            semantic_findings=semantic_findings,
+            semantic_coverage=semantic_coverage,
         )
 
     def _classify_lines(self, root: Any, lines: list) -> tuple:
@@ -794,6 +803,7 @@ class JSAnalyzer:
             ast_mode=False,
             slop_score=slop_score,
             status=status,
+            semantic_coverage=hollow_channel(None, file_path, content)[1],
         )
 
     def analyze_directory(

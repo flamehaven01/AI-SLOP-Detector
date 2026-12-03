@@ -106,6 +106,9 @@ class Header(_Strict):
     severity: Dict[str, int]
     hollow_functions: int
     hollow_not_decidable: int
+    # 3.21: the hollow channel per language ({state, files, reasons}); `measurement.hollow`
+    # stays the total
+    hollow_by_language: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     claims: Claims
     emitted: int
     truncated: int
@@ -248,6 +251,10 @@ def build_records(
         "severity": view.severity,
         "hollow_functions": view.semantic.functions,
         "hollow_not_decidable": view.semantic.unknown,
+        "hollow_by_language": {
+            name: {"state": lang["state"], "files": lang["files"], "reasons": lang["reasons"]}
+            for name, lang in view.semantic.languages.items()
+        },
         "claims": dict(
             view.claims.counts, undecided_by_reason=dict(view.claims.undecided_by_reason)
         ),

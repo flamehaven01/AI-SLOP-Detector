@@ -18,6 +18,7 @@ from slop_detector.report_view import (
     ReportView,
     brief_items,
     build_report_view,
+    language_states,
     short_path,
     where,
 )
@@ -275,6 +276,9 @@ def _coverage(view: ReportView) -> str:
     rows += [
         [f"Hollow channel: {_e(state)}", str(n)] for state, n in sorted(view.semantic.files.items())
     ]
+    by_language = language_states(view)
+    if by_language:
+        rows += [["Hollow channel by language", _e(by_language)]]
     notes = "".join(f"<li>{_e(n)}</li>" for n in view.coverage_notes)
     return (
         '<section id="coverage" class="keep"><h2>Coverage</h2>'

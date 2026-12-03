@@ -145,14 +145,17 @@ def _environment(root: Path) -> Dict[str, Any]:
 def _inventory_entry(f: Any, language: str, parse_error: bool) -> Dict[str, Any]:
     """One analyzed file. Measured as core.py counts it for the cache: parsed, no rule
     raised, the semantic channel not UNMEASURED, the claim channel fully measured (a
-    channel that failed hides what it would find)."""
+    channel that failed hides what it would find). The JS/TS hollow channel (3.21) is
+    left out of `measured`: it does not run without a parser or on a parse error, which
+    says nothing about the structural findings; its own candidates are held by
+    `semantic` instead (_candidate_unmeasured)."""
     from slop_detector.claim_findings import fully_measured
 
     semantic = (getattr(f, "semantic_coverage", None) or {}).get("state")
     measured = (
         not parse_error
         and not getattr(f, "pattern_errors", None)
-        and semantic != "UNMEASURED"
+        and (language != "python" or semantic != "UNMEASURED")
         and fully_measured(getattr(f, "claim_coverage", None) or {})
     )
     return {
@@ -431,10 +434,22 @@ def _not_comparable_item(rec, before, after, root) -> Optional[str]:
     return None
 
 
+def _candidate_unmeasured(rec, after) -> Optional[str]:
+    """A JS/TS review candidate whose hollow channel did not measure the file now (no
+    parser, a parse error, a test file, no rule at all) is not compared: gone is not
+    fixed. Python candidates keep the file rule (_inventory_entry)."""
+    if rec.get("kind") != "REVIEW_CANDIDATE":
+        return None
+    now = after["inventory"].get(rec["file"]) or {}
+    if now.get("language", "python") != "python" and now.get("semantic") != "MEASURED":
+        return "not_measured"
+    return None
+
+
 def _item_state(rec, before, after, root, changes):
     from slop_detector.ai_report import prove_state
 
-    blocked = _not_comparable_item(rec, before, after, root)
+    blocked = _not_comparable_item(rec, before, after, root) or _candidate_unmeasured(rec, after)
     if blocked:
         return "HOLD", blocked
     rel = rec["file"]

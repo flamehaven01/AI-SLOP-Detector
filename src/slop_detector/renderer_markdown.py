@@ -351,7 +351,7 @@ def _md_hollow_section(result, root_dir: str) -> list:
     never scored, and "not measured" is never written as zero."""
     from slop_detector.ai_report import item_id
     from slop_detector.renderer_terminal import claim_line, hollow_line
-    from slop_detector.report_view import build_report_view, where
+    from slop_detector.report_view import build_report_view, language_states, where
 
     view = build_report_view(result)
     lines = [
@@ -363,6 +363,9 @@ def _md_hollow_section(result, root_dir: str) -> list:
     if sem.files:
         states = ", ".join(f"{state} {n}" for state, n in sorted(sem.files.items()))
         lines.append(f"- Files by state: {states}")
+    by_language = language_states(view)
+    if by_language:
+        lines.append(f"- By language: {by_language}")
     if sem.unknown_reasons:
         reasons = ", ".join(
             f"{k} {v}" for k, v in sorted(sem.unknown_reasons.items(), key=lambda kv: -kv[1])
