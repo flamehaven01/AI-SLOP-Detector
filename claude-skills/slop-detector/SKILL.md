@@ -1,6 +1,6 @@
 ---
 name: slop-detector
-description: Structural review skill for AI-SLOP Detector. Use when asked to review AI-assisted code, inspect changed-code risk, prioritize structural hotspots, plan cleanup, verify governance, or run JSON-first workflows. Prefer the canonical CLI surfaces: scan, review, pulse, sweep, explain and verify-governance. Treat review/pulse/sweep as the primary agent-facing surfaces; use scan for full baseline analysis.
+description: Structural review skill for AI-SLOP Detector. Use when asked to review AI-assisted code, inspect changed-code risk, prioritize structural hotspots, plan cleanup, verify governance, or run JSON-first workflows. Prefer the canonical CLI surfaces: scan, review, pulse, sweep, explain and verify-governance. Treat review/pulse/sweep as the primary agent-facing surfaces; use scan for full baseline analysis. When you fix code, take `snapshot` before editing and `prove` after it (MCP: slop_snapshot, slop_prove): a finding that disappears is not proof of a fix, and REVIEWABLE is for a person to decide.
 ---
 
 # AI-SLOP Detector Skill
@@ -13,9 +13,9 @@ The preferred flow is:
 1. generate or edit code
 2. run a structured review in JSON
 3. inspect evidence and action classes
-4. apply only bounded fixes
-5. re-run review / health / cleanup
-6. hand the result to a human with evidence
+4. take a `snapshot`, then apply only bounded fixes
+5. `prove` against the snapshot and re-run review / health / cleanup
+6. hand the result (the prove receipt included) to a human with evidence
 
 ---
 
