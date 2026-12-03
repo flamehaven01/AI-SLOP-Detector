@@ -40,22 +40,15 @@ JS = (
 )
 
 
-def _synthetic(root, content):
-    found = []
-
-    def walk(node):
-        if node.type == "function_declaration":
-            name = node.child_by_field_name("name").text.decode("utf-8")
-            found.append(
-                SemanticFinding(
-                    name, "success_without_effect", node.start_point[0] + 1, [], "synthetic"
-                )
-            )
-        for child in node.children:
-            walk(child)
-
-    walk(root)
-    return found
+def _synthetic(facts, content):
+    """One candidate per function declaration, read from the shared facts."""
+    return js_semantic.RuleOutcome(
+        findings=[
+            SemanticFinding(f.name, "success_without_effect", f.line, [], "synthetic")
+            for f in facts.functions
+            if f.node.type == "function_declaration"
+        ]
+    )
 
 
 @pytest.fixture
@@ -146,7 +139,7 @@ def test_b11_without_a_scan_root_only_the_file_name_counts(tmp_path, rule):
 
 def test_b11_a_benchmark_is_measured_and_marked(tmp_path, rule):
     coverage = _in_scan(tmp_path, "src/parse.bench.ts").semantic_coverage
-    assert coverage == {"state": "MEASURED", "role": "benchmark"}
+    assert (coverage["state"], coverage["role"]) == ("MEASURED", "benchmark")
 
 
 @pytest.mark.parametrize(
@@ -169,6 +162,10 @@ def test_b11_a_generated_file_with_a_strong_header_is_not_applicable(tmp_path, r
         JS + "// @generated\n",  # not in the leading comments
         "function f() { return '@generated do not edit'; }\n" + JS,  # text in code
         "const x = 1;\n// @generated\n" + JS,  # after the first code
+        # B11-001: prose, not a generator header
+        "// This function processes generated data.\n// Do not edit the default configuration.\n"
+        + JS,
+        "// Files with the @generated tag are skipped by our linter.\n" + JS,  # a mention
     ],
 )
 def test_b11_weak_or_late_generated_text_is_not_enough(tmp_path, rule, text):
@@ -214,7 +211,7 @@ def test_b1_candidates_never_reach_the_scored_issues(tmp_path, monkeypatch):
     with_rule = JSAnalyzer().analyze(path)
     assert [i.to_dict() for i in with_rule.issues] == [i.to_dict() for i in without.issues]
     assert (with_rule.slop_score, with_rule.status) == (without.slop_score, without.status)
-    assert with_rule.semantic_coverage == {"state": "MEASURED"}
+    assert with_rule.semantic_coverage["state"] == "MEASURED"
     assert {f.function for f in with_rule.semantic_findings} == {"save", "load", "size"}
 
 
@@ -384,3 +381,44 @@ def test_b1_a_parse_error_after_the_fix_holds_the_candidates(loop):
     console = [i for i in receipt["items"] if i["rule"] == "js_console_log"]
     assert console and all(i["reason"] == "symbol_unverifiable" for i in console)
     assert json.loads(Path(before).read_text(encoding="utf-8"))["inventory"]["web/a.js"]["measured"]
+
+
+# --- B1.3 coverage: functions, undecided functions, per-rule events --------------
+
+
+def _undecided_twice(facts, content):
+    """Leaves each async function undecided for two reasons (two events, one function)."""
+    out = js_semantic.RuleOutcome()
+    for f in facts.functions:
+        if f.is_async:
+            out.undecided += [(f, "promise_unknown"), (f, "external_call")]
+    return out
+
+
+def test_b13_coverage_counts_functions_unique_undecided_and_events(tmp_path, monkeypatch):
+    monkeypatch.setattr(js_semantic, "RULES", [_synthetic, _undecided_twice])
+    source = "async function a() {}\nasync function b() {}\nfunction c() {}\nconst d = () => 1;\n"
+    coverage = _in_scan(tmp_path, "src/x.js", source).semantic_coverage
+    assert coverage == {
+        "state": "MEASURED",
+        "functions": 4,
+        "undecided_functions": 2,  # a and b, once each
+        "unknown_reasons": {
+            "_undecided_twice:external_call": 2,
+            "_undecided_twice:promise_unknown": 2,
+        },
+    }
+    assert "effect_states" not in coverage  # no effect analysis yet: nothing manufactured
+
+
+def test_b13_undecided_js_functions_reach_the_report_total(tmp_path, monkeypatch):
+    from slop_detector.core import SlopDetector
+
+    monkeypatch.setattr(js_semantic, "RULES", [_synthetic, _undecided_twice])
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    root = tmp_path / "proj"
+    _write(root, "web/x.js", "async function a() {}\nfunction c() {}\n")
+    header, _ = _records(SlopDetector(read_only=True).analyze_project(str(root)))
+    assert header["hollow_not_decidable"] == 1
+    assert header["hollow_functions"] >= 2  # the JS functions are counted with Python's

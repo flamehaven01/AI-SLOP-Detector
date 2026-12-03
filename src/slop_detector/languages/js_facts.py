@@ -1,0 +1,414 @@
+"""Shared facts of a JS/TS module for the hollow rules (3.21 B1.2).
+
+Read once from the tree the structural analysis parsed, so R1-R4 do not each walk it
+again with their own idea of a name. Two passes over that one tree: the first
+declares every binding in its scope (module, function, block; function declarations
+and `var` hoisted), the second resolves each identifier to the binding its scope
+chain names. A name is a binding, not a string: a parameter `save` is not the module
+function `save`, and a closure's use of an outer parameter is a use of it.
+
+What is kept: per binding its reads and writes (a type position is not a value read),
+per function its parameters, local calls with the place the call's value goes, its own
+return and throw statements (a nested function's are its own) with their try / catch
+/ finally position, and the reasons its contract is open (`arguments`, a direct
+`eval`, a generator). Per module: its bindings, its functions and its exported names.
+Not built: a control-flow graph, types, other files.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Set
+
+FUNCTION_TYPES = frozenset(
+    {
+        "function_declaration",
+        "function_expression",
+        "function",
+        "arrow_function",
+        "method_definition",
+        "generator_function_declaration",
+        "generator_function",
+    }
+)
+_DECLARED_FUNCTIONS = frozenset({"function_declaration", "generator_function_declaration"})
+_BLOCKS = frozenset(
+    {"statement_block", "for_statement", "for_in_statement", "switch_body", "catch_clause"}
+)
+# Positions whose identifiers name types, not values.
+_TYPE_CONTEXT = frozenset(
+    {
+        "type_annotation",
+        "type_query",
+        "type_arguments",
+        "type_parameters",
+        "type_alias_declaration",
+        "interface_declaration",
+        "implements_clause",
+        "extends_type_clause",
+    }
+)
+
+
+@dataclass(eq=False)
+class Binding:
+    name: str
+    kind: str  # param, let, const, var, function, class, import, catch
+    line: int
+    owner: Optional["FunctionFacts"]  # the function whose scope holds it; None: module
+    reads: int = 0  # value reads, from any function (a closure counts)
+    writes: int = 0  # assignments after the declaration
+    type_reads: int = 0
+
+
+@dataclass(eq=False)
+class Call:
+    name: str  # the callee identifier; "" for a member or computed callee
+    binding: Optional[Binding]  # what the identifier resolves to; None: unresolved
+    line: int
+    context: str  # statement, awaited, returned, assigned, voided, chained:<method>, other
+
+
+@dataclass(eq=False)
+class Exit:
+    kind: str  # return, throw
+    line: int
+    has_value: bool
+    node: Any
+    region: str  # try, catch, finally, "" (outside a try statement of this function)
+
+
+@dataclass(eq=False)
+class FunctionFacts:
+    node: Any
+    name: str
+    line: int
+    is_async: bool
+    is_generator: bool
+    is_arrow: bool
+    parent: Optional["FunctionFacts"]
+    binding: Optional[Binding] = None  # the binding a declaration creates
+    params: List[Binding] = field(default_factory=list)
+    calls: List[Call] = field(default_factory=list)
+    exits: List[Exit] = field(default_factory=list)
+    open_reasons: Set[str] = field(default_factory=set)
+
+
+@dataclass(eq=False)
+class ModuleFacts:
+    functions: List[FunctionFacts] = field(default_factory=list)
+    bindings: Dict[str, Binding] = field(default_factory=dict)  # module scope
+    exported: Set[str] = field(default_factory=set)
+    direct_eval: bool = False
+
+
+@dataclass(eq=False)
+class _Scope:
+    parent: Optional["_Scope"]
+    function: Optional[FunctionFacts]  # the function it belongs to; None: module
+    hoist: bool  # a function or module scope: `var` lands here
+    names: Dict[str, Binding] = field(default_factory=dict)
+
+    def lookup(self, name: str) -> Optional[Binding]:
+        scope: Optional[_Scope] = self
+        while scope is not None:
+            if name in scope.names:
+                return scope.names[name]
+            scope = scope.parent
+        return None
+
+    def hoisting(self) -> "_Scope":
+        scope = self
+        while not scope.hoist and scope.parent is not None:
+            scope = scope.parent
+        return scope
+
+
+def _text(node: Any) -> str:
+    return node.text.decode("utf-8", "replace")
+
+
+def _line(node: Any) -> int:
+    return int(node.start_point[0]) + 1
+
+
+def _pattern_names(node: Any) -> List[Any]:
+    """The identifier nodes a parameter or declaration pattern binds."""
+    if node is None:
+        return []
+    kind = node.type
+    if kind in ("identifier", "shorthand_property_identifier_pattern"):
+        return [node]
+    if kind in ("required_parameter", "optional_parameter"):
+        return _pattern_names(node.child_by_field_name("pattern"))
+    if kind in ("assignment_pattern", "object_assignment_pattern"):
+        return _pattern_names(node.child_by_field_name("left"))
+    if kind == "pair_pattern":
+        return _pattern_names(node.child_by_field_name("value"))
+    if kind in ("object_pattern", "array_pattern", "rest_pattern"):
+        return [n for child in node.named_children for n in _pattern_names(child)]
+    return []
+
+
+class _Builder:
+    def __init__(self, root: Any) -> None:
+        self.module = ModuleFacts()
+        self.module_scope = _Scope(None, None, True, self.module.bindings)
+        self.scope_of: Dict[int, _Scope] = {}
+        self.function_of: Dict[int, FunctionFacts] = {}
+        self.declared: Set[int] = set()  # identifier nodes that name a binding
+        self.root = root
+
+    # -- pass 1: scopes and bindings ------------------------------------------
+    def declare(self, node: Any, scope: _Scope, name_node: Any, kind: str) -> Binding:
+        target = scope.hoisting() if kind in ("var", "function") else scope
+        binding = Binding(_text(name_node), kind, _line(name_node), target.function)
+        target.names.setdefault(binding.name, binding)
+        self.declared.add(name_node.id)
+        return target.names[binding.name]
+
+    def declare_pass(self, node: Any, scope: _Scope, function: Optional[FunctionFacts]) -> None:
+        kind = node.type
+        if kind in FUNCTION_TYPES:
+            self._declare_function(node, scope, function)
+            return
+        if kind in _BLOCKS and node.id not in self.scope_of:
+            scope = _Scope(scope, function, False)
+            self.scope_of[node.id] = scope
+        if kind == "catch_clause":
+            for name in _pattern_names(node.child_by_field_name("parameter")):
+                self.declare(node, scope, name, "catch")
+        elif kind in ("lexical_declaration", "variable_declaration"):
+            word = "var" if kind == "variable_declaration" else _text(node.children[0])
+            for declarator in node.named_children:
+                if declarator.type == "variable_declarator":
+                    for name in _pattern_names(declarator.child_by_field_name("name")):
+                        self.declare(node, scope, name, word)
+        elif kind == "class_declaration" and node.child_by_field_name("name") is not None:
+            self.declare(node, scope, node.child_by_field_name("name"), "class")
+        elif kind == "import_statement":
+            for ident in _import_names(node):
+                self.declare(node, self.module_scope, ident, "import")
+        elif kind == "export_statement":
+            self._exports(node)
+        for child in node.named_children:
+            self.declare_pass(child, scope, function)
+
+    def _declare_function(self, node: Any, scope: _Scope, parent: Optional[FunctionFacts]) -> None:
+        name_node = node.child_by_field_name("name")
+        facts = FunctionFacts(
+            node=node,
+            name=_text(name_node) if name_node is not None else _assigned_name(node),
+            line=_line(node),
+            is_async=any(c.type == "async" for c in node.children),
+            is_generator=node.type.startswith("generator")
+            or any(c.type == "*" for c in node.children),
+            is_arrow=node.type == "arrow_function",
+            parent=parent,
+        )
+        if facts.is_generator:
+            facts.open_reasons.add("generator")
+        self.module.functions.append(facts)
+        self.function_of[node.id] = facts
+        if node.type in _DECLARED_FUNCTIONS and name_node is not None:
+            facts.binding = self.declare(node, scope, name_node, "function")
+        inner = _Scope(scope, facts, True)
+        self.scope_of[node.id] = inner
+        if name_node is not None and node.type not in _DECLARED_FUNCTIONS:
+            self.declared.add(name_node.id)  # a method or a named function expression
+        params = node.child_by_field_name("parameters")
+        if params is None and node.type == "arrow_function":
+            params = node.child_by_field_name("parameter")  # `x => ...`
+        if params is not None:
+            names = (
+                _pattern_names(params)
+                if params.type != "formal_parameters"
+                else [n for child in params.named_children for n in _pattern_names(child)]
+            )
+            facts.params = [self.declare(node, inner, n, "param") for n in names]
+        body = node.child_by_field_name("body")
+        if body is not None:
+            if body.type == "statement_block":
+                self.scope_of[body.id] = inner  # the body block is the function scope
+                for child in body.named_children:
+                    self.declare_pass(child, inner, facts)
+            else:
+                self.declare_pass(body, inner, facts)
+
+    def _exports(self, node: Any) -> None:
+        declaration = node.child_by_field_name("declaration")
+        if declaration is not None:
+            name = declaration.child_by_field_name("name")
+            if name is not None:
+                self.module.exported.add(_text(name))
+            for declarator in declaration.named_children:
+                if declarator.type == "variable_declarator":
+                    for ident in _pattern_names(declarator.child_by_field_name("name")):
+                        self.module.exported.add(_text(ident))
+        for child in node.named_children:
+            if child.type == "export_clause":
+                for spec in child.named_children:
+                    local = spec.child_by_field_name("name")
+                    if local is not None:
+                        self.module.exported.add(_text(local))
+
+    # -- pass 2: references, calls, exits --------------------------------------
+    def resolve_pass(self, node: Any, scope: _Scope, function: Optional[FunctionFacts]) -> None:
+        scope = self.scope_of.get(node.id, scope)
+        function = self.function_of.get(node.id, function)
+        kind = node.type
+        if kind in ("identifier", "shorthand_property_identifier") and node.id not in self.declared:
+            self._reference(node, scope, function)
+        elif kind == "call_expression":
+            self._call(node, scope, function)
+        elif kind in ("return_statement", "throw_statement") and function is not None:
+            value = node.named_children[0] if node.named_children else None
+            function.exits.append(
+                Exit(
+                    kind.split("_")[0],
+                    _line(node),
+                    value is not None,
+                    node,
+                    _region(node, function),
+                )
+            )
+        for child in node.named_children:
+            self.resolve_pass(child, scope, function)
+
+    def _reference(self, node: Any, scope: _Scope, function: Optional[FunctionFacts]) -> None:
+        name = _text(node)
+        binding = scope.lookup(name)
+        if binding is None:
+            if name == "arguments":
+                owner = function
+                while owner is not None and owner.is_arrow:
+                    owner = owner.parent  # an arrow has no arguments of its own
+                if owner is not None:
+                    owner.open_reasons.add("arguments")
+            return
+        if _in_type_position(node):
+            binding.type_reads += 1
+            return
+        read, write = _access(node)
+        binding.reads += int(read)
+        binding.writes += int(write)
+
+    def _call(self, node: Any, scope: _Scope, function: Optional[FunctionFacts]) -> None:
+        callee = node.child_by_field_name("function")
+        name = _text(callee) if callee is not None and callee.type == "identifier" else ""
+        binding = scope.lookup(name) if name else None
+        if name == "eval" and binding is None:
+            self.module.direct_eval = True
+            owner = function
+            while owner is not None:
+                owner.open_reasons.add("direct_eval")
+                owner = owner.parent
+        if function is not None:
+            function.calls.append(Call(name, binding, _line(node), _call_context(node)))
+
+
+def _import_names(node: Any) -> List[Any]:
+    names: List[Any] = []
+    for child in node.named_children:
+        if child.type == "import_clause":
+            for part in child.named_children:
+                if part.type == "identifier":
+                    names.append(part)
+                elif part.type == "namespace_import":
+                    names += [n for n in part.named_children if n.type == "identifier"]
+                elif part.type == "named_imports":
+                    for spec in part.named_children:
+                        alias = spec.child_by_field_name("alias") or spec.child_by_field_name(
+                            "name"
+                        )
+                        if alias is not None:
+                            names.append(alias)
+    return names
+
+
+def _assigned_name(node: Any) -> str:
+    """`const name = () => ...` or `{ name: function () {} }`: the name it is held by."""
+    parent = node.parent
+    if parent is not None and parent.type == "variable_declarator":
+        name = parent.child_by_field_name("name")
+        if name is not None and name.type == "identifier":
+            return _text(name)
+    if parent is not None and parent.type == "pair":
+        key = parent.child_by_field_name("key")
+        if key is not None:
+            return _text(key)
+    return "<anonymous>"
+
+
+def _in_type_position(node: Any) -> bool:
+    parent = node.parent
+    while parent is not None and parent.type not in FUNCTION_TYPES:
+        if parent.type in _TYPE_CONTEXT:
+            return True
+        parent = parent.parent
+    return False
+
+
+def _access(node: Any) -> tuple:
+    """(read, write) for an identifier use."""
+    parent = node.parent
+    if parent is not None and parent.type == "assignment_expression":
+        if parent.child_by_field_name("left") == node:
+            return False, True
+    if parent is not None and parent.type == "augmented_assignment_expression":
+        if parent.child_by_field_name("left") == node:
+            return True, True
+    if parent is not None and parent.type == "update_expression":
+        return True, True
+    return True, False
+
+
+def _call_context(node: Any) -> str:
+    """Where the call's value goes."""
+    parent = node.parent
+    while parent is not None and parent.type == "parenthesized_expression":
+        node, parent = parent, parent.parent
+    if parent is None:
+        return "other"
+    kind = parent.type
+    if kind == "expression_statement":
+        return "statement"
+    if kind == "await_expression":
+        return "awaited"
+    if kind in ("return_statement", "arrow_function"):
+        return "returned"
+    if kind in ("variable_declarator", "assignment_expression"):
+        return "assigned"
+    if kind == "unary_expression" and parent.children and parent.children[0].type == "void":
+        return "voided"
+    if kind == "member_expression" and parent.child_by_field_name("object") == node:
+        prop = parent.child_by_field_name("property")
+        outer = parent.parent
+        if prop is not None and outer is not None and outer.type == "call_expression":
+            return f"chained:{_text(prop)}"
+    return "other"
+
+
+def _region(node: Any, function: FunctionFacts) -> str:
+    """try, catch or finally: the part of this function's own try statement holding it."""
+    child, parent = node, node.parent
+    while parent is not None and parent is not function.node and parent.id != function.node.id:
+        if parent.type == "try_statement":
+            if child == parent.child_by_field_name("body"):
+                return "try"
+            if child == parent.child_by_field_name("handler"):
+                return "catch"
+            if child == parent.child_by_field_name("finalizer"):
+                return "finally"
+        child, parent = parent, parent.parent
+    return ""
+
+
+def module_facts(root: Any) -> ModuleFacts:
+    """The facts of one parsed JS/TS module (root: the tree-sitter root node)."""
+    builder = _Builder(root)
+    for child in root.named_children:
+        builder.declare_pass(child, builder.module_scope, None)
+    for child in root.named_children:
+        builder.resolve_pass(child, builder.module_scope, None)
+    return builder.module

@@ -1,0 +1,181 @@
+"""3.21 B1.2: shared facts of a JS/TS module (languages/js_facts), binding-aware.
+
+The three cases the Inspector named are the core: a parameter that shares a module
+function's name is a different binding, a closure's use of an outer input is a use,
+and a nested function's return is not the outer function's.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from slop_detector.languages import js_analyzer
+from slop_detector.languages.js_facts import module_facts
+
+pytestmark = pytest.mark.skipif(
+    not js_analyzer._TS_AVAILABLE, reason="tree-sitter ([js] extra) is not installed"
+)
+
+
+def _facts(source, ts=False):
+    from tree_sitter import Parser
+
+    lang = js_analyzer._TS_LANG if ts else js_analyzer._JS_LANG
+    return module_facts(Parser(lang).parse(source.encode("utf-8")).root_node)
+
+
+def _fn(facts, name):
+    return next(f for f in facts.functions if f.name == name)
+
+
+def _param(fn, name):
+    return next(p for p in fn.params if p.name == name)
+
+
+# --- the three Inspector cases -----------------------------------------------
+
+
+def test_a_parameter_named_like_a_module_function_is_a_different_binding():
+    facts = _facts(
+        "async function save(data) { return database.write(data); }\n"
+        "function run(save) { save(); return true; }\n"
+    )
+    run = _fn(facts, "run")
+    (call,) = [c for c in run.calls if c.name == "save"]
+    assert call.binding is _param(run, "save")
+    assert call.binding is not _fn(facts, "save").binding
+    assert call.binding.kind == "param"
+
+
+def test_a_closure_use_of_an_input_is_a_use():
+    facts = _facts("function createHandler(input) { return () => process(input); }\n")
+    assert _param(_fn(facts, "createHandler"), "input").reads == 1
+
+
+def test_a_nested_function_return_is_its_own():
+    facts = _facts(
+        "function execute() {\n"
+        "  function fallback() { return true; }\n"
+        "  throw new Error('failed');\n"
+        "}\n"
+    )
+    execute, fallback = _fn(facts, "execute"), _fn(facts, "fallback")
+    assert [e.kind for e in execute.exits] == ["throw"]
+    assert [(e.kind, e.has_value) for e in fallback.exits] == [("return", True)]
+
+
+# --- bindings ------------------------------------------------------------------
+
+
+def test_shadowing_in_a_block_resolves_to_the_inner_binding():
+    facts = _facts("function f(x) { { let x = 2; use(x); } return 1; }\n")
+    assert _param(_fn(facts, "f"), "x").reads == 0
+
+
+def test_destructuring_and_rest_parameters_bind_each_name():
+    facts = _facts("function f({a, b: c}, [d], ...rest) { return a + d; }\n")
+    f = _fn(facts, "f")
+    assert [p.name for p in f.params] == ["a", "c", "d", "rest"]
+    assert {p.name: p.reads for p in f.params} == {"a": 1, "c": 0, "d": 1, "rest": 0}
+
+
+def test_ts_parameters_and_type_positions_are_not_value_reads():
+    facts = _facts(
+        "function f(x: Foo, y?: number, ...z: string[]): typeof x { return y as any; }\n", ts=True
+    )
+    f = _fn(facts, "f")
+    assert [p.name for p in f.params] == ["x", "y", "z"]
+    x = _param(f, "x")
+    assert (x.reads, x.type_reads) == (0, 1)
+    assert _param(f, "y").reads == 1
+
+
+def test_assignment_is_a_write_not_a_read_and_compound_is_both():
+    facts = _facts("function f(a, b) { a = 1; b += 1; return 0; }\n")
+    f = _fn(facts, "f")
+    assert (_param(f, "a").reads, _param(f, "a").writes) == (0, 1)
+    assert (_param(f, "b").reads, _param(f, "b").writes) == (1, 1)
+
+
+def test_hoisted_function_and_var_resolve_before_their_line():
+    facts = _facts("function main() { helper(); return v; var v = 1; }\nfunction helper() {}\n")
+    main = _fn(facts, "main")
+    (call,) = main.calls
+    assert call.binding is _fn(facts, "helper").binding
+
+
+# --- calls ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line, context",
+    [
+        ("persist(d);", "statement"),
+        ("await persist(d);", "awaited"),
+        ("return persist(d);", "returned"),
+        ("const p = persist(d);", "assigned"),
+        ("void persist(d);", "voided"),
+        ("persist(d).catch(log);", "chained:catch"),
+        ("persist(d).finally(log);", "chained:finally"),
+    ],
+)
+def test_where_a_call_value_goes(line, context):
+    facts = _facts(
+        f"async function persist(d) {{}}\nasync function save(d) {{ {line} return true; }}\n"
+    )
+    (call,) = [c for c in _fn(facts, "save").calls if c.name == "persist"]
+    assert call.context == context
+    assert call.binding is _fn(facts, "persist").binding
+
+
+def test_a_member_or_unknown_callee_stays_unresolved():
+    facts = _facts("function f() { db.write(1); fetchIt(); return 1; }\n")
+    calls = {(c.name, c.binding) for c in _fn(facts, "f").calls}
+    assert calls == {("", None), ("fetchIt", None)}
+
+
+# --- exits and openness ------------------------------------------------------------
+
+
+def test_exit_regions_inside_try_catch_finally():
+    facts = _facts(
+        "function f() { try { work(); } catch (e) { return true; } finally { return 1; } }\n"
+    )
+    assert [(e.kind, e.region) for e in _fn(facts, "f").exits] == [
+        ("return", "catch"),
+        ("return", "finally"),
+    ]
+
+
+def test_arguments_opens_the_nearest_non_arrow_function():
+    facts = _facts("function f(a) { const g = () => arguments[0]; return g(); }\n")
+    assert "arguments" in _fn(facts, "f").open_reasons
+    assert "arguments" not in _fn(facts, "g").open_reasons
+
+
+def test_a_local_binding_named_arguments_is_not_the_arguments_object():
+    facts = _facts("function f(arguments) { return arguments; }\n")
+    assert "arguments" not in _fn(facts, "f").open_reasons
+
+
+def test_direct_eval_opens_the_function_and_its_parents():
+    facts = _facts("function outer(x) { function inner() { eval('x'); } return inner; }\n")
+    assert facts.direct_eval
+    assert {"direct_eval"} <= _fn(facts, "outer").open_reasons
+    assert {"direct_eval"} <= _fn(facts, "inner").open_reasons
+
+
+def test_a_generator_is_open():
+    facts = _facts("function* gen(a) { yield 1; }\n")
+    assert "generator" in _fn(facts, "gen").open_reasons
+
+
+def test_exported_names_and_async_flags():
+    facts = _facts(
+        "export async function a(x) { return x; }\n"
+        "export const b = (y) => y;\n"
+        "function c() {}\nexport { c };\n"
+    )
+    assert facts.exported == {"a", "b", "c"}
+    assert _fn(facts, "a").is_async and not _fn(facts, "c").is_async
+    assert _fn(facts, "b").is_arrow

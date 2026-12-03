@@ -400,6 +400,8 @@ def _semantic_state(files: List[Any]) -> SemanticState:
             lang["reasons"][coverage["reason"]] = lang["reasons"].get(coverage["reason"], 0) + 1
         functions += int(coverage.get("functions", 0) or 0)
         unknown += int((coverage.get("effect_states") or {}).get("EFFECT_UNKNOWN", 0) or 0)
+        # JS/TS: functions its rules could not decide, each counted once (js_semantic)
+        unknown += int(coverage.get("undecided_functions", 0) or 0)
         for reason, n in (coverage.get("unknown_reasons") or {}).items():
             reasons[reason] = reasons.get(reason, 0) + int(n)
     for lang in by_language.values():

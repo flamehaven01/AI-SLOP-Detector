@@ -15,8 +15,12 @@ existing vocabulary:
   tree with ERROR or missing nodes is not judged at all: an error outside a
   function can still change its bindings and boundaries.
 
-A rule takes (root, content) and returns SemanticFinding objects; R1-R4 register
-in RULES. With no rule the channel does not exist yet: no coverage at all, as in
+A rule reads the module's shared facts (js_facts.module_facts, computed once per
+file) and returns a RuleOutcome: its candidates and the functions it could not
+decide, with the reason; R1-R4 register in RULES. Coverage counts three different
+things: `functions` analyzed, `undecided_functions` (each function once, whatever
+rules left it undecided) and `unknown_reasons` (events per `rule:reason`). No effect
+state is reported before an effect analysis exists. With no rule the channel does not exist yet: no coverage at all, as in
 3.20, never a measurement and never a state that changes a report.
 The structural JSIssue list, its score and its file scope are never touched here.
 """
@@ -26,16 +30,26 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from slop_detector.finding_identity import fingerprint
+from slop_detector.languages.js_facts import FunctionFacts, ModuleFacts, module_facts
 from slop_detector.project_resolution import current_scan_root
 from slop_detector.semantic import SemanticFinding
 
 logger = logging.getLogger(__name__)
 
-Rule = Callable[[Any, str], List[SemanticFinding]]
+
+@dataclass
+class RuleOutcome:
+    findings: List[SemanticFinding] = field(default_factory=list)
+    # (function, reason) for each function the rule could not decide
+    undecided: List[Tuple[FunctionFacts, str]] = field(default_factory=list)
+
+
+Rule = Callable[[ModuleFacts, str], RuleOutcome]
 RULES: List[Rule] = []
 
 # Test conventions of JS/TS projects (vitest and jest defaults; knip models the same).
@@ -43,8 +57,12 @@ _TEST_DIR = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/", 
 _TEST_NAME = re.compile(r"\.(test|spec|test-d|spec-d)\.[cm]?[jt]sx?$", re.IGNORECASE)
 _BENCH_NAME = re.compile(r"\.bench\.[cm]?[jt]sx?$", re.IGNORECASE)
 # Strong generated-code evidence, read only in the comments before the first code.
-_GENERATED_TAG = re.compile(r"@generated\b", re.IGNORECASE)
-_GENERATED_BY = re.compile(r"\bgenerated\b", re.IGNORECASE)
+# `@generated` as a directive: the first word of a comment line, not a mention in prose.
+_GENERATED_TAG = re.compile(r"^\s*(?://+|/\*+|\*)?\s*@generated\b", re.IGNORECASE | re.MULTILINE)
+# A generator named in the header (with a do-not-edit warning below), not the word alone.
+_GENERATED_BY = re.compile(
+    r"\b(auto-?generated|code generated|generated (by|from|with))\b", re.IGNORECASE
+)
 _DO_NOT_EDIT = re.compile(r"\b(do not|don't|must not) (edit|modify)\b", re.IGNORECASE)
 
 
@@ -64,8 +82,9 @@ def is_test_path(file_path: str) -> bool:
 
 
 def is_generated(root: Any, content: str) -> bool:
-    """`@generated`, or `generated` with a do-not-edit warning, in the comments that
-    come before the first code of the file."""
+    """An `@generated` directive, or a named generator with a do-not-edit warning, in
+    the comments that come before the first code of the file. Prose that only uses the
+    words is not enough: a file wrongly taken as generated is never judged."""
     leading = []
     raw = content.encode("utf-8", errors="replace")  # the bytes tree-sitter parsed
     for child in root.children:
@@ -93,14 +112,26 @@ def hollow_channel(
     if root.has_error:
         return [], {"state": "UNMEASURED", "reason": "parse_error"}
     findings: List[SemanticFinding] = []
+    undecided: Set[int] = set()
+    events: Counter = Counter()
     try:
+        facts = module_facts(root)
         for rule in RULES:
-            findings += rule(root, content)
+            outcome = rule(facts, content)
+            findings += outcome.findings
+            for function, reason in outcome.undecided:
+                undecided.add(id(function))
+                events[f"{getattr(rule, '__name__', 'rule')}:{reason}"] += 1
     except Exception as e:  # an analysis defect: say so, never "nothing found"
         logger.warning(f"JS/TS hollow channel failed: {e}")
         return [], {"state": "UNMEASURED", "reason": "error", "error_type": type(e).__name__}
     bind_semantic(findings, content)
-    coverage: Dict[str, Any] = {"state": "MEASURED"}
+    coverage: Dict[str, Any] = {
+        "state": "MEASURED",
+        "functions": len(facts.functions),
+        "undecided_functions": len(undecided),
+        "unknown_reasons": dict(sorted(events.items())),
+    }
     if _BENCH_NAME.search(project_path(file_path)):
         coverage["role"] = "benchmark"
     return sorted(findings, key=lambda f: (f.line, f.kind)), coverage
