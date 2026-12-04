@@ -343,6 +343,51 @@ def test_r1_002_an_unclear_or_recovering_success_shape_is_undecided(tmp_path, r1
     assert _reasons(result) == {f"failure_handling:{reason}": 1}
 
 
+def test_r1_004_an_unknown_status_beside_a_success_flag_is_unclear(tmp_path, r1):
+    result, found = _run(
+        tmp_path,
+        "async function load(code) {\n  try {\n    return await fetchRemote();\n  } catch {\n"
+        "    return { ok: true, status: code };\n  }\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"failure_handling:success_shape_unclear": 1}
+
+
+# --- R1-003: reached separately is not reached together ---------------------------------
+
+
+def test_r1_003_a_conditional_exit_before_the_finally_return_is_undecided(tmp_path, r1):
+    # when the try throws, the finally may throw too: the return is not shown to be on
+    # the failing path
+    result, found = _run(
+        tmp_path,
+        "function run(bad) {\n  try {\n    if (bad) {\n      throw new Error('failed');\n    }\n"
+        "  } finally {\n    if (bad) {\n      throw new Error('cleanup failed');\n    }\n"
+        "    return true;\n  }\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"failure_handling:conditional_exit_before_finally_return": 1}
+
+
+def test_r1_003_a_finally_without_earlier_exits_still_hides_the_throw(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run(bad) {\n  try {\n    if (bad) {\n      throw new Error('failed');\n    }\n"
+        "  } finally {\n    if (bad) {\n      log('cleanup');\n    }\n    return true;\n  }\n}\n",
+    )
+    assert found == [("finally_return_hides_failure", 10, "run")]
+
+
+def test_r1_003_undefined_is_a_name_not_a_literal_condition(tmp_path, r1):
+    # `undefined` can be rebound: a branch on it is not taken as never holding
+    _, found = _run(
+        tmp_path,
+        "function run() {\n  try {\n    if (undefined) {\n      throw new Error('failed');\n    }\n"
+        "  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == [("finally_return_hides_failure", 7, "run")]
+
+
 def test_r1_002_property_names_are_case_sensitive(tmp_path, r1):
     result, found = _run(
         tmp_path,

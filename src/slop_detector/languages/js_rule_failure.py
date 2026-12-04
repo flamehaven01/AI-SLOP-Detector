@@ -13,12 +13,15 @@ enclosing branch has a literal condition that never holds). Anything else on the
 - failure_reported_as_success: a catch block that throws nothing and whose own reached
   top-level return is success-shaped: `true` from a function whose other answers are
   `true` too, or an object holding only status fields that agree on success (`ok` /
-  `success` true, `status` / `state` / `result` "ok", "success" or "succeeded"). This is
+  `success` true, `status` / `state` / `result` "ok", "success" or "succeeded"; a status
+  that is not a known word makes it unclear). This is
   an observation for review, not proof that a failure is hidden.
 
 Not judged: a fallback value (null, false, an empty value), a rethrow, an empty catch, a
 cleanup-only finally. Undecided, with the reason: a conditional finally return, one with
-no reached escaping throw, a throw whose reach is not shown, a success shape with a
+no reached escaping throw, a throw whose reach is not shown, a finally that may leave
+before its return (an exit inside an earlier statement: the throw's path is not shown
+to reach the return), a success shape with a
 spread, a repeated or conflicting status field, or data beside it (recovery is possible),
 and a `true` that may be the answer of a function returning computed values.
 """
@@ -42,7 +45,8 @@ _SUCCESS_WORDS = frozenset({"ok", "success", "succeeded"})
 _ABRUPT = frozenset(
     {"return_statement", "throw_statement", "break_statement", "continue_statement"}
 )
-_NEVER_HOLDS = frozenset({"false", "0", "null", "undefined", '""', "''"})
+# literals only: `undefined` is a name that can be rebound (R1-003)
+_NEVER_HOLDS = frozenset({"false", "0", "null", '""', "''"})
 
 _SUCCESS_EVIDENCE = (
     "the catch returns a success-shaped value; review whether this is intentional "
@@ -141,7 +145,8 @@ def _status_signal(name: str, value: Any) -> tuple:
         is_true = value is not None and value.type == "true"
         return is_true, not is_true
     word = _string_value(value) if value is not None else None
-    return word in _SUCCESS_WORDS, word is not None and word not in _SUCCESS_WORDS
+    # a status that is not a known word (a variable, a call) may be a failure (R1-004)
+    return word in _SUCCESS_WORDS, word not in _SUCCESS_WORDS
 
 
 def _object_shape(value: Any) -> Optional[str]:
@@ -173,7 +178,7 @@ def _object_shape(value: Any) -> Optional[str]:
     return "with_data" if other else "success"
 
 
-def _true_is_an_answer(function: FunctionFacts, try_id: int) -> bool:
+def _true_is_an_answer(function: FunctionFacts, try_id: Optional[int]) -> bool:
     """Another return of the function gives a value other than the literal true (a
     computed boolean, data): then a `true` from this catch may be a default answer, as
     in `isEditable() { try { return !locked; } catch { return true; } }`."""
@@ -187,7 +192,7 @@ def _true_is_an_answer(function: FunctionFacts, try_id: int) -> bool:
     return False
 
 
-def _success_shape(function: FunctionFacts, try_id: int, value: Any) -> Optional[str]:
+def _success_shape(function: FunctionFacts, try_id: Optional[int], value: Any) -> Optional[str]:
     if value is None:
         return None
     if value.type == "true":
@@ -199,6 +204,23 @@ def _success_shape(function: FunctionFacts, try_id: int, value: Any) -> Optional
 
 
 # --- the rule -----------------------------------------------------------------------------
+
+
+def _may_leave_before(statement: Any, block: Any) -> bool:
+    """An earlier statement of the block holds an exit (return, throw, break, continue)
+    outside a nested function: on some path the block may leave before `statement`, so
+    the path of a reached throw is not shown to reach it (R1-003)."""
+    for sibling in block.named_children:
+        if sibling == statement:
+            return False
+        stack = [sibling]
+        while stack:
+            node = stack.pop()
+            if node.type in _ABRUPT:
+                return True
+            if node.type not in FUNCTION_TYPES:
+                stack.extend(node.named_children)
+    return False
 
 
 def _escaping_throws(node: Any, exits: List[Exit]) -> List[tuple]:
@@ -233,7 +255,9 @@ def _judge_finally(
         return  # the finally always leaves before its return: nothing is replaced
     reach = _escaping_throws(node, exits)
     escaping = [e for e, reached in reach if reached]
-    if escaping:
+    if escaping and _may_leave_before(reached_top[0].node, finally_block):
+        outcome.undecided.append((function, "conditional_exit_before_finally_return"))
+    elif escaping:
         outcome.findings.append(
             SemanticFinding(
                 function.name,
