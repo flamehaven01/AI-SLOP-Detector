@@ -177,7 +177,7 @@ def test_a_call_in_a_switch_case_is_not_followed(tmp_path, r2):
         "      return true;\n  }\n  return true;\n}\n",
     )
     assert found == []
-    assert _reasons(result) == {"async_completion:success_return_off_call_path": 1}
+    assert _reasons(result) == {"async_completion:call_path_reach_unknown": 1}
 
 
 def test_true_from_a_function_that_also_answers_computed_values_is_undecided(tmp_path, r2):
@@ -221,15 +221,93 @@ def test_a_named_function_expression_of_that_name_calls_itself(tmp_path, r2):
     assert _reasons(result) == {"async_completion:call_target_shadowed_by_function_name": 1}
 
 
-def test_a_script_file_top_level_function_is_a_global_property(tmp_path, r2):
-    # no import, export or CommonJS: other scripts can rebind the global `persist`
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "",  # no module signal: a script, where other scripts can rebind the global
+        "function show() {\n  console.log(module);\n}\n",  # a bare mention (R2-002)
+        "if (typeof module !== 'undefined') module.exports = { save };\n",  # UMD
+        "module.exports = { save };\nif (typeof define === 'function') define(save);\n",
+    ],
+)
+def test_r2_002_a_module_environment_not_shown_is_undecided(tmp_path, r2, tail):
     result, found = _run(
         tmp_path,
-        "async function save(data) {\n  persist(data);\n  return true;\n}\n",
+        "async function save(data) {\n  persist(data);\n  return true;\n}\n" + tail,
         head="async function persist(data) {\n  await db.write(data);\n}\n",
     )
     assert found == []
-    assert _reasons(result) == {"async_completion:call_target_global": 1}
+    assert _reasons(result) == {"async_completion:call_target_module_unknown": 1}
+
+
+def test_r2_002_a_commonjs_candidate_states_its_assumption(tmp_path, r2):
+    result, _ = _run(
+        tmp_path,
+        "async function save(data) {\n  persist(data);\n  return true;\n}\nmodule.exports = { save };\n",
+        head="async function persist(data) {\n  await db.write(data);\n}\n",
+    )
+    (finding,) = result.semantic_findings
+    assert "assumes a CommonJS module scope" in finding.evidence
+
+
+# --- R2-003: dynamic scope ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "extra, reason",
+    [
+        ("function run(code) {\n  (eval)(code);\n}\n", "call_target_eval"),
+        ("function run(o) {\n  with (o) {\n    go();\n  }\n}\n", "call_target_dynamic_scope"),
+    ],
+)
+def test_r2_003_dynamic_scope_is_undecided(tmp_path, r2, extra, reason):
+    result, found = _run(
+        tmp_path,
+        "async function save(data) {\n  persist(data);\n  return true;\n}\n" + extra,
+        head="const db = require('./db');\n" + PERSIST,
+    )
+    assert found == []
+    assert _reasons(result) == {f"async_completion:{reason}": 1}
+
+
+# --- R2-001: the call's block must itself be reached ----------------------------------------
+
+
+def test_r2_001_a_call_in_a_statically_false_branch_claims_nothing(tmp_path, r2):
+    result, found = _run(
+        tmp_path,
+        "function save() {\n  if (false) {\n    persist();\n    return true;\n  }\n  return true;\n}\n",
+    )
+    assert found == [] and _reasons(result) == {}
+
+
+def test_r2_001_a_call_in_a_loop_is_undecided(tmp_path, r2):
+    result, found = _run(
+        tmp_path,
+        "function save(items) {\n  for (const i of items) {\n    persist(i);\n    return true;\n  }\n"
+        "  return true;\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"async_completion:call_path_reach_unknown": 1}
+
+
+def test_r2_001_a_finally_can_override_the_success_return(tmp_path, r2):
+    result, found = _run(
+        tmp_path,
+        "function save() {\n  try {\n    persist();\n    return { ok: true };\n  } finally {\n"
+        "    throw new Error('failed');\n  }\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"async_completion:finally_may_override_success": 1}
+
+
+def test_r2_001_a_try_without_finally_is_followed(tmp_path, r2):
+    _, found = _run(
+        tmp_path,
+        "function save() {\n  try {\n    persist();\n    return { ok: true };\n  } catch (e) {\n"
+        "    throw e;\n  }\n}\n",
+    )
+    assert found == [("success_before_completion", 7, "save")]
 
 
 # --- contract ----------------------------------------------------------------------------------

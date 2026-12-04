@@ -299,15 +299,45 @@ def test_r2_block_function_names_are_recorded():
 
 
 @pytest.mark.parametrize(
-    "source, module_syntax, commonjs",
+    "source, expected",
     [
-        ("import fs from 'fs';\nfunction f() {}\n", True, False),
-        ("export function f() {}\n", True, False),
-        ("const fs = require('fs');\nfunction f() {}\n", False, True),
-        ("function f() {}\nmodule.exports = { f };\n", False, True),
-        ("function f() {}\n", False, False),
+        ("import fs from 'fs';\nfunction f() {}\n", (True, False, False)),
+        ("export function f() {}\n", (True, False, False)),
+        # strong CommonJS signals: top-level literal require, module.exports / exports.x
+        ("const fs = require('fs');\nfunction f() {}\n", (False, True, False)),
+        ("function f() {}\nmodule.exports = { f };\n", (False, True, False)),
+        ("function f() {}\nexports.f = f;\n", (False, True, False)),
+        # weak or ambiguous: a bare mention, a conditional or computed require
+        ("function f() {\n  console.log(module);\n}\n", (False, False, False)),
+        ("if (x) {\n  const a = require('a');\n}\n", (False, False, False)),
+        ("const r = require(name);\n", (False, False, False)),
+        # an environment probe (UMD and the like)
+        (
+            "function f() {}\nif (typeof module !== 'undefined') module.exports = f;\n",
+            (False, False, True),
+        ),
+        (
+            "function f() {}\nmodule.exports = f;\nif (typeof define === 'function') define(f);\n",
+            (False, True, True),
+        ),
+        ("function f() {}\n", (False, False, False)),
     ],
 )
-def test_r2_module_kind_is_recorded(source, module_syntax, commonjs):
+def test_r2_module_environment_signals_are_recorded(source, expected):
     facts = _facts(source)
-    assert (facts.module_syntax, facts.commonjs) == (module_syntax, commonjs)
+    assert (facts.module_syntax, facts.commonjs_signal, facts.environment_probe) == expected
+
+
+@pytest.mark.parametrize(
+    "call, direct", [("eval(code);", True), ("(eval)(code);", True), ("(0, eval)(code);", False)]
+)
+def test_r2_003_a_parenthesized_eval_is_direct(call, direct):
+    facts = _facts(f"function f(code) {{\n  {call}\n}}\n")
+    assert facts.direct_eval is direct
+    assert ("direct_eval" in _fn(facts, "f").open_reasons) is direct
+
+
+def test_r2_003_a_with_statement_opens_its_functions():
+    facts = _facts("function f(o) {\n  with (o) {\n    g();\n  }\n}\nfunction h() {}\n")
+    assert facts.with_scope is True
+    assert "with" in _fn(facts, "f").open_reasons and not _fn(facts, "h").open_reasons

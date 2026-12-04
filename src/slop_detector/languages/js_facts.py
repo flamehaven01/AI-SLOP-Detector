@@ -109,7 +109,14 @@ class ModuleFacts:
     direct_eval: bool = False
     block_functions: Set[str] = field(default_factory=set)  # declared inside a block
     module_syntax: bool = False  # an import or export statement: module (strict) code
-    commonjs: bool = False  # an unresolved `require(...)`, `module` or `exports`
+    # A strong CommonJS signal: a top-level `x = require("literal")` declaration or a
+    # top-level `module.exports = ...` / `exports.x = ...`. A static assumption about
+    # the runtime, not a verified module identity; a bare mention is not one.
+    commonjs_signal: bool = False
+    # `typeof module / exports / define / require`: the file probes its environment
+    # (UMD and the like), so more than one runtime is possible.
+    environment_probe: bool = False
+    with_scope: bool = False  # a `with` statement: names inside resolve dynamically
 
 
 @dataclass
@@ -222,6 +229,9 @@ class _Builder:
         elif kind == "export_statement":
             self.module.module_syntax = True
             self._exports(node)
+        elif kind == "with_statement":
+            self.module.with_scope = True
+            _open(function, "with")
         for child in node.named_children:
             self.declare_pass(child, scope, function)
 
@@ -310,8 +320,8 @@ class _Builder:
         name = _text(node)
         binding = scope.lookup(name)
         if binding is None:
-            if name in ("module", "exports"):
-                self.module.commonjs = True
+            if name in _ENVIRONMENT_NAMES and _is_typeof(node):
+                self.module.environment_probe = True
             if name == "arguments":
                 owner = function
                 while owner is not None and owner.is_arrow:
@@ -330,16 +340,79 @@ class _Builder:
         callee = node.child_by_field_name("function")
         name = _text(callee) if callee is not None and callee.type == "identifier" else ""
         binding = scope.lookup(name) if name else None
-        if name == "require" and binding is None:
-            self.module.commonjs = True
-        if name == "eval" and binding is None:
+        if _is_direct_eval(callee) and scope.lookup("eval") is None:
             self.module.direct_eval = True
-            owner = function
-            while owner is not None:
-                owner.open_reasons.add("direct_eval")
-                owner = owner.parent
+            _open(function, "direct_eval")
         if function is not None:
             function.calls.append(Call(name, binding, _line(node), _call_context(node), node))
+
+
+_ENVIRONMENT_NAMES = frozenset({"module", "exports", "define", "require"})
+
+
+def _open(function: Optional[FunctionFacts], reason: str) -> None:
+    """The function and the functions around it have an open contract."""
+    while function is not None:
+        function.open_reasons.add(reason)
+        function = function.parent
+
+
+def _is_typeof(node: Any) -> bool:
+    parent = node.parent
+    return bool(
+        parent is not None
+        and parent.type == "unary_expression"
+        and parent.children
+        and parent.children[0].type == "typeof"
+    )
+
+
+def _is_direct_eval(callee: Any) -> bool:
+    """`eval(...)` or `(eval)(...)`; `(0, eval)(...)` is an indirect eval."""
+    while callee is not None and callee.type == "parenthesized_expression":
+        callee = callee.named_children[0] if callee.named_children else None
+    return callee is not None and callee.type == "identifier" and _text(callee) == "eval"
+
+
+def _commonjs_signal(root: Any, module_scope: "_Scope") -> bool:
+    """A top-level `x = require("literal")` declaration or a top-level assignment to
+    `module.exports...` / `exports.x` (the names unresolved in the file)."""
+    for statement in root.named_children:
+        if statement.type in ("lexical_declaration", "variable_declaration"):
+            for declarator in statement.named_children:
+                value = declarator.child_by_field_name("value")
+                if value is not None and _is_literal_require(value, module_scope):
+                    return True
+        elif _is_exports_assignment(statement, module_scope):
+            return True
+    return False
+
+
+def _is_exports_assignment(statement: Any, module_scope: "_Scope") -> bool:
+    if statement.type != "expression_statement" or not statement.named_children:
+        return False
+    expression = statement.named_children[0]
+    if expression.type != "assignment_expression":
+        return False
+    target = _text(expression.child_by_field_name("left"))
+    exported = target.startswith("module.exports") or target.startswith("exports.")
+    return exported and module_scope.lookup(target.split(".")[0]) is None
+
+
+def _is_literal_require(value: Any, module_scope: "_Scope") -> bool:
+    if value.type != "call_expression":
+        return False
+    callee = value.child_by_field_name("function")
+    arguments = value.child_by_field_name("arguments")
+    return bool(
+        callee is not None
+        and callee.type == "identifier"
+        and _text(callee) == "require"
+        and module_scope.lookup("require") is None
+        and arguments is not None
+        and len(arguments.named_children) == 1
+        and arguments.named_children[0].type == "string"
+    )
 
 
 def _import_names(node: Any) -> List[Any]:
@@ -470,4 +543,5 @@ def module_facts(root: Any) -> ModuleFacts:
         builder.declare_pass(child, builder.module_scope, None)
     for child in root.named_children:
         builder.resolve_pass(child, builder.module_scope, None)
+    builder.module.commonjs_signal = _commonjs_signal(root, builder.module_scope)
     return builder.module

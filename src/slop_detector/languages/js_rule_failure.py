@@ -111,10 +111,12 @@ def _condition(node: Any) -> str:
     return _text(value) if value is not None else ""
 
 
-def _reached(node: Any, block: Any) -> Optional[bool]:
+def _reached(node: Any, block: Any, through_try: bool = False) -> Optional[bool]:
     """Is `node` reached inside `block`? True: on some path; False: an earlier statement
     always leaves, or a branch condition is a literal that never holds; None: something
-    on the way (a loop, a switch, a label) is not followed by these checks."""
+    on the way (a loop, a switch, a label) is not followed by these checks.
+    `through_try`: the body of a try statement on the way is followed (its catch and
+    finally are not); a caller that needs it checks a finally itself (R2)."""
     child, parent = node, node.parent
     while child != block and parent is not None:
         kind = parent.type
@@ -130,6 +132,9 @@ def _reached(node: Any, block: Any) -> Optional[bool]:
                 return False
             if child == parent.child_by_field_name("alternative") and condition == "true":
                 return False
+        elif kind == "try_statement" and through_try:
+            if child != parent.child_by_field_name("body"):
+                return None
         elif kind != "else_clause":
             return None
         child, parent = parent, parent.parent

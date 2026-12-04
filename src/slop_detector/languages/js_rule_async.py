@@ -15,15 +15,23 @@ The call target must be stable, else undecided with the reason:
   declaration): call_target_rebound
 - a function of that name is declared inside a block (sloppy-mode hoisting may rebind
   it): call_target_block_ambiguous
-- the module has a direct `eval`: call_target_eval
+- the module has a direct `eval` (also `(eval)(...)`): call_target_eval; a `with`
+  statement: call_target_dynamic_scope
 - the call is inside a named function expression of that name, which names itself
   there (the shared facts do not bind that name yet): call_target_shadowed_by_function_name
-- a script file (no import, export or CommonJS), where a top-level function is a
-  global property other scripts can rebind: call_target_global
+- a top-level function outside module code (no import or export): a script global
+  other scripts can rebind, unless a strong CommonJS signal (a top-level literal
+  `require` declaration, a top-level `module.exports` / `exports.x` assignment) is
+  assumed; a bare mention or an environment probe (`typeof module`, UMD) does not
+  establish it: call_target_module_unknown. A CommonJS-based candidate states that
+  assumption in its evidence: it is static, not a verified runtime.
 
 The Promise's use, from the call's context: awaited or returned is waited for or passed
 on (not judged). A statement discards it: a candidate when a success return follows in
-the same block. Stored, voided, with a handler attached (`then` / `catch` / `finally`,
+the same block and the reach checks show that return reached from the function body
+(through try bodies; a finally around it can replace it: finally_may_override_success;
+a loop or switch on the way: call_path_reach_unknown; never reached: nothing claimed).
+Stored, voided, with a handler attached (`then` / `catch` / `finally`,
 which does not wait), or passed elsewhere is undecided (promise_stored, promise_voided,
 promise_handler_attached, promise_flow_unknown), and so is a discarded call whose
 success return is not in its block (success_return_off_call_path). Undecided reasons
@@ -66,6 +74,8 @@ def _unstable(call: Call, caller: FunctionFacts, facts: ModuleFacts) -> Optional
         return "call_target_block_ambiguous"
     if facts.direct_eval:
         return "call_target_eval"
+    if facts.with_scope:
+        return "call_target_dynamic_scope"
     scope: Optional[FunctionFacts] = caller
     while scope is not None:
         name = scope.node.child_by_field_name("name")
@@ -73,8 +83,11 @@ def _unstable(call: Call, caller: FunctionFacts, facts: ModuleFacts) -> Optional
             if name.text.decode("utf-8", "replace") == call.name:
                 return "call_target_shadowed_by_function_name"
         scope = scope.parent
-    if binding.owner is None and not (facts.module_syntax or facts.commonjs):
-        return "call_target_global"
+    if binding.owner is None and not facts.module_syntax:
+        # a top-level name outside module code: a script global unless a strong
+        # CommonJS signal is assumed, and never when the file probes its environment
+        if not facts.commonjs_signal or facts.environment_probe:
+            return "call_target_module_unknown"
     return None
 
 
@@ -90,9 +103,8 @@ def _success_returns(function: FunctionFacts) -> Dict[int, str]:
 
 
 def _following_return(call: Call) -> Optional[Any]:
-    """The first return after the call's statement in the same block, when the reach
-    checks show it reached; None when none follows or reach is not shown (a statement
-    that is not a block's, such as a switch case, is not followed by those checks)."""
+    """The first return after the call's statement in the same block; None when none
+    follows. Whether it is reached is checked against the function body (R2-001)."""
     statement = call.node.parent
     while statement is not None and statement.type == "parenthesized_expression":
         statement = statement.parent
@@ -104,8 +116,20 @@ def _following_return(call: Call) -> Optional[Any]:
         if sibling == statement:
             after = True
         elif after and sibling.type == "return_statement":
-            return sibling if _reached(sibling, block) else None
+            return sibling
     return None
+
+
+def _finally_around(node: Any, function_node: Any) -> bool:
+    """A try statement with a finally holds the node (in its try or catch): the finally
+    runs after the return and can replace it (R2-001)."""
+    child, parent = node, node.parent
+    while parent is not None and parent.id != function_node.id:
+        if parent.type == "try_statement" and parent.child_by_field_name("finalizer") is not None:
+            if child != parent.child_by_field_name("finalizer"):
+                return True
+        child, parent = parent, parent.parent
+    return False
 
 
 def _judge_call(
@@ -122,6 +146,13 @@ def _judge_call(
     following = _following_return(call)
     if following is None or following.id not in success:
         return "success_return_off_call_path"
+    if _finally_around(following, function.node):
+        return "finally_may_override_success"
+    reached = _reached(following, function.node.child_by_field_name("body"), through_try=True)
+    if reached is None:
+        return "call_path_reach_unknown"
+    if not reached:
+        return None  # the call and its return are never reached: nothing is claimed
     if success[following.id] != "success":
         return success[following.id]
     return SemanticFinding(
@@ -131,8 +162,18 @@ def _judge_call(
         [call.name],
         f"{call.name}() starts async work that is not awaited before the success return "
         f"at line {int(following.start_point[0]) + 1}; review whether the caller should "
-        "wait for it or report it as started",
+        "wait for it or report it as started" + _assumption(call, facts),
     )
+
+
+def _assumption(call: Call, facts: ModuleFacts) -> str:
+    """The static assumption a CommonJS candidate rests on, stated in its evidence."""
+    if call.binding is not None and call.binding.owner is None and not facts.module_syntax:
+        return (
+            "; assumes a CommonJS module scope from a top-level require or exports "
+            "(not a verified runtime)"
+        )
+    return ""
 
 
 def async_completion(facts: ModuleFacts, content: str) -> RuleOutcome:
