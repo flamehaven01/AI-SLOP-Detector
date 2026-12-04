@@ -82,6 +82,20 @@ def _is_success(value: Any) -> bool:
     return False
 
 
+def _true_is_an_answer(function: FunctionFacts, try_id: int) -> bool:
+    """Another return of the function gives a value other than the literal true (a
+    computed boolean, data): then a `true` from this catch is a default answer, as in
+    `isEditable() { try { return !locked; } catch { return true; } }`."""
+    for exit_ in function.exits:
+        if exit_.kind != "return" or not exit_.has_value:
+            continue
+        if exit_.region == "catch" and exit_.try_id == try_id:
+            continue
+        if exit_.node.named_children[0].type != "true":
+            return True
+    return False
+
+
 def _judge_try(function: FunctionFacts, node: Any, outcome: RuleOutcome) -> None:
     handler = node.child_by_field_name("handler")
     finally_block = _block(node.child_by_field_name("finalizer"))
@@ -120,6 +134,8 @@ def _judge_try(function: FunctionFacts, node: Any, outcome: RuleOutcome) -> None
         if exit_.kind != "return" or exit_.region != "catch" or exit_.node.parent != catch_block:
             continue
         value = exit_.node.named_children[0] if exit_.node.named_children else None
+        if value is not None and value.type == "true" and _true_is_an_answer(function, node.id):
+            continue  # a default answer of a function that returns data, not a success report
         if _is_success(value):
             outcome.findings.append(
                 SemanticFinding(

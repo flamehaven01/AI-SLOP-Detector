@@ -206,3 +206,25 @@ def test_r1_is_registered_by_default():
     from slop_detector.languages.js_rule_failure import failure_handling
 
     assert failure_handling in js_semantic.RULES
+
+
+# --- corpus finding (langflow tableComponent): a predicate's default answer ---------------
+
+
+def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path, r1):
+    # the other path answers a computed boolean: true is a value of that answer
+    _, found = _run(
+        tmp_path,
+        "const isEditable = (rows) => {\n  try {\n    const any = rows.some(Boolean);\n    return !any;\n"
+        "  } catch (_error) {\n    // default to editable\n    return true;\n  }\n};\n",
+    )
+    assert found == []
+
+
+def test_true_is_a_success_claim_when_the_function_only_answers_true(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "async function sync(item) {\n  try {\n    await api.put(item);\n    return true;\n"
+        "  } catch (e) {\n    return true;\n  }\n}\n",
+    )
+    assert found == [("failure_reported_as_success", 6, "sync")]
