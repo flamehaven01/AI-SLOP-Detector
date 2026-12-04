@@ -76,6 +76,7 @@ class Exit:
     has_value: bool
     node: Any
     region: str  # try, catch, finally, "" (outside a try statement of this function)
+    try_id: Optional[int] = None  # the innermost try statement of this function holding it
 
 
 @dataclass(eq=False)
@@ -100,6 +101,16 @@ class ModuleFacts:
     bindings: Dict[str, Binding] = field(default_factory=dict)  # module scope
     exported: Set[str] = field(default_factory=set)
     direct_eval: bool = False
+
+
+@dataclass
+class RuleOutcome:
+    """What one hollow rule returns: its candidates, how many functions it applied to,
+    and the functions it applied to but could not decide, with the reason."""
+
+    findings: List[Any] = field(default_factory=list)  # semantic.SemanticFinding
+    targets: int = 0
+    undecided: List[tuple] = field(default_factory=list)  # (FunctionFacts, reason)
 
 
 @dataclass(eq=False)
@@ -226,6 +237,9 @@ class _Builder:
                 else [n for child in params.named_children for n in _pattern_names(child)]
             )
             facts.params = [self.declare(node, inner, n, "param") for n in names]
+            # a function in a default value is its own function (B12-003): declare it, so
+            # its returns and throws are not taken as this function's
+            self.declare_pass(params, inner, facts)
         body = node.child_by_field_name("body")
         if body is not None:
             if body.type == "statement_block":
@@ -263,14 +277,9 @@ class _Builder:
             self._call(node, scope, function)
         elif kind in ("return_statement", "throw_statement") and function is not None:
             value = node.named_children[0] if node.named_children else None
+            region, try_id = _region(node, function)
             function.exits.append(
-                Exit(
-                    kind.split("_")[0],
-                    _line(node),
-                    value is not None,
-                    node,
-                    _region(node, function),
-                )
+                Exit(kind.split("_")[0], _line(node), value is not None, node, region, try_id)
             )
         for child in node.named_children:
             self.resolve_pass(child, scope, function)
@@ -326,18 +335,19 @@ def _import_names(node: Any) -> List[Any]:
     return names
 
 
+# Where an unnamed function's holder names it: `const name = () => ...`, the default
+# `name = () => ...` of a parameter, `{ name: function () {} }` (any key).
+_HOLDER_NAME = {"variable_declarator": "name", "assignment_pattern": "left", "pair": "key"}
+
+
 def _assigned_name(node: Any) -> str:
-    """`const name = () => ...` or `{ name: function () {} }`: the name it is held by."""
+    """The name the function is held by, or `<anonymous>`."""
     parent = node.parent
-    if parent is not None and parent.type == "variable_declarator":
-        name = parent.child_by_field_name("name")
-        if name is not None and name.type == "identifier":
-            return _text(name)
-    if parent is not None and parent.type == "pair":
-        key = parent.child_by_field_name("key")
-        if key is not None:
-            return _text(key)
-    return "<anonymous>"
+    field_name = _HOLDER_NAME.get(parent.type) if parent is not None else None
+    name = parent.child_by_field_name(field_name) if field_name else None
+    if name is None or (parent.type != "pair" and name.type != "identifier"):
+        return "<anonymous>"
+    return _text(name)
 
 
 def _in_type_position(node: Any) -> bool:
@@ -389,19 +399,17 @@ def _call_context(node: Any) -> str:
     return "other"
 
 
-def _region(node: Any, function: FunctionFacts) -> str:
-    """try, catch or finally: the part of this function's own try statement holding it."""
+def _region(node: Any, function: FunctionFacts) -> tuple:
+    """(try, catch or finally, the try statement's id): the part of the innermost try
+    statement of this function that holds the node; ("", None) outside one."""
     child, parent = node, node.parent
     while parent is not None and parent is not function.node and parent.id != function.node.id:
         if parent.type == "try_statement":
-            if child == parent.child_by_field_name("body"):
-                return "try"
-            if child == parent.child_by_field_name("handler"):
-                return "catch"
-            if child == parent.child_by_field_name("finalizer"):
-                return "finally"
+            for part, name in (("body", "try"), ("handler", "catch"), ("finalizer", "finally")):
+                if child == parent.child_by_field_name(part):
+                    return name, parent.id
         child, parent = parent, parent.parent
-    return ""
+    return "", None
 
 
 def module_facts(root: Any) -> ModuleFacts:

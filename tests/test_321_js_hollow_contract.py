@@ -42,12 +42,13 @@ JS = (
 
 def _synthetic(facts, content):
     """One candidate per function declaration, read from the shared facts."""
+    declared = [f for f in facts.functions if f.node.type == "function_declaration"]
     return js_semantic.RuleOutcome(
         findings=[
             SemanticFinding(f.name, "success_without_effect", f.line, [], "synthetic")
-            for f in facts.functions
-            if f.node.type == "function_declaration"
-        ]
+            for f in declared
+        ],
+        targets=len(declared),
     )
 
 
@@ -66,7 +67,8 @@ def _write(tmp_path, rel, text):
 # --- states -------------------------------------------------------------------
 
 
-def test_b1_an_empty_channel_is_not_a_measurement(tmp_path):
+def test_b1_an_empty_channel_is_not_a_measurement(tmp_path, monkeypatch):
+    monkeypatch.setattr(js_semantic, "RULES", [])  # R1 is registered by default since 3.21
     result = JSAnalyzer().analyze(str(_write(tmp_path, "src/a.js", JS)))
     assert result.semantic_coverage == {} and result.semantic_findings == []
     assert result.to_dict()["semantic_coverage"] == {}
@@ -391,6 +393,7 @@ def _undecided_twice(facts, content):
     out = js_semantic.RuleOutcome()
     for f in facts.functions:
         if f.is_async:
+            out.targets += 1
             out.undecided += [(f, "promise_unknown"), (f, "external_call")]
     return out
 
@@ -401,7 +404,8 @@ def test_b13_coverage_counts_functions_unique_undecided_and_events(tmp_path, mon
     coverage = _in_scan(tmp_path, "src/x.js", source).semantic_coverage
     assert coverage == {
         "state": "MEASURED",
-        "functions": 4,
+        "functions": 4,  # extracted; not every rule evaluates all of them
+        "rule_targets": {"_synthetic": 3, "_undecided_twice": 2},
         "undecided_functions": 2,  # a and b, once each
         "unknown_reasons": {
             "_undecided_twice:external_call": 2,

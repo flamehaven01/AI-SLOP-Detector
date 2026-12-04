@@ -30,27 +30,21 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from slop_detector.finding_identity import fingerprint
-from slop_detector.languages.js_facts import FunctionFacts, ModuleFacts, module_facts
+from slop_detector.languages.js_facts import ModuleFacts, RuleOutcome, module_facts
+from slop_detector.languages.js_rule_failure import failure_handling
 from slop_detector.project_resolution import current_scan_root
 from slop_detector.semantic import SemanticFinding
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
-class RuleOutcome:
-    findings: List[SemanticFinding] = field(default_factory=list)
-    # (function, reason) for each function the rule could not decide
-    undecided: List[Tuple[FunctionFacts, str]] = field(default_factory=list)
-
-
 Rule = Callable[[ModuleFacts, str], RuleOutcome]
-RULES: List[Rule] = []
+# R1 (3.21); R2-R4 join here as each is reviewed.
+RULES: List[Rule] = [failure_handling]
 
 # Test conventions of JS/TS projects (vitest and jest defaults; knip models the same).
 _TEST_DIR = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/", re.IGNORECASE)
@@ -114,11 +108,13 @@ def hollow_channel(
     findings: List[SemanticFinding] = []
     undecided: Set[int] = set()
     events: Counter = Counter()
+    targets: Dict[str, int] = {}
     try:
         facts = module_facts(root)
         for rule in RULES:
             outcome = rule(facts, content)
             findings += outcome.findings
+            targets[getattr(rule, "__name__", "rule")] = outcome.targets
             for function, reason in outcome.undecided:
                 undecided.add(id(function))
                 events[f"{getattr(rule, '__name__', 'rule')}:{reason}"] += 1
@@ -129,6 +125,7 @@ def hollow_channel(
     coverage: Dict[str, Any] = {
         "state": "MEASURED",
         "functions": len(facts.functions),
+        "rule_targets": dict(sorted(targets.items())),
         "undecided_functions": len(undecided),
         "unknown_reasons": dict(sorted(events.items())),
     }

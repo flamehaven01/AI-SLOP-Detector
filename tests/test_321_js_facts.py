@@ -179,3 +179,20 @@ def test_exported_names_and_async_flags():
     assert facts.exported == {"a", "b", "c"}
     assert _fn(facts, "a").is_async and not _fn(facts, "c").is_async
     assert _fn(facts, "b").is_arrow
+
+
+# --- B12-003: a function in a default parameter has its own exits ---------------
+
+
+def test_b12_003_a_function_in_a_default_parameter_is_its_own_function():
+    facts = _facts(
+        "function outer(callback = () => {\n"
+        "  try { throw new Error('failed'); } finally { return true; }\n"
+        "}) {\n"
+        "  return callback;\n"
+        "}\n"
+    )
+    outer = _fn(facts, "outer")
+    assert [(e.kind, e.region) for e in outer.exits] == [("return", "")]
+    inner = next(f for f in facts.functions if f.parent is outer)
+    assert [(e.kind, e.region) for e in inner.exits] == [("throw", "try"), ("return", "finally")]

@@ -1,0 +1,208 @@
+"""3.21 R1: failure handling in JS/TS (languages/js_rule_failure), unscored candidates.
+
+Two contradictions, read from the shared facts, never from statement order alone:
+- finally_return_hides_failure: a return at the top of a finally block, while the same
+  try statement has an explicit throw that leaves its try or catch part (a throw in
+  try with no catch, or a throw in catch). That return replaces the error.
+- failure_reported_as_success: a catch block whose own top-level return is a success
+  value (true, or an object with ok / success true or status "ok" / "success") and that
+  throws nothing.
+Protected: a fallback value (null, false, undefined, []), a rethrow, an empty catch, a
+cleanup-only finally. Undecided (counted, no candidate): a finally return that is
+conditional or has no explicit escaping throw.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from slop_detector.languages import js_analyzer, js_semantic
+from slop_detector.languages.js_analyzer import JSAnalyzer
+
+pytestmark = pytest.mark.skipif(
+    not js_analyzer._TS_AVAILABLE, reason="tree-sitter ([js] extra) is not installed"
+)
+
+
+@pytest.fixture
+def r1(monkeypatch):
+    from slop_detector.languages.js_rule_failure import failure_handling
+
+    monkeypatch.setattr(js_semantic, "RULES", [failure_handling])
+
+
+def _run(tmp_path, source, name="src/a.js"):
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    result = JSAnalyzer().analyze(str(path))
+    return result, [(f.kind, f.line, f.function) for f in result.semantic_findings]
+
+
+# --- candidates ----------------------------------------------------------------------
+
+
+def test_a_finally_return_hides_a_throw_from_try_without_catch(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run() {\n  try {\n    throw new Error('failed');\n  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == [("finally_return_hides_failure", 5, "run")]
+
+
+def test_a_finally_return_hides_a_throw_from_catch(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run() {\n  try { work(); } catch (e) {\n    throw e;\n  } finally {\n    return 1;\n  }\n}\n",
+    )
+    assert found == [("finally_return_hides_failure", 5, "run")]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "true",
+        "{ ok: true }",
+        "{ success: true }",
+        "{ status: 'ok' }",
+        '{ status: "success", data }',
+    ],
+)
+def test_a_catch_that_answers_success(tmp_path, r1, value):
+    _, found = _run(
+        tmp_path,
+        f"async function save(data) {{\n  try {{\n    await db.write(data);\n  }} catch (error) {{\n    return {value};\n  }}\n}}\n",
+    )
+    assert found == [("failure_reported_as_success", 5, "save")]
+
+
+# --- protected: legitimate handling ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value", ["null", "false", "undefined", "[]", "{}", "{ ok: false }", "fallback"]
+)
+def test_a_fallback_value_is_not_a_success_claim(tmp_path, r1, value):
+    _, found = _run(
+        tmp_path,
+        f"function parse(text) {{\n  try {{\n    return JSON.parse(text);\n  }} catch {{\n    return {value};\n  }}\n}}\n",
+    )
+    assert found == []
+
+
+def test_a_rethrow_is_error_propagation(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function f() {\n  try { work(); } catch (e) {\n    log(e);\n    throw e;\n  }\n  return true;\n}\n",
+    )
+    assert found == []
+
+
+def test_a_catch_that_throws_on_one_path_is_not_a_success_claim(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function f() {\n  try { work(); } catch (e) {\n    if (fatal(e)) throw e;\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+
+
+def test_an_empty_catch_and_a_cleanup_finally_are_not_judged(tmp_path, r1):
+    result, found = _run(
+        tmp_path,
+        "function f() {\n  try { work(); } catch {}\n  try { work(); } finally { close(); }\n  return 1;\n}\n",
+    )
+    assert found == []
+    assert result.semantic_coverage["undecided_functions"] == 0
+
+
+def test_a_success_return_nested_in_the_catch_is_not_the_catch_answer(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function f() {\n  try { work(); } catch (e) {\n    if (retry(e)) { return true; }\n    return null;\n  }\n}\n",
+    )
+    assert found == []
+
+
+# --- undecided --------------------------------------------------------------------------
+
+
+def test_a_conditional_finally_return_is_undecided(tmp_path, r1):
+    result, found = _run(
+        tmp_path,
+        "function f() {\n  try { throw new Error('x'); } finally {\n    if (done) { return 1; }\n  }\n}\n",
+    )
+    assert found == []
+    assert result.semantic_coverage["unknown_reasons"] == {
+        "failure_handling:conditional_finally_return": 1
+    }
+
+
+def test_a_finally_return_without_an_escaping_throw_is_undecided(tmp_path, r1):
+    # the throw in try is handled by the catch; what finally replaces is not shown here
+    result, found = _run(
+        tmp_path,
+        "function f() {\n  try { throw new Error('x'); } catch (e) { log(e); } finally {\n    return 1;\n  }\n}\n",
+    )
+    assert found == []
+    assert result.semantic_coverage["unknown_reasons"] == {
+        "failure_handling:finally_return_without_escaping_throw": 1
+    }
+
+
+# --- function boundaries ------------------------------------------------------------------
+
+
+def test_a_throw_inside_a_nested_function_is_not_the_try_s_throw(tmp_path, r1):
+    result, found = _run(
+        tmp_path,
+        "function f() {\n  try {\n    const g = () => { throw new Error('x'); };\n  } finally {\n    return 1;\n  }\n}\n",
+    )
+    assert ("finally_return_hides_failure", 5, "f") not in found
+
+
+def test_a_function_in_a_default_parameter_is_judged_on_its_own(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function outer(cb = () => {\n  try { throw new Error('x'); } finally { return true; }\n}) {\n  return cb;\n}\n",
+    )
+    assert [(k, fn) for k, _, fn in found] == [("finally_return_hides_failure", "cb")]
+
+
+def test_the_innermost_try_owns_the_throw(tmp_path, r1):
+    # the inner try handles its throw; the outer finally return has no escaping throw
+    _, found = _run(
+        tmp_path,
+        "function f() {\n  try {\n    try { throw new Error('x'); } catch (e) { log(e); }\n  } finally {\n    return 1;\n  }\n}\n",
+    )
+    assert found == []
+
+
+# --- contract ---------------------------------------------------------------------------------
+
+
+def test_r1_targets_functions_with_a_try_statement(tmp_path, r1):
+    result, _ = _run(
+        tmp_path,
+        "function a() { try { x(); } catch { return null; } }\nfunction b() { return 1; }\nconst c = () => { try { y(); } finally { z(); } };\n",
+    )
+    coverage = result.semantic_coverage
+    assert coverage["functions"] == 3 and coverage["rule_targets"] == {"failure_handling": 2}
+
+
+def test_r1_changes_no_scored_issue(tmp_path, monkeypatch):
+    from slop_detector.languages.js_rule_failure import failure_handling
+
+    source = "function run() {\n  console.log(1);\n  try { throw new Error('x'); } finally { return true; }\n}\n"
+    monkeypatch.setattr(js_semantic, "RULES", [])
+    without, _ = _run(tmp_path, source)
+    monkeypatch.setattr(js_semantic, "RULES", [failure_handling])
+    with_rule, found = _run(tmp_path, source)
+    assert found
+    assert [i.to_dict() for i in with_rule.issues] == [i.to_dict() for i in without.issues]
+    assert (with_rule.slop_score, with_rule.status) == (without.slop_score, without.status)
+
+
+def test_r1_is_registered_by_default():
+    from slop_detector.languages.js_rule_failure import failure_handling
+
+    assert failure_handling in js_semantic.RULES
