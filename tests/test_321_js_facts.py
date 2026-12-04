@@ -416,3 +416,14 @@ def test_r3_module_level_calls_are_recorded():
     facts = _facts("function f(x) {}\nf(1);\nfunction g() {\n  f(2);\n}\n")
     assert [(c.name, c.line) for c in facts.calls] == [("f", 2)]
     assert [(c.name, c.line) for c in _fn(facts, "g").calls] == [("f", 4)]
+
+
+# --- R4: per-reference resolution -------------------------------------------------------------
+
+
+def test_r4_each_resolved_reference_maps_to_its_binding():
+    facts = _facts("let a = 1;\nfunction f(x) {\n  const y = x;\n  return a + y + g;\n}\n")
+    resolved = sorted((b.name, b.owner.name if b.owner else None) for b in facts.resolved.values())
+    # x, y and a resolve (declarations are not references); g does not
+    assert resolved == [("a", None), ("x", "f"), ("y", "f")]
+    assert facts.resolved and _fn(facts, "f").params[0] in facts.resolved.values()

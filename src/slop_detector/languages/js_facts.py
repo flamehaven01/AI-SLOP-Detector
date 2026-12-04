@@ -123,6 +123,8 @@ class ModuleFacts:
     environment_probe: bool = False
     with_scope: bool = False  # a `with` statement: names inside resolve dynamically
     calls: List[Call] = field(default_factory=list)  # calls outside any function
+    # node id -> the binding a value / type reference resolves to (unresolved: absent)
+    resolved: Dict[int, Binding] = field(default_factory=dict)
 
 
 @dataclass
@@ -344,6 +346,7 @@ class _Builder:
                 if owner is not None:
                     owner.open_reasons.add("arguments")
             return
+        self.module.resolved[node.id] = binding
         if _in_type_position(node):
             binding.type_reads += 1
             return

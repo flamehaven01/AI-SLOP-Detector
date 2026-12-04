@@ -36,6 +36,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from slop_detector.finding_identity import fingerprint
 from slop_detector.languages.js_facts import ModuleFacts, RuleOutcome, module_facts
 from slop_detector.languages.js_rule_async import async_completion
+from slop_detector.languages.js_rule_effect import effect_contract
 from slop_detector.languages.js_rule_failure import failure_handling
 from slop_detector.languages.js_rule_input import input_contract
 from slop_detector.project_resolution import current_scan_root
@@ -45,8 +46,8 @@ logger = logging.getLogger(__name__)
 
 
 Rule = Callable[[ModuleFacts, str], RuleOutcome]
-# R1, R2, R3 (3.21); R4 joins here when reviewed.
-RULES: List[Rule] = [failure_handling, async_completion, input_contract]
+# R1-R4 (3.21)
+RULES: List[Rule] = [failure_handling, async_completion, input_contract, effect_contract]
 
 # Test conventions of JS/TS projects (vitest and jest defaults; knip models the same).
 _TEST_DIR = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/", re.IGNORECASE)
