@@ -33,6 +33,7 @@ FUNCTION_TYPES = frozenset(
     }
 )
 _DECLARED_FUNCTIONS = frozenset({"function_declaration", "generator_function_declaration"})
+EXPRESSION_FUNCTIONS = frozenset({"function_expression", "function", "generator_function"})
 _REFERENCES = frozenset(
     {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
 )
@@ -57,7 +58,7 @@ _TYPE_CONTEXT = frozenset(
 @dataclass(eq=False)
 class Binding:
     name: str
-    kind: str  # param, let, const, var, function, class, import, catch
+    kind: str  # param, let, const, var, function, function_name, class, import, catch
     line: int
     owner: Optional["FunctionFacts"]  # the function whose scope holds it; None: module
     reads: int = 0  # value reads, from any function (a closure counts)
@@ -255,10 +256,16 @@ class _Builder:
             facts.binding = self.declare(node, scope, name_node, "function")
             if not scope.hoist:
                 self.module.block_functions.add(facts.binding.name)
-        inner = _Scope(scope, facts, True)
+        outer = scope
+        if name_node is not None and node.type in EXPRESSION_FUNCTIONS:
+            # a named function expression's name is bound inside it only, between the
+            # enclosing scope and its own (B12-002)
+            outer = _Scope(scope, facts, False)
+            self.declare(node, outer, name_node, "function_name")
+        elif name_node is not None and node.type not in _DECLARED_FUNCTIONS:
+            self.declared.add(name_node.id)  # a method name is a property, not a binding
+        inner = _Scope(outer, facts, True)
         self.scope_of[node.id] = inner
-        if name_node is not None and node.type not in _DECLARED_FUNCTIONS:
-            self.declared.add(name_node.id)  # a method or a named function expression
         params = node.child_by_field_name("parameters")
         if params is None and node.type == "arrow_function":
             params = node.child_by_field_name("parameter")  # `x => ...`

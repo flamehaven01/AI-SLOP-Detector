@@ -8,7 +8,8 @@ success. The candidate is an observation for review: fire-and-forget can be inte
 
 Targets: functions with a call whose name resolves (shared facts) to a function
 declaration of this file that is async and not a generator. A parameter or local of the
-same name is a different binding and not a target.
+same name is a different binding and not a target, and so is the name of a named
+function expression inside itself (B12-002).
 
 The call target must be stable, else undecided with the reason:
 - the binding is written, or declared again (`var` initializer, a second function
@@ -17,8 +18,6 @@ The call target must be stable, else undecided with the reason:
   it): call_target_block_ambiguous
 - the module has a direct `eval` (also `(eval)(...)`): call_target_eval; a `with`
   statement: call_target_dynamic_scope
-- the call is inside a named function expression of that name, which names itself
-  there (the shared facts do not bind that name yet): call_target_shadowed_by_function_name
 - a top-level function outside module code (no import or export): a script global
   other scripts can rebind, unless a strong CommonJS signal (a top-level literal
   `require` declaration, a top-level `module.exports` / `exports.x` assignment) is
@@ -54,7 +53,6 @@ from slop_detector.languages.js_facts import (
 from slop_detector.languages.js_rule_failure import _reached, _success_shape
 from slop_detector.semantic import SemanticFinding
 
-_EXPRESSION_FUNCTIONS = frozenset({"function_expression", "function", "generator_function"})
 _PROMISE_USE = {
     "assigned": "promise_stored",
     "voided": "promise_voided",
@@ -64,7 +62,7 @@ _PROMISE_USE = {
 }
 
 
-def _unstable(call: Call, caller: FunctionFacts, facts: ModuleFacts) -> Optional[str]:
+def _unstable(call: Call, facts: ModuleFacts) -> Optional[str]:
     """Why the call's target is not established, or None."""
     binding = call.binding
     assert binding is not None
@@ -76,13 +74,6 @@ def _unstable(call: Call, caller: FunctionFacts, facts: ModuleFacts) -> Optional
         return "call_target_eval"
     if facts.with_scope:
         return "call_target_dynamic_scope"
-    scope: Optional[FunctionFacts] = caller
-    while scope is not None:
-        name = scope.node.child_by_field_name("name")
-        if scope.node.type in _EXPRESSION_FUNCTIONS and name is not None:
-            if name.text.decode("utf-8", "replace") == call.name:
-                return "call_target_shadowed_by_function_name"
-        scope = scope.parent
     if binding.owner is None and not facts.module_syntax:
         # a top-level name outside module code: a script global unless a strong
         # CommonJS signal is assumed, and never when the file probes its environment
@@ -138,7 +129,7 @@ def _judge_call(
     """A finding, an undecided reason, or None (nothing claimed)."""
     if call.context in ("awaited", "returned"):
         return None
-    reason = _unstable(call, function, facts)
+    reason = _unstable(call, facts)
     if reason is not None:
         return reason
     if call.context != "statement":

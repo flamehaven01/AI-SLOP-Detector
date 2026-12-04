@@ -213,12 +213,13 @@ def test_a_call_target_that_can_be_rebound_is_undecided(tmp_path, r2, extra, rea
 
 
 def test_a_named_function_expression_of_that_name_calls_itself(tmp_path, r2):
-    # B12-002 is not modelled: inside `function persist() {}` the name is the expression
+    # B12-002: inside `function persist() {}` the name is the expression itself, not the
+    # outer async declaration, so the call is not a target at all
     result, found = _run(
         tmp_path, "const handler = function persist() {\n  persist();\n  return true;\n};\n"
     )
-    assert found == []
-    assert _reasons(result) == {"async_completion:call_target_shadowed_by_function_name": 1}
+    assert found == [] and _reasons(result) == {}
+    assert _targets(result) == 0
 
 
 @pytest.mark.parametrize(

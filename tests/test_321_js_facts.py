@@ -341,3 +341,31 @@ def test_r2_003_a_with_statement_opens_its_functions():
     facts = _facts("function f(o) {\n  with (o) {\n    g();\n  }\n}\nfunction h() {}\n")
     assert facts.with_scope is True
     assert "with" in _fn(facts, "f").open_reasons and not _fn(facts, "h").open_reasons
+
+
+# --- B12-002: a named function expression binds its own name inside itself ---------------
+
+
+def test_b12_002_the_expression_name_inside_is_not_the_outer_binding():
+    facts = _facts(
+        "function outer(input) {\n  const handler = function input() {\n    return input;\n  };\n"
+        "  return handler;\n}\n"
+    )
+    assert _param(_fn(facts, "outer"), "input").reads == 0
+
+
+def test_b12_002_a_self_call_is_not_the_outer_async_declaration():
+    facts = _facts(
+        "async function persist() { await db.write(); }\n"
+        "const handler = function persist() {\n  persist();\n  return true;\n};\n"
+    )
+    expression = next(f for f in facts.functions if f.node.type != "function_declaration")
+    (call,) = expression.calls
+    assert call.binding is not facts.functions[0].binding
+    assert call.binding.kind == "function_name" and call.binding.reads == 1
+
+
+def test_b12_002_a_local_of_the_same_name_inside_wins():
+    facts = _facts("const h = function f() {\n  const f = 1;\n  return f;\n};\n")
+    (expression,) = facts.functions
+    assert facts.bindings["h"].reads == 0  # nothing reads h; f resolves inside
