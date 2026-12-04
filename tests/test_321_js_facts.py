@@ -270,3 +270,44 @@ def test_b12_004_a_loop_head_declaration_is_its_own_binding():
     )
     item = _param(_fn(facts, "f"), "item")
     assert (item.reads, item.writes) == (0, 0)
+
+
+# --- R2 stable call target: what the facts must show ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "var persist = syncReplacement;",
+        "function persist() { return 1; }",
+    ],
+)
+def test_r2_a_redeclared_function_binding_counts_its_declarations(rebinding):
+    facts = _facts(f"async function persist(d) {{ await db.write(d); }}\n{rebinding}\n")
+    binding = facts.functions[0].binding
+    assert binding.declarations == 2 and binding.writes == 0
+
+
+def test_r2_a_single_declaration_counts_one():
+    facts = _facts("async function persist(d) { await db.write(d); }\n")
+    assert facts.functions[0].binding.declarations == 1
+
+
+def test_r2_block_function_names_are_recorded():
+    facts = _facts("function f(x) {\n  if (x) { function helper() {} }\n}\nfunction g() {}\n")
+    assert facts.block_functions == {"helper"}
+
+
+@pytest.mark.parametrize(
+    "source, module_syntax, commonjs",
+    [
+        ("import fs from 'fs';\nfunction f() {}\n", True, False),
+        ("export function f() {}\n", True, False),
+        ("const fs = require('fs');\nfunction f() {}\n", False, True),
+        ("function f() {}\nmodule.exports = { f };\n", False, True),
+        ("function f() {}\n", False, False),
+    ],
+)
+def test_r2_module_kind_is_recorded(source, module_syntax, commonjs):
+    facts = _facts(source)
+    assert (facts.module_syntax, facts.commonjs) == (module_syntax, commonjs)

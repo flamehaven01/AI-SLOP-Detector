@@ -63,6 +63,7 @@ class Binding:
     reads: int = 0  # value reads, from any function (a closure counts)
     writes: int = 0  # assignments after the declaration
     type_reads: int = 0
+    declarations: int = 1  # a second `var` or function declaration rebinds the name
 
 
 @dataclass(eq=False)
@@ -71,6 +72,7 @@ class Call:
     binding: Optional[Binding]  # what the identifier resolves to; None: unresolved
     line: int
     context: str  # statement, awaited, returned, assigned, voided, chained:<method>, other
+    node: Any = None  # the call_expression
 
 
 @dataclass(eq=False)
@@ -105,6 +107,9 @@ class ModuleFacts:
     bindings: Dict[str, Binding] = field(default_factory=dict)  # module scope
     exported: Set[str] = field(default_factory=set)
     direct_eval: bool = False
+    block_functions: Set[str] = field(default_factory=set)  # declared inside a block
+    module_syntax: bool = False  # an import or export statement: module (strict) code
+    commonjs: bool = False  # an unresolved `require(...)`, `module` or `exports`
 
 
 @dataclass
@@ -181,6 +186,8 @@ class _Builder:
         # (strict and module code; sloppy-mode Annex B hoisting is not modelled, B12-001)
         target = scope.hoisting() if kind == "var" else scope
         binding = Binding(_text(name_node), kind, _line(name_node), target.function)
+        if binding.name in target.names:
+            target.names[binding.name].declarations += 1
         target.names.setdefault(binding.name, binding)
         self.declared.add(name_node.id)
         return target.names[binding.name]
@@ -209,9 +216,11 @@ class _Builder:
         elif kind == "class_declaration" and node.child_by_field_name("name") is not None:
             self.declare(node, scope, node.child_by_field_name("name"), "class")
         elif kind == "import_statement":
+            self.module.module_syntax = True
             for ident in _import_names(node):
                 self.declare(node, self.module_scope, ident, "import")
         elif kind == "export_statement":
+            self.module.module_syntax = True
             self._exports(node)
         for child in node.named_children:
             self.declare_pass(child, scope, function)
@@ -234,6 +243,8 @@ class _Builder:
         self.function_of[node.id] = facts
         if node.type in _DECLARED_FUNCTIONS and name_node is not None:
             facts.binding = self.declare(node, scope, name_node, "function")
+            if not scope.hoist:
+                self.module.block_functions.add(facts.binding.name)
         inner = _Scope(scope, facts, True)
         self.scope_of[node.id] = inner
         if name_node is not None and node.type not in _DECLARED_FUNCTIONS:
@@ -299,6 +310,8 @@ class _Builder:
         name = _text(node)
         binding = scope.lookup(name)
         if binding is None:
+            if name in ("module", "exports"):
+                self.module.commonjs = True
             if name == "arguments":
                 owner = function
                 while owner is not None and owner.is_arrow:
@@ -317,6 +330,8 @@ class _Builder:
         callee = node.child_by_field_name("function")
         name = _text(callee) if callee is not None and callee.type == "identifier" else ""
         binding = scope.lookup(name) if name else None
+        if name == "require" and binding is None:
+            self.module.commonjs = True
         if name == "eval" and binding is None:
             self.module.direct_eval = True
             owner = function
@@ -324,7 +339,7 @@ class _Builder:
                 owner.open_reasons.add("direct_eval")
                 owner = owner.parent
         if function is not None:
-            function.calls.append(Call(name, binding, _line(node), _call_context(node)))
+            function.calls.append(Call(name, binding, _line(node), _call_context(node), node))
 
 
 def _import_names(node: Any) -> List[Any]:
