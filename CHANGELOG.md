@@ -23,9 +23,12 @@ release.
   carry `semantic_findings` and `semantic_coverage` empty and the reports show
   no JS/TS hollow state, as in 3.20, whether or not `[js]` is installed. Installing `[js]` provides the parser; it does
   not turn the checks on. The setting is a boolean validated with the rest of
-  `.slopconfig.yaml`, read by every scan (CLI, MCP, single file, project,
-  snapshot / prove), and part of the measurement fingerprint, so `prove`
-  reports a change of it as `measurement_changed`. Turned on, the checks add
+  the config and read from the config a scan loads (project or single file,
+  CLI or MCP, snapshot / prove). Over MCP, as for every setting,
+  `slop_analyze_*`, `slop_ai_report` and `slop_work_order` load a config only
+  from `config_path`, while `slop_snapshot` / `slop_prove` also read the
+  project's `.slopconfig.yaml`. The setting is part of the measurement
+  fingerprint, so `prove` reports a change of it as `measurement_changed`. Turned on, the checks add
   analysis time to JS/TS scans.
 - Five candidate kinds, each an observation for a person to review, never
   part of the score:

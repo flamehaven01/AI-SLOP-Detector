@@ -5,6 +5,72 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.21.0 — 2026-12-04
+
+### Summary
+
+Hollow-code review for JavaScript and TypeScript, as an experimental feature
+that is off by default. Turned on, JS/TS files get unscored review candidates
+of the kind Python already has: a `catch` or `finally` that reports success
+over a failure, async work not awaited before a success return, an input
+ignored by a function with a constant result, and success without effect.
+When a check cannot decide it says why. Scores and the findings of the
+existing rules do not change, on or off. Details in the
+[Changelog](../CHANGELOG.md).
+
+To try it, install the parser and turn the checks on in `.slopconfig.yaml`
+(installing `[js]` alone does not turn them on):
+
+```yaml
+advanced:
+  js_hollow_enabled: true
+```
+
+```mermaid
+flowchart LR
+    T["JS/TS file<br/>tree-sitter"] --> F["facts of one file<br/>scopes, bindings, calls"]
+    F --> R["four checks"]
+    R --> C["review candidate<br/>not scored"]
+    R --> U["undecided<br/>with the reason"]
+    C --> W["report / work order<br/>prove: HOLD if gone"]
+```
+
+### Verification
+
+- Full test suites on the release candidate pass on Python 3.14 (with the
+  extras) and on Python 3.8 (base install, no parser).
+- 19-repository corpus: with the checks off (the default), every scan result
+  is identical to the 3.20 analysis (with its one later fix) apart from the
+  two JS/TS fields, which are empty; turned on, every result is identical to
+  the result of the checks before they became opt-in.
+- The four checks through every surface (JSON, Markdown, HTML, AI report,
+  work order, snapshot / prove, MCP), on and off; a JS/TS candidate that
+  disappears is held, never counted as fixed, and turning the checks on or
+  off between snapshot and prove is reported as a measurement change.
+- Off, none of the new analysis code runs (counted per call on two projects).
+- Targeted mutation tests of each check: every tested mutant was caught.
+- The wheel and sdist installed in clean Python 3.8 (base) and Python 3.14
+  (`[mcp]`, tree-sitter) environments: the CLI, the fix loop, the MCP server,
+  and the JS/TS checks (off by default; turned on: candidates with tree-sitter,
+  `no_parser` without it).
+
+### Limits
+
+- Usefulness is not established. On the corpus and on four further JS/TS
+  projects the checks raised one candidate, and on review it was not a hidden
+  failure (a handler returning `true` as "handled" after sending an HTTP 400).
+  Detection accuracy was not independently validated.
+- Scope: `input_ignored_with_constant_result` and `success_without_effect`
+  read function declarations only; arrow functions, methods and callers in
+  other files are not covered. Code written mostly with arrow functions gets
+  little from them.
+- Cost: with the checks on, JS/TS scans take noticeably longer (observed on
+  two JS/TS projects; the runs were not controlled enough to publish a
+  figure). JS/TS results are not cached, so the cost recurs on every scan.
+  Off, the default, they do not run.
+
+---
+
 ## v3.20.0 — 2026-12-02
 
 ### Summary
