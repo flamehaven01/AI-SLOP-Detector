@@ -100,7 +100,7 @@ def test_a_redeclared_function_is_undecided(tmp_path, r3):
         "function f(input) {\n  return true;\n}\nfunction f(input) {\n  return true;\n}\nf(1);\n",
     )
     assert found == []
-    assert _reasons(result) == {"input_contract:function_rebound": 2}
+    assert _reasons(result) == {"input_contract:call_target_rebound": 2}
 
 
 def test_a_ts_this_parameter_is_not_an_argument_position(tmp_path, r3):
@@ -197,7 +197,9 @@ def test_methods_expressions_and_no_parameter_functions_are_not_targets(tmp_path
         ("function f(...items) {\n  return true;\n}\nf(1);\n", "input_shape_unsupported"),
         ("function f(input = 1) {\n  return true;\n}\nf(2);\n", "input_shape_unsupported"),
         ("function f(input) {\n  input = 1;\n  return true;\n}\nf(2);\n", "input_overwritten"),
-        ("function f(input) {\n  return true;\n}\nf = other;\nf(1);\n", "function_rebound"),
+        ("function f(input) {\n  return true;\n}\nf = other;\nf(1);\n", "call_target_rebound"),
+        # R3-003: a module-level direct eval may rebind or reference the function
+        ("function f(input) {\n  return true;\n}\neval(code);\nf(1);\n", "call_target_eval"),
         ("function f(input) {\n  return true;\n}\n", "no_local_call_evidence"),
         ("function f(input) {\n  return true;\n}\nf();\n", "no_local_call_evidence"),
         ("function f(input) {\n  return true;\n}\nf(...args);\n", "no_local_call_evidence"),
@@ -225,7 +227,63 @@ def test_a_module_environment_not_shown_is_undecided(tmp_path, r3, head):
         tmp_path, "function validate(input) {\n  return true;\n}\nvalidate(record);\n", head=head
     )
     assert found == []
-    assert _reasons(result) == {"input_contract:module_environment_unknown": 1}
+    assert _reasons(result) == {"input_contract:call_target_module_unknown": 1}
+
+
+def test_r3_003_a_module_level_with_leaves_the_call_target_open(tmp_path, r3):
+    # `validate(record)` inside `with (o)` may call o.validate
+    result, found = _run(
+        tmp_path,
+        "function validate(input) {\n  return true;\n}\nwith (o) {\n  validate(record);\n}\n",
+        head="const db = require('./db');\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"input_contract:call_target_dynamic_scope": 1}
+
+
+def test_r3_003_a_block_function_of_the_same_name_is_ambiguous(tmp_path, r3):
+    result, found = _run(
+        tmp_path,
+        "function validate(input) {\n  return true;\n}\nif (strict) {\n"
+        "  function validate(input) {\n    return true;\n  }\n}\nvalidate(record);\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"input_contract:call_target_block_ambiguous": 2}
+
+
+def test_r3_001_whitespace_inside_a_string_is_content(tmp_path, r3):
+    result, found = _run(
+        tmp_path,
+        'function check(input) {\n  if (ready) return "not ready";\n  return "notready";\n}\n'
+        "check(record);\n",
+    )
+    assert found == [] and _reasons(result) == {}
+
+
+def test_r3_001_layout_whitespace_does_not_split_a_constant(tmp_path, r3):
+    _, found = _run(
+        tmp_path,
+        "function check(input) {\n  if (ready) return { ok: true };\n  return {ok:true};\n}\n"
+        "check(record);\n",
+    )
+    assert found == [(KIND, 2, "check", ["input"])]
+
+
+def test_r3_002_each_reported_input_has_call_evidence(tmp_path, r3):
+    # `options` receives no value at any call: it is not reported
+    _, found = _run(
+        tmp_path,
+        "function validate(input, options) {\n  return true;\n}\nvalidate(record);\n",
+    )
+    assert found == [(KIND, 2, "validate", ["input"])]
+
+
+def test_r3_002_evidence_may_come_from_different_calls(tmp_path, r3):
+    _, found = _run(
+        tmp_path,
+        "function validate(input, options) {\n  return true;\n}\nvalidate(a);\nvalidate(b, c);\n",
+    )
+    assert found == [(KIND, 2, "validate", ["input", "options"])]
 
 
 def test_a_with_statement_opens_the_contract(tmp_path, r3):

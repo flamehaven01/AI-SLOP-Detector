@@ -15,26 +15,28 @@ A candidate needs all of:
   (after-used), not `_`-named, never read as a value (a closure's read is a read; a
   type-only reference is not);
 - a constant result: the body ends in a return, and every return gives the same
-  literal, or the same status-only success object (R1's shape);
-- a local call that passes a value at that position (a spread argument does not show
-  it);
+  literal, or the same status-only success object (R1's shape), compared token by
+  token (layout whitespace is not part of the value; a string's content is);
+- for each reported input, a local call that passes a value at its position (a spread
+  argument does not show it); an ignored input no call passes is not reported;
 - a closed contract, else undecided with the reason: input_contract_open (arguments,
-  direct eval, with), input_shape_unsupported (destructured, default or rest),
-  input_overwritten (the parameter is assigned), function_rebound, exported_api,
+  direct eval, with in the function), input_shape_unsupported (destructured, default
+  or rest), input_overwritten (the parameter is assigned), the call target not
+  established (R2's reasons: call_target_rebound, call_target_block_ambiguous,
+  call_target_eval, call_target_dynamic_scope, call_target_module_unknown; a
+  CommonJS-based candidate states that static assumption), exported_api,
   function_escapes (the function is referenced other than by a direct call: passed
-  as a callback, stored), module_environment_unknown (a top-level function outside
-  module code without a strong CommonJS signal, or with an environment probe; a
-  CommonJS-based candidate states that static assumption), no_local_call_evidence.
+  as a callback, stored), no_local_call_evidence.
 
 The evidence states the observation; it does not assert that the input is owed.
 """
 
 from __future__ import annotations
 
-import re
 from typing import Any, List, Optional, Tuple
 
 from slop_detector.languages.js_facts import Binding, Call, FunctionFacts, ModuleFacts, RuleOutcome
+from slop_detector.languages.js_rule_async import unstable_target
 from slop_detector.languages.js_rule_failure import _object_shape
 from slop_detector.semantic import SemanticFinding
 
@@ -55,11 +57,20 @@ def _ignored_inputs(function: FunctionFacts) -> List[Tuple[int, str, List[Bindin
     ]
 
 
+def _tokens(node: Any, out: List[str]) -> List[str]:
+    """The node's tokens; a string is one token, its content kept as written (R3-001)."""
+    if node.child_count == 0 or node.type in ("string", "template_string"):
+        out.append(node.text.decode("utf-8", "replace"))
+    else:
+        for child in node.children:
+            if child.type != "comment":
+                _tokens(child, out)
+    return out
+
+
 def _constant(value: Any) -> Optional[str]:
-    if value.type in _LITERALS:
-        return re.sub(r"\s+", "", value.text.decode("utf-8", "replace"))
-    if value.type == "object" and _object_shape(value) == "success":
-        return re.sub(r"\s+", "", value.text.decode("utf-8", "replace"))
+    if value.type in _LITERALS or (value.type == "object" and _object_shape(value) == "success"):
+        return " ".join(_tokens(value, []))
     return None
 
 
@@ -88,36 +99,37 @@ def _passes(call: Call, position: int) -> bool:
     return len([a for a in arguments.named_children if a.type != "comment"]) > position
 
 
-def _module_unknown(binding: Binding, facts: ModuleFacts) -> bool:
-    return (
-        binding.owner is None
-        and not facts.module_syntax
-        and (not facts.commonjs_signal or facts.environment_probe)
-    )
+def _evidenced(
+    binding: Binding, ignored: List[Tuple[int, str, List[Binding]]], facts: ModuleFacts
+) -> List[Tuple[int, str, List[Binding]]]:
+    """The ignored positions some local call passes a value at (R3-002)."""
+    calls = [
+        c
+        for c in facts.calls + [c for f in facts.functions for c in f.calls]
+        if c.binding is binding
+    ]
+    return [p for p in ignored if any(_passes(c, p[0]) for c in calls)]
 
 
 def _open_contract(
-    function: FunctionFacts, ignored: List[Tuple[int, str, List[Binding]]], facts: ModuleFacts
+    function: FunctionFacts, reported: List[Tuple[int, str, List[Binding]]], facts: ModuleFacts
 ) -> Optional[str]:
     binding = function.binding
     assert binding is not None
     if function.open_reasons:
         return "input_contract_open"
-    if any(shape != "simple" for _, shape, _ in ignored):
+    if any(shape != "simple" for _, shape, _ in reported):
         return "input_shape_unsupported"
-    if any(b.writes for _, _, group in ignored for b in group):
+    if any(b.writes for _, _, group in reported for b in group):
         return "input_overwritten"
-    if binding.writes or binding.declarations > 1:
-        return "function_rebound"
+    unstable = unstable_target(function.name, binding, facts)  # R3-003, as in R2
+    if unstable is not None:
+        return unstable
     if function.name in facts.exported:
         return "exported_api"
     if binding.reads > binding.call_reads:
         return "function_escapes"
-    if _module_unknown(binding, facts):
-        return "module_environment_unknown"
-    calls = facts.calls + [c for f in facts.functions for c in f.calls]
-    first = ignored[0][0]
-    if not any(c.binding is binding and _passes(c, first) for c in calls):
+    if not reported:
         return "no_local_call_evidence"
     return None
 
@@ -134,11 +146,12 @@ def input_contract(facts: ModuleFacts, content: str) -> RuleOutcome:
         constant = _constant_result(function) if ignored else None
         if constant is None:
             continue  # every input is read, or the result is not shown to be constant
-        reason = _open_contract(function, ignored, facts)
+        reported = _evidenced(function.binding, ignored, facts)
+        reason = _open_contract(function, reported, facts)
         if reason is not None:
             outcome.undecided.append((function, reason))
             continue
-        names = [b.name for _, _, group in ignored for b in group]
+        names = [b.name for _, _, group in reported for b in group]
         assumption = (
             "; assumes a CommonJS module scope from a top-level require or exports "
             "(not a verified runtime)"

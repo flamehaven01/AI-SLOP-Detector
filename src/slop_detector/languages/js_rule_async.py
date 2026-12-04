@@ -45,6 +45,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from slop_detector.languages.js_facts import (
+    Binding,
     Call,
     FunctionFacts,
     ModuleFacts,
@@ -62,13 +63,12 @@ _PROMISE_USE = {
 }
 
 
-def _unstable(call: Call, facts: ModuleFacts) -> Optional[str]:
-    """Why the call's target is not established, or None."""
-    binding = call.binding
-    assert binding is not None
+def unstable_target(name: str, binding: Binding, facts: ModuleFacts) -> Optional[str]:
+    """Why a direct call `name(...)` resolving to `binding` is not established to call
+    that binding's function, or None. Shared by R2 and R3."""
     if binding.writes or binding.declarations > 1:
         return "call_target_rebound"
-    if call.name in facts.block_functions:
+    if name in facts.block_functions:
         return "call_target_block_ambiguous"
     if facts.direct_eval:
         return "call_target_eval"
@@ -129,7 +129,8 @@ def _judge_call(
     """A finding, an undecided reason, or None (nothing claimed)."""
     if call.context in ("awaited", "returned"):
         return None
-    reason = _unstable(call, facts)
+    assert call.binding is not None
+    reason = unstable_target(call.name, call.binding, facts)
     if reason is not None:
         return reason
     if call.context != "statement":
