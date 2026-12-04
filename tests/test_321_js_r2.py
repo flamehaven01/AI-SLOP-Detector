@@ -34,7 +34,7 @@ def _run(tmp_path, body, head=HEAD + PERSIST, name="src/a.js"):
     path = tmp_path / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(head + body, encoding="utf-8")
-    result = JSAnalyzer().analyze(str(path))
+    result = JSAnalyzer(hollow_enabled=True).analyze(str(path))
     found = [(f.kind, f.line, f.function) for f in result.semantic_findings]
     return result, found
 

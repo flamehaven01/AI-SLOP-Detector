@@ -35,7 +35,8 @@ full-fidelity record; the view and the AI report are derived from it.
 3. **Measurement state is always shown, per channel.** `MEASURED`, `SKIPPED`
    or `UNMEASURED`. An `UNMEASURED` channel is shown as "not measured", never
    as "0 findings". A project shows how many files each state covers.
-   With JS/TS files (3.21, `[js]`), the hollow state is also shown per
+   With the JS/TS hollow checks turned on (3.21, experimental,
+   `advanced: {js_hollow_enabled: true}` with `[js]`), the hollow state is also shown per
    language ("By language" in report.md / html, `hollow_by_language` in the
    AI report header). JS/TS test, mock, fixture and generated files are
    `NOT_APPLICABLE` and do not lower the total.

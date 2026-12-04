@@ -396,6 +396,15 @@ class JSAnalyzer:
         "low": 1.0,
     }
 
+    def __init__(self, hollow_enabled: bool = False) -> None:
+        # advanced.js_hollow_enabled (3.21, opt-in): off is the 3.20 output, no channel.
+        self.hollow_enabled = hollow_enabled
+
+    def _hollow(self, root: Any, file_path: str, content: str):
+        if not self.hollow_enabled:
+            return [], {}
+        return hollow_channel(root, file_path, content)
+
     def analyze(self, file_path: str) -> JSFileAnalysis:
         path = Path(file_path)
         content, digest = read_source(file_path)
@@ -453,7 +462,7 @@ class JSAnalyzer:
         pattern_penalty = min(sum(self.SEVERITY_WEIGHTS.get(i.severity, 1.0) for i in issues), 50.0)
         slop_score = round(min(max(0.0, (0.70 - ldr_equiv) * 50) + pattern_penalty, 100.0), 2)
         status = classify_deficit(slop_score).value
-        semantic_findings, semantic_coverage = hollow_channel(root, file_path, content)
+        semantic_findings, semantic_coverage = self._hollow(root, file_path, content)
 
         return JSFileAnalysis(
             file_path=file_path,
@@ -803,7 +812,7 @@ class JSAnalyzer:
             ast_mode=False,
             slop_score=slop_score,
             status=status,
-            semantic_coverage=hollow_channel(None, file_path, content)[1],
+            semantic_coverage=self._hollow(None, file_path, content)[1],
         )
 
     def analyze_directory(

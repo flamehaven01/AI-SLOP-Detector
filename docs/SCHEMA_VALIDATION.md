@@ -47,7 +47,7 @@ number; an integer is accepted where a float is expected.
 | `ignore`, `phantom_import_allowlist` | list of strings |
 | `exceptions.abc_interface` | `enabled`: bool; `penalty_reduction`: float in `[0, 1]` |
 | `exceptions.config_files` | `enabled`: bool; `patterns`: list of strings |
-| `advanced` | bools (`use_radon`, `weighted_analysis`, `analysis_cache_enabled`, `patterns_only`); ints (`exact_topology_ceiling`, `churn_commit_window`, `hotspot_limit`); strings (`analysis_cache_db`, `coverage_data_file`); `topology_mode_above_ceiling` is `deterministic_approximate` or `exact`; `hotspot_weights.*` float >= 0 |
+| `advanced` | bools (`use_radon`, `weighted_analysis`, `analysis_cache_enabled`, `patterns_only`, `js_hollow_enabled`); ints (`exact_topology_ceiling`, `churn_commit_window`, `hotspot_limit`); strings (`analysis_cache_db`, `coverage_data_file`); `topology_mode_above_ceiling` is `deterministic_approximate` or `exact`; `hotspot_weights.*` float >= 0 |
 | `architecture` | `enabled`: bool; `preset`: string; `layers`: list of `{name: str, patterns: [str], can_import?: [str], cannot_import?: [str]}` |
 | `patterns.disabled` | list of strings |
 | `patterns.god_function` | `complexity_threshold`, `lines_threshold`: int >= 1; each `domain_overrides` entry needs `function_pattern` (str) and both thresholds |

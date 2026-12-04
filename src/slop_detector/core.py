@@ -197,7 +197,8 @@ class SlopDetector:
         """The analyzer of a registered language, created on first use (avoids
         import cost when the project has none of its files)."""
         if adapter.name not in self._language_analyzers:
-            self._language_analyzers[adapter.name] = adapter.analyzer()
+            options = adapter.analyzer_options(self.config)
+            self._language_analyzers[adapter.name] = adapter.analyzer(**options)
         return self._language_analyzers[adapter.name]
 
     def _get_js_analyzer(self):

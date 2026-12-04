@@ -58,7 +58,9 @@ language registered without its fields; a direct key read) were all caught.
    analysis mode is reported. When the language's build tool writes sources
    into the project (Cargo's `target/`), list them in `extra_ignore`: they
    are skipped for that language only and listed as excluded in scan
-   coverage.
+   coverage. A setting the analyzer needs from `.slopconfig.yaml` reaches it
+   through `analyzer_options` (the factory's keyword arguments, read from the
+   scan's config; JS/TS passes `js_hollow_enabled` this way).
 3. **Schema fields** the slot test asks for: `ProjectAnalysis`,
    `AgentProjectResponse`, `types.d.ts` (the REST snapshot also keeps a
    language without a declared field, as an extra field); remove the
@@ -92,7 +94,8 @@ language registered without its fields; a direct key read) were all caught.
 ## What an adapter does not get
 
 - Docstring promises are Python-only. The hollow channel covers Python and,
-  since 3.21, JS/TS (its own rules over shared per-file facts, `[js]` only).
+  since 3.21, JS/TS (its own rules over shared per-file facts; experimental,
+  opt-in with `advanced.js_hollow_enabled`, `[js]` only).
   A new adapter reports pattern findings and a score.
 - Locators are lines (with the column, or the order on the line, when one
   rule fires twice on a line): a line shift changes an adapter item's id.

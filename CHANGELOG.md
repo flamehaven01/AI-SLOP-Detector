@@ -9,14 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.21.0] - 2026-12-04
 
-Hollow-code review for JavaScript and TypeScript. With the `[js]` extra
-(tree-sitter), JS/TS files get unscored review candidates of the kind Python
-already has: code that reports success it may not have earned. Scores and
-the findings of the existing rules do not change. Independent accuracy
-validation (labelled precision and recall) is not part of this release.
+Hollow-code review for JavaScript and TypeScript, experimental and off by
+default. Turned on with `advanced: {js_hollow_enabled: true}` and the `[js]`
+extra (tree-sitter), JS/TS files get unscored review candidates of the kind
+Python already has: code that reports success it may not have earned. Scores
+and the findings of the existing rules do not change, on or off. Independent
+accuracy validation (labelled precision and recall) is not part of this
+release.
 
-### JS/TS hollow review candidates (`[js]`)
+### JS/TS hollow review candidates (experimental, opt-in)
 
+- Off by default: with `js_hollow_enabled` unset or `false`, JS/TS file results
+  carry `semantic_findings` and `semantic_coverage` empty and the reports show
+  no JS/TS hollow state, as in 3.20, whether or not `[js]` is installed. Installing `[js]` provides the parser; it does
+  not turn the checks on. The setting is a boolean validated with the rest of
+  `.slopconfig.yaml`, read by every scan (CLI, MCP, single file, project,
+  snapshot / prove), and part of the measurement fingerprint, so `prove`
+  reports a change of it as `measurement_changed`. Turned on, the checks add
+  analysis time to JS/TS scans.
 - Five candidate kinds, each an observation for a person to review, never
   part of the score:
   - `finally_return_hides_failure`: a return in `finally` replaces an error
@@ -47,8 +57,9 @@ validation (labelled precision and recall) is not part of this release.
   covered. A file that does not parse fully is not judged (`UNMEASURED`,
   `parse_error`); test, mock and fixture files and generated files are not
   applicable (`NOT_APPLICABLE`); benchmark files are measured and marked.
-  Without the `[js]` extra the channel does not run (`no_parser`).
-- Each JS/TS file result carries `semantic_findings` and `semantic_coverage`.
+  Turned on without the `[js]` extra the checks cannot run (`UNMEASURED`,
+  `no_parser`).
+- Turned on, `semantic_findings` and `semantic_coverage` of each JS/TS file are filled.
   The AI report header adds `hollow_by_language`, and `report.md` /
   `report.html` add a "By language" line; the existing totals are unchanged.
   The work order groups the new kinds with the hollow and input families.

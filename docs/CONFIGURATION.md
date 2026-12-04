@@ -47,6 +47,9 @@ advanced:
   coverage_data_file: ".coverage"
   # Max number of priority "hotspot" files listed in the report.
   hotspot_limit: 10
+  # JS/TS hollow review candidates (3.21, experimental, unscored). Off by default;
+  # needs the [js] extra, which alone does not turn it on. Adds JS/TS scan time.
+  js_hollow_enabled: false
 
 architecture:
   enabled: false

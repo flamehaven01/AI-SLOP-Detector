@@ -688,6 +688,7 @@ advanced:
   churn_commit_window: 200
   coverage_data_file: ".coverage"
   hotspot_limit: 10
+  js_hollow_enabled: false  # JS/TS hollow review (3.21, experimental); needs [js]
   hotspot_weights:
     deficit: 0.50
     churn: 0.30

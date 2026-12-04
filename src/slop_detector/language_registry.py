@@ -21,7 +21,7 @@ and the issue addresses.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, FrozenSet, List, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -32,19 +32,25 @@ class LanguageSpec:
     label: str  # in human text
     result_key: str  # ProjectAnalysis attribute and JSON key, e.g. "js_file_results"
     extensions: FrozenSet[str]  # lower-case, with the dot
-    analyzer: Callable[[], Any]  # a new analyzer; imported on first use
+    analyzer: Callable[..., Any]  # a new analyzer; imported on first use
     fallback_mode: str  # analysis_modes name when the AST parser was not used
     ast_available: Callable[[], bool]
     fallback_not_measured: Callable[[], Tuple[str, ...]]
     # Ignore patterns for this language's files only (build output of its
     # toolchain); other languages' files under the same paths are analyzed.
     extra_ignore: Tuple[str, ...] = ()
+    # Keyword arguments of the analyzer read from the effective Config (none by default).
+    analyzer_options: Callable[[Any], Dict[str, Any]] = lambda config: {}
 
 
-def _js_analyzer() -> Any:
+def _js_analyzer(hollow_enabled: bool = False) -> Any:
     from slop_detector.languages.js_analyzer import JSAnalyzer
 
-    return JSAnalyzer()
+    return JSAnalyzer(hollow_enabled=hollow_enabled)
+
+
+def _js_options(config: Any) -> Dict[str, Any]:
+    return {"hollow_enabled": config.js_hollow_enabled()}
 
 
 def _js_ast() -> bool:
@@ -105,6 +111,7 @@ LANGUAGES: Tuple[LanguageSpec, ...] = (
         fallback_mode="regex_fallback",
         ast_available=_js_ast,
         fallback_not_measured=_js_not_measured,
+        analyzer_options=_js_options,
     ),
     LanguageSpec(
         name="go",

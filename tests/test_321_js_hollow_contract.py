@@ -30,6 +30,7 @@ pytestmark = pytest.mark.skipif(
     not js_analyzer._TS_AVAILABLE, reason="tree-sitter ([js] extra) is not installed"
 )
 
+ON = "advanced:\n  js_hollow_enabled: true\n"  # the channel is opt-in (3.21)
 _ID = re.compile(r"\bC[0-9a-f]{12}\b")
 JS = (
     "function save(record) {\n"
@@ -57,6 +58,15 @@ def rule(monkeypatch):
     monkeypatch.setattr(js_semantic, "RULES", [_synthetic])
 
 
+def _on_detector(tmp_path):
+    """A detector with the channel turned on (advanced.js_hollow_enabled, off by default),
+    its config outside the scanned project."""
+    from slop_detector.core import SlopDetector
+
+    config = _write(tmp_path, "hollow_on.yaml", ON)
+    return SlopDetector(config_path=str(config), read_only=True)
+
+
 def _write(tmp_path, rel, text):
     path = tmp_path / rel
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -69,21 +79,21 @@ def _write(tmp_path, rel, text):
 
 def test_b1_an_empty_channel_is_not_a_measurement(tmp_path, monkeypatch):
     monkeypatch.setattr(js_semantic, "RULES", [])  # R1 is registered by default since 3.21
-    result = JSAnalyzer().analyze(str(_write(tmp_path, "src/a.js", JS)))
+    result = JSAnalyzer(hollow_enabled=True).analyze(str(_write(tmp_path, "src/a.js", JS)))
     assert result.semantic_coverage == {} and result.semantic_findings == []
     assert result.to_dict()["semantic_coverage"] == {}
 
 
 def test_b1_a_parse_error_leaves_the_whole_file_unjudged(tmp_path, rule):
     broken = JS + "function broken(x) {\n  return x +\n}\n"
-    result = JSAnalyzer().analyze(str(_write(tmp_path, "src/b.js", broken)))
+    result = JSAnalyzer(hollow_enabled=True).analyze(str(_write(tmp_path, "src/b.js", broken)))
     assert result.semantic_coverage == {"state": "UNMEASURED", "reason": "parse_error"}
     assert result.semantic_findings == []  # not even the functions before the error
 
 
 def test_b1_without_a_parser_the_channel_does_not_run(tmp_path, rule, monkeypatch):
     monkeypatch.setattr(js_analyzer, "_TS_AVAILABLE", False)
-    result = JSAnalyzer().analyze(str(_write(tmp_path, "src/a.js", JS)))
+    result = JSAnalyzer(hollow_enabled=True).analyze(str(_write(tmp_path, "src/a.js", JS)))
     assert result.semantic_coverage == {"state": "UNMEASURED", "reason": "no_parser"}
     assert not result.ast_mode
 
@@ -94,7 +104,7 @@ def _in_scan(root, rel, text=JS):
 
     path = _write(root, rel, text)
     with scan_root_scope(root):
-        return JSAnalyzer().analyze(str(path))
+        return JSAnalyzer(hollow_enabled=True).analyze(str(path))
 
 
 @pytest.mark.parametrize(
@@ -134,9 +144,14 @@ def test_b11_a_test_folder_above_the_scan_root_does_not_exclude_the_project(tmp_
 def test_b11_without_a_scan_root_only_the_file_name_counts(tmp_path, rule):
     # a single-file scan: the folders above the file are not the project's
     path = _write(tmp_path / "test", "service.js", JS)
-    assert JSAnalyzer().analyze(str(path)).semantic_coverage["state"] == "MEASURED"
+    assert (
+        JSAnalyzer(hollow_enabled=True).analyze(str(path)).semantic_coverage["state"] == "MEASURED"
+    )
     named = _write(tmp_path / "x", "service.test.js", JS)
-    assert JSAnalyzer().analyze(str(named)).semantic_coverage["reason"] == "test_file"
+    assert (
+        JSAnalyzer(hollow_enabled=True).analyze(str(named)).semantic_coverage["reason"]
+        == "test_file"
+    )
 
 
 def test_b11_a_benchmark_is_measured_and_marked(tmp_path, rule):
@@ -175,8 +190,6 @@ def test_b11_weak_or_late_generated_text_is_not_enough(tmp_path, rule, text):
 
 
 def test_b11_exclusions_are_counted_by_reason(tmp_path, monkeypatch, rule):
-    from slop_detector.core import SlopDetector
-
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     root = tmp_path / "test" / "proj"
@@ -186,7 +199,7 @@ def test_b11_exclusions_are_counted_by_reason(tmp_path, monkeypatch, rule):
     # a test folder below the root that discovery keeps (it drops tests/ folders):
     # told apart from the file name alone only with the scan root
     _write(root, "web/__tests__/b.js", JS)
-    header, _ = _records(SlopDetector(read_only=True).analyze_project(str(root)))
+    header, _ = _records(_on_detector(tmp_path).analyze_project(str(root)))
     js = header["hollow_by_language"]["javascript"]
     assert js["files"] == {"MEASURED": 1, "NOT_APPLICABLE": 3}
     assert js["reasons"] == {"generated_file": 1, "test_file": 2}
@@ -198,7 +211,7 @@ def test_b1_a_rule_that_raises_is_unmeasured_not_clean(tmp_path, monkeypatch):
         raise RuntimeError("defect")
 
     monkeypatch.setattr(js_semantic, "RULES", [broken])
-    result = JSAnalyzer().analyze(str(_write(tmp_path, "src/a.js", JS)))
+    result = JSAnalyzer(hollow_enabled=True).analyze(str(_write(tmp_path, "src/a.js", JS)))
     assert result.semantic_coverage["state"] == "UNMEASURED"
     assert result.semantic_coverage["reason"] == "error"
 
@@ -208,9 +221,9 @@ def test_b1_a_rule_that_raises_is_unmeasured_not_clean(tmp_path, monkeypatch):
 
 def test_b1_candidates_never_reach_the_scored_issues(tmp_path, monkeypatch):
     path = str(_write(tmp_path, "src/a.js", JS))
-    without = JSAnalyzer().analyze(path)
+    without = JSAnalyzer(hollow_enabled=True).analyze(path)
     monkeypatch.setattr(js_semantic, "RULES", [_synthetic])
-    with_rule = JSAnalyzer().analyze(path)
+    with_rule = JSAnalyzer(hollow_enabled=True).analyze(path)
     assert [i.to_dict() for i in with_rule.issues] == [i.to_dict() for i in without.issues]
     assert (with_rule.slop_score, with_rule.status) == (without.slop_score, without.status)
     assert with_rule.semantic_coverage["state"] == "MEASURED"
@@ -218,7 +231,7 @@ def test_b1_candidates_never_reach_the_scored_issues(tmp_path, monkeypatch):
 
 
 def test_b1_each_candidate_is_bound_to_its_line(tmp_path, rule):
-    result = JSAnalyzer().analyze(str(_write(tmp_path, "src/a.js", JS)))
+    result = JSAnalyzer(hollow_enabled=True).analyze(str(_write(tmp_path, "src/a.js", JS)))
     by_name = {f.function: f for f in result.semantic_findings}
     assert by_name["save"].locator == "L1" and by_name["save"].fingerprint
     # load and size share line 6: same fingerprint, told apart by their order
@@ -243,13 +256,12 @@ def _records(result):
 
 def test_b1_one_id_in_every_report(tmp_path, rule, monkeypatch):
     from slop_detector.ai_report_md import render_ai_report_md
-    from slop_detector.core import SlopDetector
     from slop_detector.renderer_html import generate_html_report
     from slop_detector.renderer_markdown import generate_markdown_report
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-    result = SlopDetector(read_only=True).analyze_project(str(_project(tmp_path)))
+    result = _on_detector(tmp_path).analyze_project(str(_project(tmp_path)))
     header, records = _records(result)
     ids = {r["id"] for r in records if r["kind"] == "REVIEW_CANDIDATE" and r["file"] == "web/a.js"}
     assert len(ids) == 3
@@ -264,7 +276,6 @@ def test_b1_one_id_in_every_report(tmp_path, rule, monkeypatch):
 
 
 def test_b1_per_language_states_next_to_the_unchanged_total(tmp_path, monkeypatch, rule):
-    from slop_detector.core import SlopDetector
     from slop_detector.renderer_markdown import generate_markdown_report
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -272,7 +283,7 @@ def test_b1_per_language_states_next_to_the_unchanged_total(tmp_path, monkeypatc
     root = _project(tmp_path)
     _write(root, "web/broken.js", "function f(x) {\n  return x +\n}\n")
     _write(root, "web/a.test.js", JS)
-    result = SlopDetector(read_only=True).analyze_project(str(root))
+    result = _on_detector(tmp_path).analyze_project(str(root))
     header, _ = _records(result)
     by_language = header["hollow_by_language"]
     assert by_language["python"]["state"] == "MEASURED"
@@ -288,26 +299,23 @@ def test_b1_per_language_states_next_to_the_unchanged_total(tmp_path, monkeypatc
 
 
 def test_b1_test_files_alone_do_not_lower_the_total(tmp_path, monkeypatch, rule):
-    from slop_detector.core import SlopDetector
-
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     root = _project(tmp_path)
     _write(root, "web/a.test.js", JS)
-    header, _ = _records(SlopDetector(read_only=True).analyze_project(str(root)))
+    header, _ = _records(_on_detector(tmp_path).analyze_project(str(root)))
     assert header["measurement"]["hollow"] == "MEASURED"
     assert header["hollow_by_language"]["javascript"]["state"] == "MEASURED"
 
 
 def test_b1_a_python_only_report_has_no_new_line(tmp_path, monkeypatch):
-    from slop_detector.core import SlopDetector
     from slop_detector.renderer_markdown import generate_markdown_report
 
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     root = tmp_path / "py"
     _write(root, "app/main.py", "def run(x):\n    return x * 2\n")
-    result = SlopDetector(read_only=True).analyze_project(str(root))
+    result = _on_detector(tmp_path).analyze_project(str(root))
     assert "By language" not in generate_markdown_report(result)
     assert set(_records(result)[0]["hollow_by_language"]) == {"python"}
 
@@ -320,6 +328,7 @@ def loop(tmp_path, monkeypatch, rule):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     root = _project(tmp_path)
+    _write(root, ".slopconfig.yaml", ON)  # snapshot and prove read the project config
     from slop_detector.service.prove import take_snapshot
 
     before = tmp_path / "before.json"
@@ -416,13 +425,11 @@ def test_b13_coverage_counts_functions_unique_undecided_and_events(tmp_path, mon
 
 
 def test_b13_undecided_js_functions_reach_the_report_total(tmp_path, monkeypatch):
-    from slop_detector.core import SlopDetector
-
     monkeypatch.setattr(js_semantic, "RULES", [_synthetic, _undecided_twice])
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     root = tmp_path / "proj"
     _write(root, "web/x.js", "async function a() {}\nfunction c() {}\n")
-    header, _ = _records(SlopDetector(read_only=True).analyze_project(str(root)))
+    header, _ = _records(_on_detector(tmp_path).analyze_project(str(root)))
     assert header["hollow_not_decidable"] == 1
     assert header["hollow_functions"] >= 2  # the JS functions are counted with Python's

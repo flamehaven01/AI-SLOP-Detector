@@ -10,7 +10,7 @@
 <p align="center">
 <b>Detect structural warning signs. Review AI-generated fixes against evidence.</b><br/>
 Local, deterministic static analysis for Python, JavaScript/TypeScript, Go and Rust,<br/>
-with hollow-code review (Python, and JS/TS since 3.21) and an evidence-bound fix loop for developers and AI agents.<br/>
+with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and an evidence-bound fix loop for developers and AI agents.<br/>
 <b>No API key. No model download. No network calls during analysis.</b>
 </p>
 
@@ -55,7 +55,7 @@ and gives every file a 0-100 score (higher = more warning signs). It does not
 tell whether a person or an AI wrote the code; it reports what is in the code.
 
 - **57 rules** across Python (39), JavaScript/TypeScript (8), Go (6) and Rust (4)
-- **Hollow-code review (Python; JS/TS with `[js]`)**: success without effect, inputs never used,
+- **Hollow-code review (Python; JS/TS experimental, opt-in)**: success without effect, inputs never used,
   failure reported as success; review candidates for a person, kept out of the score
 - **Deterministic**: the same input gives byte-identical JSON
 - **Local only**: no API key, no model download, no network call during a scan
@@ -209,10 +209,13 @@ Rule counts come from the pattern registry in [docs/PATTERNS.md](https://github.
 Python files also get **hollow review candidates**: functions that report
 success with no effect, inputs that reach nothing, docstring promises the body
 cannot keep. They are listed for review and never change the score.
-With the `[js]` extra, JS/TS files get them too (3.21): a `catch` or `finally`
-that reports success over a failure, async work not awaited before a success
-return, an ignored input with a constant result, and success without effect.
-Each check reads one file; methods and arrow functions are not covered yet.
+JS/TS files can get them too (3.21, experimental, off by default): a `catch` or
+`finally` that reports success over a failure, async work not awaited before a
+success return, an ignored input with a constant result, and success without
+effect. Turn them on with `advanced: {js_hollow_enabled: true}` in
+`.slopconfig.yaml`; they need the `[js]` extra, and installing it alone does not
+turn them on. Each check reads one file; methods and arrow functions are not
+covered yet, and JS/TS scans take longer with them on.
 
 All 57 rules: [docs/PATTERNS.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md).
 
@@ -229,7 +232,7 @@ flowchart TD
     J --> F
     G --> F
     R --> F
-    P --> H["Hollow review candidates<br/>Python, JS/TS with [js]; not scored"]
+    P --> H["Hollow review candidates<br/>Python; JS/TS opt-in; not scored"]
     J --> H
     F --> S["Project score<br/>weighted by lines of code"]
     S --> O["For people: terminal,<br/>Markdown, HTML/PDF"]
@@ -415,7 +418,7 @@ Linters such as ruff, pylint and ESLint, and platforms such as SonarQube, check 
 | What it adds | How |
 |---|---|
 | Structural warning signs | 57 rules in four languages, each with the file, line, rule and fix |
-| Hollow-code review (Python; JS/TS with `[js]`) | success without effect, inputs never used, failure reported as success; unscored review candidates |
+| Hollow-code review (Python; JS/TS experimental, opt-in) | success without effect, inputs never used, failure reported as success; unscored review candidates |
 | Work orders for AI agents | each item bound to the SHA-256 of the scanned bytes; fixes that only hide a finding are forbidden |
 | Agent counterarguments | ACK / REJECT / UNSURE per item in a verify record |
 | Before and after a fix | `snapshot` and `prove`: `REVIEWABLE` or `HOLD` with the reasons |
@@ -453,6 +456,7 @@ False alarms and misses both help.
 
 | Version | What changed for you |
 |---|---|
+| **v3.21.0** | **Hollow-code review for JS/TS**, experimental and off by default (`advanced: {js_hollow_enabled: true}` with `[js]`): a `catch` or `finally` that reports success over a failure, async work not awaited before a success return, an ignored input with a constant result, and success without effect, as unscored review candidates that say why when they cannot decide. Existing scores and findings are unchanged. Usefulness is not yet established, two of the checks read function declarations only, and JS/TS scans take longer with them on. |
 | **v3.20.0** | **Reliability around the fix loop.** Faster analysis: each Python file is parsed once per analysis (parse calls -64.5% on a 14-repository test corpus, with identical findings at each optimization step; the detection changes below are listed in the changelog). Suppression comments after code are now found on lines with strings, and `hydra` is recognised as provided by `hydra-core`. Untested `--fix` patches are withdrawn and `--gate`, `--governance` and `--emit-leda-yaml` are deprecated. Reports show each item's id; the prove receipt summarizes what changed; `snapshot` / `prove` take `--config`; the VS Code extension adds a read-only **Show Fix Loop** view. Independent accuracy validation is not part of this release. |
 | **v3.19.0** | **The fix loop for agents.** `snapshot` before a fix and `prove` after it tell a real fix from a suppressed, deleted or unmeasured one: the receipt is `REVIEWABLE` or `HOLD` with the reasons, what each reason means and which decision holds which item. An MCP server on the official SDK (`[mcp]`, Python 3.10+) serves the work order, the AI report and the loop as tools and tells the agent their order on connect. `report.md` leads with the findings. The legacy `--fix` is deprecated and no longer damages files. Three edge cases of 3.18.2 are fixed; findings and scores change only where they occur. |
 | **v3.18.2** | Fewer findings that would send an agent to change correct code: `ignored_parameter` understands `locals()` / `vars()`, a well-known import name that is only undeclared is no longer a phantom import, and `explain <rule>` says what the rule checks and when its finding does not apply. |

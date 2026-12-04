@@ -69,6 +69,7 @@ _SCHEMA: Tuple[Any, ...] = (
                 "analysis_cache_enabled": ("bool",),
                 "analysis_cache_db": ("str",),
                 "patterns_only": ("bool",),
+                "js_hollow_enabled": ("bool",),
                 "churn_commit_window": ("int", None),
                 "coverage_data_file": ("str",),
                 "hotspot_limit": ("int", None),
@@ -341,6 +342,7 @@ class Config:
             "analysis_cache_enabled": True,
             "analysis_cache_db": "",
             "patterns_only": False,
+            "js_hollow_enabled": False,
             "churn_commit_window": 200,
             "coverage_data_file": ".coverage",
             "hotspot_limit": 10,
@@ -483,6 +485,11 @@ class Config:
     def patterns_only(self) -> bool:
         """Score pattern findings only: LDR, inflation and DDC are reported but not scored."""
         return bool(self.get("advanced.patterns_only", False))
+
+    def js_hollow_enabled(self) -> bool:
+        """Run the JS/TS hollow channel (experimental, opt-in, unscored). The [js] extra
+        installs the parser it needs; it does not turn the channel on."""
+        return bool(self.get("advanced.js_hollow_enabled", False))
 
     def use_analysis_cache(self) -> bool:
         """Check if repeated-run file analysis cache is enabled."""
