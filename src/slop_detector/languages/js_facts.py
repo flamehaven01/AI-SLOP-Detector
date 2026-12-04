@@ -2,10 +2,11 @@
 
 Read once from the tree the structural analysis parsed, so R1-R4 do not each walk it
 again with their own idea of a name. Two passes over that one tree: the first
-declares every binding in its scope (module, function, block; function declarations
-and `var` hoisted), the second resolves each identifier to the binding its scope
-chain names. A name is a binding, not a string: a parameter `save` is not the module
-function `save`, and a closure's use of an outer parameter is a use of it.
+declares every binding in its scope (module, function, block; `var` hoisted, a
+function declaration bound where it stands), the second resolves each identifier to
+the binding its scope chain names. A name is a binding, not a string: a parameter
+`save` is not the module function `save`, and a closure's use of an outer parameter is
+a use of it. A destructuring or loop-head target is a write, not a read.
 
 What is kept: per binding its reads and writes (a type position is not a value read),
 per function its parameters, local calls with the place the call's value goes, its own
@@ -32,6 +33,9 @@ FUNCTION_TYPES = frozenset(
     }
 )
 _DECLARED_FUNCTIONS = frozenset({"function_declaration", "generator_function_declaration"})
+_REFERENCES = frozenset(
+    {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
+)
 _BLOCKS = frozenset(
     {"statement_block", "for_statement", "for_in_statement", "switch_body", "catch_clause"}
 )
@@ -172,7 +176,10 @@ class _Builder:
 
     # -- pass 1: scopes and bindings ------------------------------------------
     def declare(self, node: Any, scope: _Scope, name_node: Any, kind: str) -> Binding:
-        target = scope.hoisting() if kind in ("var", "function") else scope
+        # a function declaration binds in the scope it stands in: at the top of a
+        # function or module that is the hoisting scope, in a block it is the block
+        # (strict and module code; sloppy-mode Annex B hoisting is not modelled, B12-001)
+        target = scope.hoisting() if kind == "var" else scope
         binding = Binding(_text(name_node), kind, _line(name_node), target.function)
         target.names.setdefault(binding.name, binding)
         self.declared.add(name_node.id)
@@ -195,6 +202,10 @@ class _Builder:
                 if declarator.type == "variable_declarator":
                     for name in _pattern_names(declarator.child_by_field_name("name")):
                         self.declare(node, scope, name, word)
+        elif kind == "for_in_statement" and node.child_by_field_name("kind") is not None:
+            word = _text(node.child_by_field_name("kind"))
+            for name in _pattern_names(node.child_by_field_name("left")):
+                self.declare(node, scope, name, word)
         elif kind == "class_declaration" and node.child_by_field_name("name") is not None:
             self.declare(node, scope, node.child_by_field_name("name"), "class")
         elif kind == "import_statement":
@@ -271,7 +282,7 @@ class _Builder:
         scope = self.scope_of.get(node.id, scope)
         function = self.function_of.get(node.id, function)
         kind = node.type
-        if kind in ("identifier", "shorthand_property_identifier") and node.id not in self.declared:
+        if kind in _REFERENCES and node.id not in self.declared:
             self._reference(node, scope, function)
         elif kind == "call_expression":
             self._call(node, scope, function)
@@ -359,12 +370,37 @@ def _in_type_position(node: Any) -> bool:
     return False
 
 
+# Pattern nodes a target identifier sits in, with the field that leads on to the
+# target (None: any child); a default value (`right`) is read, not written.
+_TARGET_STEPS: Dict[str, Optional[str]] = {
+    "array_pattern": None,
+    "object_pattern": None,
+    "rest_pattern": None,
+    "pair_pattern": "value",
+    "assignment_pattern": "left",
+    "object_assignment_pattern": "left",
+}
+
+
+def _is_target(node: Any) -> bool:
+    """The identifier is written by an assignment or a loop head: `x = v`,
+    `[x] = v`, `({ k: x } = v)`, `for (x of v)` (B12-004)."""
+    child, parent = node, node.parent
+    while parent is not None and parent.type in _TARGET_STEPS:
+        step = _TARGET_STEPS[parent.type]
+        if step is not None and parent.child_by_field_name(step) != child:
+            return False
+        child, parent = parent, parent.parent
+    if parent is None or parent.type not in ("assignment_expression", "for_in_statement"):
+        return False
+    return bool(parent.child_by_field_name("left") == child)
+
+
 def _access(node: Any) -> tuple:
     """(read, write) for an identifier use."""
+    if _is_target(node):
+        return False, True
     parent = node.parent
-    if parent is not None and parent.type == "assignment_expression":
-        if parent.child_by_field_name("left") == node:
-            return False, True
     if parent is not None and parent.type == "augmented_assignment_expression":
         if parent.child_by_field_name("left") == node:
             return True, True

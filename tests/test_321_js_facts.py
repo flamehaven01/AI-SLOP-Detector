@@ -196,3 +196,77 @@ def test_b12_003_a_function_in_a_default_parameter_is_its_own_function():
     assert [(e.kind, e.region) for e in outer.exits] == [("return", "")]
     inner = next(f for f in facts.functions if f.parent is outer)
     assert [(e.kind, e.region) for e in inner.exits] == [("throw", "try"), ("return", "finally")]
+
+
+# --- B12-001: a function declared in a block binds in that block ----------------------
+
+
+def test_b12_001_a_block_function_declaration_binds_in_its_block():
+    facts = _facts(
+        "async function helper() { await io(); }\n"
+        "function outer(x) {\n"
+        "  if (x) {\n"
+        "    function helper() { return 1; }\n"
+        "    helper();\n"
+        "  }\n"
+        "  helper();\n"
+        "}\n"
+    )
+    outer = _fn(facts, "outer")
+    inner_call, outer_call = [c for c in outer.calls if c.name == "helper"]
+    module_helper = facts.functions[0].binding
+    assert inner_call.binding is not module_helper and inner_call.binding.kind == "function"
+    # outside the block the module function is named, not the block's (strict / module
+    # code; sloppy-mode Annex B hoisting is not modelled)
+    assert outer_call.binding is module_helper
+
+
+def test_b12_001_a_top_level_function_declaration_still_hoists():
+    facts = _facts("function main() { helper(); function helper() {} }\n")
+    main = _fn(facts, "main")
+    (call,) = main.calls
+    assert call.binding is _fn(facts, "helper").binding
+
+
+# --- B12-004: assignment targets are writes, not reads ---------------------------------
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "[input] = [123];",
+        "({ input } = other);",
+        "({ key: input } = other);",
+        "[first, ...input] = other;",
+        "for (input of other) {}",
+    ],
+)
+def test_b12_004_a_destructuring_or_loop_target_is_a_write(statement):
+    facts = _facts(f"function update(input, other) {{\n  {statement}\n  return true;\n}}\n")
+    input_ = _param(_fn(facts, "update"), "input")
+    assert (input_.reads, input_.writes) == (0, 1)
+
+
+def test_b12_004_a_default_value_in_a_target_pattern_is_read():
+    facts = _facts("function f(a, b, o) {\n  ({ k: a = b } = o);\n}\n")
+    f = _fn(facts, "f")
+    assert (_param(f, "a").reads, _param(f, "a").writes) == (0, 1)
+    assert (_param(f, "b").reads, _param(f, "b").writes) == (1, 0)
+
+
+def test_b12_004_a_reassigned_function_binding_shows_its_write():
+    facts = _facts(
+        "async function persist(d) { await db.write(d); }\n"
+        "function save(d) {\n  [persist] = [syncReplacement];\n  persist(d);\n  return true;\n}\n"
+    )
+    persist = _fn(facts, "persist").binding
+    (call,) = [c for c in _fn(facts, "save").calls if c.name == "persist"]
+    assert call.binding is persist and persist.writes == 1
+
+
+def test_b12_004_a_loop_head_declaration_is_its_own_binding():
+    facts = _facts(
+        "function f(item, list) {\n  for (const item of list) { use(item); }\n  return 1;\n}\n"
+    )
+    item = _param(_fn(facts, "f"), "item")
+    assert (item.reads, item.writes) == (0, 0)
