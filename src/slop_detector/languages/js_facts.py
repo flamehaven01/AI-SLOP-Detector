@@ -19,7 +19,7 @@ Not built: a control-flow graph, types, other files.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 FUNCTION_TYPES = frozenset(
     {
@@ -65,6 +65,7 @@ class Binding:
     writes: int = 0  # assignments after the declaration
     type_reads: int = 0
     declarations: int = 1  # a second `var` or function declaration rebinds the name
+    call_reads: int = 0  # reads that are the callee of a direct call `name(...)`
 
 
 @dataclass(eq=False)
@@ -100,6 +101,9 @@ class FunctionFacts:
     calls: List[Call] = field(default_factory=list)
     exits: List[Exit] = field(default_factory=list)
     open_reasons: Set[str] = field(default_factory=set)
+    # per parameter position, in declaration order: its shape (simple, destructured,
+    # default, rest, this, other) and the bindings it declares (`params` flattens them)
+    param_positions: List[Tuple[str, List[Binding]]] = field(default_factory=list)
 
 
 @dataclass(eq=False)
@@ -118,6 +122,7 @@ class ModuleFacts:
     # (UMD and the like), so more than one runtime is possible.
     environment_probe: bool = False
     with_scope: bool = False  # a `with` statement: names inside resolve dynamically
+    calls: List[Call] = field(default_factory=list)  # calls outside any function
 
 
 @dataclass
@@ -270,12 +275,15 @@ class _Builder:
         if params is None and node.type == "arrow_function":
             params = node.child_by_field_name("parameter")  # `x => ...`
         if params is not None:
-            names = (
-                _pattern_names(params)
+            parts = (
+                [params]
                 if params.type != "formal_parameters"
-                else [n for child in params.named_children for n in _pattern_names(child)]
+                else [c for c in params.named_children if c.type != "comment"]
             )
-            facts.params = [self.declare(node, inner, n, "param") for n in names]
+            for part in parts:
+                group = [self.declare(node, inner, n, "param") for n in _pattern_names(part)]
+                facts.param_positions.append((_param_shape(part), group))
+                facts.params.extend(group)
             # a function in a default value is its own function (B12-003): declare it, so
             # its returns and throws are not taken as this function's
             self.declare_pass(params, inner, facts)
@@ -350,11 +358,31 @@ class _Builder:
         if _is_direct_eval(callee) and scope.lookup("eval") is None:
             self.module.direct_eval = True
             _open(function, "direct_eval")
-        if function is not None:
-            function.calls.append(Call(name, binding, _line(node), _call_context(node), node))
+        if binding is not None:
+            binding.call_reads += 1
+        call = Call(name, binding, _line(node), _call_context(node), node)
+        (function.calls if function is not None else self.module.calls).append(call)
 
 
 _ENVIRONMENT_NAMES = frozenset({"module", "exports", "define", "require"})
+_PARAM_SHAPES = {
+    "identifier": "simple",
+    "assignment_pattern": "default",
+    "object_pattern": "destructured",
+    "array_pattern": "destructured",
+    "rest_pattern": "rest",
+    "this": "this",
+}
+
+
+def _param_shape(node: Any) -> str:
+    """The shape of one parameter position (TS wraps it in required / optional_parameter,
+    with the default in `value`)."""
+    if node.type in ("required_parameter", "optional_parameter"):
+        if node.child_by_field_name("value") is not None:
+            return "default"
+        node = node.child_by_field_name("pattern")
+    return _PARAM_SHAPES.get(node.type, "other") if node is not None else "other"
 
 
 def _open(function: Optional[FunctionFacts], reason: str) -> None:

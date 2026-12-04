@@ -119,7 +119,8 @@
     "input": {
       "rules": [
         "ignored_parameter",
-        "input_never_used"
+        "input_never_used",
+        "input_ignored_with_constant_result"
       ],
       "question": "Should the value change the result or an effect? ACK: use it or remove it from the signature with its callers; REJECT: the signature is fixed by a caller or protocol (name it)."
     },

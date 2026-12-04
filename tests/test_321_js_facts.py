@@ -369,3 +369,50 @@ def test_b12_002_a_local_of_the_same_name_inside_wins():
     facts = _facts("const h = function f() {\n  const f = 1;\n  return f;\n};\n")
     (expression,) = facts.functions
     assert facts.bindings["h"].reads == 0  # nothing reads h; f resolves inside
+
+
+# --- R3: parameter positions, direct-call reads, module-level calls ---------------------
+
+
+def _positions(fn):
+    return [(shape, [b.name for b in group]) for shape, group in fn.param_positions]
+
+
+def test_r3_parameter_positions_keep_order_and_shape():
+    facts = _facts("function f(a, { b, c }, [d], e = 1, ...g) {}\n")
+    f = _fn(facts, "f")
+    assert _positions(f) == [
+        ("simple", ["a"]),
+        ("destructured", ["b", "c"]),
+        ("destructured", ["d"]),
+        ("default", ["e"]),
+        ("rest", ["g"]),
+    ]
+    assert [p.name for p in f.params] == ["a", "b", "c", "d", "e", "g"]  # unchanged
+
+
+def test_r3_ts_parameter_positions():
+    facts = _facts("function f(this: Window, a?: string, b: number = 1, ...c: T[]) {}\n", ts=True)
+    assert _positions(_fn(facts, "f")) == [
+        ("this", []),
+        ("simple", ["a"]),
+        ("default", ["b"]),
+        ("rest", ["c"]),
+    ]
+
+
+def test_r3_an_arrow_single_parameter_is_one_position():
+    facts = _facts("const f = x => x;\n")
+    assert _positions(facts.functions[0]) == [("simple", ["x"])]
+
+
+def test_r3_a_direct_call_read_is_counted_apart_from_other_reads():
+    facts = _facts("function f() {}\nf();\nconst g = f;\nregister(f);\n")
+    binding = _fn(facts, "f").binding
+    assert (binding.reads, binding.call_reads) == (3, 1)
+
+
+def test_r3_module_level_calls_are_recorded():
+    facts = _facts("function f(x) {}\nf(1);\nfunction g() {\n  f(2);\n}\n")
+    assert [(c.name, c.line) for c in facts.calls] == [("f", 2)]
+    assert [(c.name, c.line) for c in _fn(facts, "g").calls] == [("f", 4)]
