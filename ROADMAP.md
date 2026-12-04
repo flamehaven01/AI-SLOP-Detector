@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-11-29 (v3.19.0)
+> Last updated: 2026-12-04 (v3.21.0)
 
 ## North Star
 
@@ -151,6 +151,16 @@ report keeps saying which reader ran.
 **Acceptance:** replay on real JS/TS repositories, every changed finding read
 in its source, genuine implementations not flagged, and the regex-era false
 alarms not replaced by new ones.
+
+**Status (3.21.0):** shipped as an experimental opt-in, off by default
+(`advanced.js_hollow_enabled`): failure reported as success, success before
+completion, an input ignored with a constant result, and success without
+effect, unscored. Docstring promises are not part of it. Two of the checks
+read function declarations only (no methods or arrow functions), each check
+reads one file, and a file that does not parse is not judged. On the replay
+corpus no existing finding changed; the new checks raised one candidate on
+real code and it was a false alarm, so usefulness is not established yet.
+Wider coverage (arrow functions, methods) and the scan cost come next.
 
 ### v3.22 — Go structural analysis (L0 to L1)
 

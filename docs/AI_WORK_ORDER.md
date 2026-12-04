@@ -181,8 +181,12 @@ the receipt in a file only when it is given `output` (same overwrite rule).
 Both read the project's `.slopconfig.yaml`; `--config FILE` (MCP: `config_path`)
 scans with that file instead, and `SLOP_CONFIG` still wins over both (see
 docs/CONFIGURATION.md). Pass the same config to snapshot and prove: a different
-one makes the receipt `HOLD` with `measurement_changed`. Over MCP the config a
-scan reads, `SLOP_CONFIG` included, must be inside the server's root.
+one makes the receipt `HOLD` with `measurement_changed`. Over MCP,
+`slop_work_order`, `slop_ai_report` and `slop_analyze_*` read a config only
+from `config_path`, not the project's `.slopconfig.yaml`: pass the same
+`config_path` to the work order, snapshot and prove so all of them measure
+alike. Over MCP the config a scan reads, `SLOP_CONFIG` included, must be inside
+the server's root.
 
 Reading the receipt:
 
@@ -198,7 +202,7 @@ Reading the receipt:
   | `HOLD` | `suppressed` | a new suppression comment or `@slop.ignore` covers it, or its function still suppresses the same rule (a suppression moved inside the function cannot be told from a kept one, so a real fix next to one is held too) |
   | `HOLD` | `fp_declared_pending_review` | a new `fp:` declaration covers it; a person decides |
   | `HOLD` | `symbol_removed` | its function or class was deleted or renamed |
-  | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it |
+  | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it; for a JS/TS review candidate, also when its hollow checks did not run on the file now (turned off, no parser, a parse error) |
   | `HOLD` | `file_unchanged` | the finding is gone but its file did not change |
   | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed |
   | `HOLD` | `reworded` / `ambiguous` | the same violation is still there, or which copy went is unknown |

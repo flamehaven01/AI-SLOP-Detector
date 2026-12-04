@@ -267,7 +267,9 @@ a scan reads, `SLOP_CONFIG` included. Tools: `slop_ai_report`,
 `slop_analyze_file`, `slop_analyze_project` and `slop_schema`. On connect the
 server tells the agent that order (work order, snapshot, fix, prove). Since
 3.20 `slop_snapshot` and `slop_prove` take `config_path`; pass the same config
-to the work order, snapshot and prove (`SLOP_CONFIG` wins over it).
+to the work order, snapshot and prove (`SLOP_CONFIG` wins over it). Without
+`config_path` the work order reads no config file, while snapshot and prove
+read the project's `.slopconfig.yaml`.
 
 ---
 

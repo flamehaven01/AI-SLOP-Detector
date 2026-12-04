@@ -50,6 +50,13 @@ core_scoring   core_topology   core_project
 Two channels run beside the pattern and metric channel on each Python file. Neither changes the score or the status band; a failure inside either marks that channel `UNMEASURED` for the file, and the file is still analyzed.
 
 - `semantic.py` (hollow channel): a closed call graph of one module. A function's effect state is `EFFECT_OBSERVED`, `EFFECT_UNKNOWN` or `NO_EFFECT_IN_CLOSED_GRAPH`; only the last can produce a review candidate (`success_without_effect`, `input_never_used`, `failure_reported_as_success`, ...). Calls the graph does not follow are counted with their reason in `semantic_coverage`.
+- JS/TS (3.21, experimental, off unless `advanced.js_hollow_enabled` is true):
+  `languages/js_semantic.py` runs the rules `js_rule_failure.py`,
+  `js_rule_async.py`, `js_rule_input.py` and `js_rule_effect.py` over the facts
+  of one module (`js_facts.py`: scopes, bindings, calls) and fills the same
+  `semantic_findings` / `semantic_coverage` fields on JS/TS file results. It
+  needs the tree-sitter parser (`[js]`); without it the channel is
+  `UNMEASURED` (`no_parser`).
 - `claims.py` and `claim_judge.py` (docstring promises): the first sentence's own action is extracted, then judged against the body as supported, delegated, undecided or contradicted; `claim_findings.py` turns a contradiction into a `claim_without_mechanism` candidate or merges it into an existing finding.
 
 Every report reads one `ReportView` (`report_view.py`) built once from the result; renderers format it and compute nothing of their own:
@@ -63,7 +70,7 @@ What each surface shows: [REPORTS.md](REPORTS.md).
 
 ## Source Scope
 
-The project scanner recognizes Python, JavaScript, TypeScript, and Go. It distinguishes analyzed files from intentionally excluded supported files and known unsupported source files. Build products and dependency trees such as `build`, `dist`, `.tox`, `node_modules`, and `.next` are excluded by default.
+The project scanner recognizes Python, JavaScript, TypeScript, Go and Rust. It distinguishes analyzed files from intentionally excluded supported files and known unsupported source files. Build products and dependency trees such as `build`, `dist`, `.tox`, `node_modules`, and `.next` are excluded by default.
 
 Language support is not a claim of equivalent analysis depth. Python supplies the core metric and pattern path; JS/TS, Go and Rust use language analyzers and are included in the project contract. Inspect `scan_coverage` and language-specific result arrays before treating a project result as complete scope.
 
