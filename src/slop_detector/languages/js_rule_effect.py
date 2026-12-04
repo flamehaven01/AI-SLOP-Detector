@@ -15,10 +15,16 @@ candidate needs all of:
   allowlist: local declarations and assignments, literals, object and array literals,
   resolved identifier reads, `if` / `else`, `!` / `typeof` / `void`, strict equality,
   `&&` / `||` / `??`, the conditional operator, untagged templates without
-  substitutions, TS type syntax). Finding no effect is not enough.
+  substitutions, TS type syntax). Finding no effect is not enough;
+- the work reaches the success: a closed work call runs on every path to a return
+  (before any return, under no branch), and no call cycle is reachable from the
+  function. No effect is not completion: otherwise undecided, conditional_work_call or
+  recursive_call.
 
 A store to a property or item, or to a binding outside the function, is an observed
-effect: no claim. Anything else leaves the effect unknown, undecided with the reason:
+effect: no claim. A compound assignment or update of a local (`+=`, `++`) may run
+valueOf / Symbol.toPrimitive of its value: unsupported_syntax. Anything else leaves
+the effect unknown, undecided with the reason:
 effect_contract_open (arguments, direct eval, with), the call target not established
 (R2's call_target_* reasons), open_call (a call that does not resolve to a same-file,
 non-async function declaration, a member call such as a log line, `new`),
@@ -180,6 +186,8 @@ class _Scan:
         if binding.owner is not self.function:
             self.observed = True  # a binding outside the function: a closure or the module
             return []
+        if node.type != "assignment_expression":  # may run valueOf / Symbol.toPrimitive
+            return self._unknown("unsupported_syntax")
         return [node.child_by_field_name("right")]
 
     def _call(self, node: Any) -> List[Any]:
@@ -238,6 +246,52 @@ def _reports_success(function: FunctionFacts) -> bool:
     )
 
 
+def _recursive(function: FunctionFacts, scans: Dict[FunctionFacts, _Scan]) -> bool:
+    """A call cycle reachable from the function: a success may never be reached."""
+
+    def reach(start: FunctionFacts) -> Set[FunctionFacts]:
+        seen: Set[FunctionFacts] = set()
+        stack = list(scans[start].callees)
+        while stack:
+            current = stack.pop()
+            if current not in seen:
+                seen.add(current)
+                stack.extend(scans[current].callees)
+        return seen
+
+    return any(f in reach(f) for f in {function} | reach(function))
+
+
+def _runs_with_its_statement(node: Any, body: Any) -> Optional[Any]:
+    """The top-level statement holding the node, when no branch above it can skip it."""
+    child, parent = node, node.parent
+    while parent is not None and parent.id != body.id:
+        if parent.type in ("if_statement", "ternary_expression"):
+            if child.id != parent.child_by_field_name("condition").id:
+                return None
+        elif parent.type == "binary_expression":
+            operator = parent.child_by_field_name("operator")
+            right = parent.child_by_field_name("right")
+            if operator is not None and operator.type in ("&&", "||", "??") and child == right:
+                return None
+        child, parent = parent, parent.parent
+    return child if parent is not None else None
+
+
+def _work_reaches_success(function: FunctionFacts, closed: Dict[int, FunctionFacts]) -> bool:
+    """A closed work call that runs on every path to a return: before any return, under
+    no branch. A call that may be skipped is no evidence that the work was done."""
+    body = function.node.child_by_field_name("body")
+    first_return = min(e.node.start_byte for e in function.exits if e.kind == "return")
+    for call in function.calls:
+        if call.binding is None or id(call.binding) not in closed:
+            continue
+        statement = _runs_with_its_statement(call.node, body)
+        if statement is not None and statement.end_byte <= first_return:
+            return True
+    return False
+
+
 def _reason(scan: _Scan) -> str:
     found = scan.reasons or {"unknown_callee"}
     return next(r for r in _REASON_ORDER if r in found)
@@ -253,9 +307,10 @@ def _evidence(callees: List[FunctionFacts], facts: ModuleFacts) -> str:
         else ""
     )
     return (
-        "the function reports success, and every call it makes resolves to same-file "
-        f"functions shown to have no effect ({names}); review whether the work it "
-        "reports was meant to happen" + assumption
+        "the function returns a success value, and every call it makes resolves to "
+        f"same-file functions whose source shows no effect ({names}); read from the "
+        "source, not from a run; review whether the work it reports was meant to happen"
+        + assumption
     )
 
 
@@ -272,6 +327,10 @@ def effect_contract(facts: ModuleFacts, content: str) -> RuleOutcome:
         state = states[function]
         if state == UNKNOWN:
             outcome.undecided.append((function, _reason(scans[function])))
+        elif state == NO_EFFECT and _recursive(function, scans):
+            outcome.undecided.append((function, "recursive_call"))
+        elif state == NO_EFFECT and not _work_reaches_success(function, closed):
+            outcome.undecided.append((function, "conditional_work_call"))
         elif state == NO_EFFECT:
             outcome.findings.append(
                 SemanticFinding(

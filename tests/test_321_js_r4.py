@@ -223,6 +223,90 @@ def test_a_callee_effect_not_shown_is_undecided(tmp_path, r4, callee, reason):
     assert _reasons(result) == {f"effect_contract:{reason}": 1}
 
 
+@pytest.mark.parametrize(
+    "callee_body",
+    [  # a compound assignment or update may run valueOf / Symbol.toPrimitive of its value
+        "  record += 1;\n  return null;\n",
+        "  record *= 2;\n  return null;\n",
+        "  record++;\n  return null;\n",
+        "  let n = record;\n  --n;\n  return null;\n",
+        "  record ||= 1;\n  return null;\n",
+    ],
+)
+def test_r4_001_a_local_compound_assignment_or_update_is_undecided(tmp_path, r4, callee_body):
+    result, found = _run(
+        tmp_path,
+        "function writeRecord(record) {\n" + callee_body + "}\n"
+        "function save(record) {\n  writeRecord(record);\n  return true;\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"effect_contract:unknown_callee": 1}
+
+
+def test_r4_001_an_update_in_the_target_is_undecided(tmp_path, r4):
+    result, found = _run(tmp_path, _save("  let n = 0;\n  n++;\n  writeRecord(record);\n"))
+    assert found == []
+    assert _reasons(result) == {"effect_contract:unsupported_syntax": 1}
+
+
+def test_r4_001_a_compound_store_outside_the_function_is_still_observed(tmp_path, r4):
+    result, found = _run(tmp_path, _save("  record.count++;\n  writeRecord(record);\n"))
+    assert found == [] and _reasons(result) == {}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # the work call never returns: no success is reached through it
+        "function work() {\n  work();\n}\n" "function save() {\n  work();\n  return true;\n}\n",
+        "function a() {\n  b();\n  return null;\n}\nfunction b() {\n  a();\n  return null;\n}\n"
+        "function save() {\n  a();\n  return true;\n}\n",
+        WRITE + "function save(record) {\n  if (record === null) {\n    return { ok: true };\n  }\n"
+        "  save(null);\n  writeRecord(record);\n  return { ok: true };\n}\n",
+    ],
+)
+def test_r4_002_a_recursive_call_relation_is_undecided(tmp_path, r4, body):
+    result, found = _run(tmp_path, body)
+    assert found == []
+    assert _reasons(result) == {"effect_contract:recursive_call": 1}
+
+
+@pytest.mark.parametrize(
+    "work",
+    [
+        "  if (false) {\n    writeRecord(record);\n  }\n",  # demonstrably unreachable
+        "  false && writeRecord(record);\n",
+        "  const r = record ? writeRecord(record) : null;\n",
+        "  if (record === null) {\n    return { ok: true };\n  }\n  writeRecord(record);\n",
+        "  if (record === null) {\n    writeRecord(record);\n  } else {\n    writeRecord(record);\n  }\n",
+    ],
+)
+def test_r4_002_a_work_call_not_on_every_path_to_success_is_undecided(tmp_path, r4, work):
+    result, found = _run(tmp_path, _save(work))
+    assert found == []
+    assert _reasons(result) == {"effect_contract:conditional_work_call": 1}
+
+
+@pytest.mark.parametrize(
+    "work",
+    [
+        "  const row = writeRecord(record);\n",
+        "  writeRecord(record ? record : null);\n",  # a conditional argument, the call runs
+        "  writeRecord(record) && record;\n",  # the left operand always runs
+        "  if (writeRecord(record) === null) {\n    record;\n  }\n",  # so does the condition
+        "  if (record === null) {\n    writeRecord(record);\n  }\n  writeRecord(record);\n",
+    ],
+)
+def test_r4_002_a_work_call_on_every_path_to_success_is_judged(tmp_path, r4, work):
+    _, found = _run(tmp_path, _save(work))
+    assert found == [(KIND, 5, "save", [])]
+
+
+def test_r4_002_the_wording_is_bound_to_the_static_reading(tmp_path, r4):
+    result, _ = _run(tmp_path, _save("  writeRecord(record);\n"))
+    assert "read from the source, not from a run" in result.semantic_findings[0].evidence
+
+
 def test_a_script_callee_is_undecided(tmp_path, r4):
     result, found = _run(tmp_path, _save("  writeRecord(record);\n"), head="")
     assert found == []
