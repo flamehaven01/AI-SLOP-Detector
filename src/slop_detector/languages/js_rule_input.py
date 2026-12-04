@@ -1,10 +1,9 @@
 """R3 of the JS/TS hollow channel: an input ignored by a function with a constant result
 (3.21), unscored review candidates.
 
-Not an unused-parameter linter (typescript-eslint already is one): an unread parameter
-alone is no finding. The rule looks for a function that receives a value, never reads
-it, and answers the same constant whatever it was given, where the file also shows a
-caller passing that value. Python's input_never_used (a value read and then dropped
+Not an unused-parameter linter: an unread parameter alone is no finding. The rule
+looks for a function that receives a value, never reads it, and answers the same
+constant whatever it was given, where the file also shows a caller passing that value. Python's input_never_used (a value read and then dropped
 through module calls) is a different contract; this is its own kind.
 
 Targets: function declarations (not generators) with at least one parameter. Methods,

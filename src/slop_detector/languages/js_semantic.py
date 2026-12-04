@@ -49,7 +49,7 @@ Rule = Callable[[ModuleFacts, str], RuleOutcome]
 # R1-R4 (3.21)
 RULES: List[Rule] = [failure_handling, async_completion, input_contract, effect_contract]
 
-# Test conventions of JS/TS projects (vitest and jest defaults; knip models the same).
+# Test conventions of JS/TS projects (the vitest and jest defaults).
 _TEST_DIR = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/", re.IGNORECASE)
 _TEST_NAME = re.compile(r"\.(test|spec|test-d|spec-d)\.[cm]?[jt]sx?$", re.IGNORECASE)
 _BENCH_NAME = re.compile(r"\.bench\.[cm]?[jt]sx?$", re.IGNORECASE)

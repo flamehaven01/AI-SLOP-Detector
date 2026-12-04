@@ -1,7 +1,7 @@
 """3.21 R3: an input ignored by a function with a constant result (languages/js_rule_input).
 
 Not an unused-parameter linter. A candidate needs all of: a function declaration whose
-trailing parameter (after the last one it reads, typescript-eslint's after-used; not
+trailing parameter (after the last one it reads; not
 `_`-named) is never read as a value; every return gives the same constant (a literal
 or a success-only status object) and the body ends in a return; a local call that
 passes a value at that position; and a closed contract (not exported, not referenced
