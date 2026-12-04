@@ -10,13 +10,13 @@
 <p align="center">
 <b>Detect structural warning signs. Review AI-generated fixes against evidence.</b><br/>
 Local, deterministic static analysis for Python, JavaScript/TypeScript, Go and Rust,<br/>
-with Python hollow-code review and an evidence-bound fix loop for developers and AI agents.<br/>
+with hollow-code review (Python, and JS/TS since 3.21) and an evidence-bound fix loop for developers and AI agents.<br/>
 <b>No API key. No model download. No network calls during analysis.</b>
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.20.0" alt="PyPI version"/></a>
-  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.20.0" alt="npm version"/></a>
+  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.21.0" alt="PyPI version"/></a>
+  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.21.0" alt="npm version"/></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=Flamehaven.vscode-slop-detector"><img src="https://vsmarketplacebadges.dev/version-short/Flamehaven.vscode-slop-detector.svg" alt="VS Code Marketplace version"/></a>
   <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/pyversions/ai-slop-detector.svg" alt="Python versions"/></a>
   <a href="https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md"><img src="https://img.shields.io/badge/languages-Python%20%7C%20JS%2FTS%20%7C%20Go%20%7C%20Rust-informational" alt="Languages: Python, JS/TS, Go, Rust"/></a>
@@ -55,7 +55,7 @@ and gives every file a 0-100 score (higher = more warning signs). It does not
 tell whether a person or an AI wrote the code; it reports what is in the code.
 
 - **57 rules** across Python (39), JavaScript/TypeScript (8), Go (6) and Rust (4)
-- **Hollow-code review (Python)**: success without effect, inputs never used,
+- **Hollow-code review (Python; JS/TS with `[js]`)**: success without effect, inputs never used,
   failure reported as success; review candidates for a person, kept out of the score
 - **Deterministic**: the same input gives byte-identical JSON
 - **Local only**: no API key, no model download, no network call during a scan
@@ -209,6 +209,10 @@ Rule counts come from the pattern registry in [docs/PATTERNS.md](https://github.
 Python files also get **hollow review candidates**: functions that report
 success with no effect, inputs that reach nothing, docstring promises the body
 cannot keep. They are listed for review and never change the score.
+With the `[js]` extra, JS/TS files get them too (3.21): a `catch` or `finally`
+that reports success over a failure, async work not awaited before a success
+return, an ignored input with a constant result, and success without effect.
+Each check reads one file; methods and arrow functions are not covered yet.
 
 All 57 rules: [docs/PATTERNS.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md).
 
@@ -225,7 +229,8 @@ flowchart TD
     J --> F
     G --> F
     R --> F
-    P --> H["Hollow review candidates<br/>Python only, not scored"]
+    P --> H["Hollow review candidates<br/>Python, JS/TS with [js]; not scored"]
+    J --> H
     F --> S["Project score<br/>weighted by lines of code"]
     S --> O["For people: terminal,<br/>Markdown, HTML/PDF"]
     H --> O
@@ -410,7 +415,7 @@ Linters such as ruff, pylint and ESLint, and platforms such as SonarQube, check 
 | What it adds | How |
 |---|---|
 | Structural warning signs | 57 rules in four languages, each with the file, line, rule and fix |
-| Hollow-code review (Python) | success without effect, inputs never used, failure reported as success; unscored review candidates |
+| Hollow-code review (Python; JS/TS with `[js]`) | success without effect, inputs never used, failure reported as success; unscored review candidates |
 | Work orders for AI agents | each item bound to the SHA-256 of the scanned bytes; fixes that only hide a finding are forbidden |
 | Agent counterarguments | ACK / REJECT / UNSURE per item in a verify record |
 | Before and after a fix | `snapshot` and `prove`: `REVIEWABLE` or `HOLD` with the reasons |

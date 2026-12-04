@@ -91,8 +91,9 @@ language registered without its fields; a direct key read) were all caught.
 
 ## What an adapter does not get
 
-- The hollow channel and docstring promises are Python-only. An adapter
-  reports pattern findings and a score.
+- Docstring promises are Python-only. The hollow channel covers Python and,
+  since 3.21, JS/TS (its own rules over shared per-file facts, `[js]` only).
+  A new adapter reports pattern findings and a score.
 - Locators are lines (with the column, or the order on the line, when one
   rule fires twice on a line): a line shift changes an adapter item's id.
 - Inflation and DDC are Python metrics; the CI gate never judges an adapter

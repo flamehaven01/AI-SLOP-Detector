@@ -2,7 +2,7 @@
 
 from typing import Any
 
-__version__ = "3.20.0"
+__version__ = "3.21.0"
 __author__ = "Flamehaven Labs"
 __email__ = "info@flamehaven.space"
 

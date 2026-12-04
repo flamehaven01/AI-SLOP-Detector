@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.21.0] - 2026-12-04
+
+Hollow-code review for JavaScript and TypeScript. With the `[js]` extra
+(tree-sitter), JS/TS files get unscored review candidates of the kind Python
+already has: code that reports success it may not have earned. Scores and
+the findings of the existing rules do not change. Independent accuracy
+validation (labelled precision and recall) is not part of this release.
+
+### JS/TS hollow review candidates (`[js]`)
+
+- Five candidate kinds, each an observation for a person to review, never
+  part of the score:
+  - `finally_return_hides_failure`: a return in `finally` replaces an error
+    thrown in the same `try`.
+  - `failure_reported_as_success`: a `catch` that throws nothing returns
+    `true` (when the function's other answers are `true` too) or a
+    status-only success object such as `{ ok: true }`.
+  - `success_before_completion`: a call to an async function declared in the
+    same file stands as a statement (the Promise is not awaited) and a success
+    return follows in the same block.
+  - `input_ignored_with_constant_result`: a function declaration never reads
+    a parameter, returns the same constant on every path, and a call in the
+    file passes a value at that position.
+  - `success_without_effect`: a function declaration returns success on every
+    path, and every call it makes resolves to same-file functions whose source
+    shows no effect. "No effect" is positive evidence (only constructs known to
+    run no code the file does not show), not an effect that was not found; the
+    work call must run on every path to the return, and a reachable call cycle
+    is not judged.
+- When a check cannot decide, it says why instead of guessing: undecided
+  functions are counted per rule and reason in `semantic_coverage`
+  (for example `effect_contract:open_call` for a call into code the file does
+  not show, `input_contract:exported_api` for an exported function whose
+  callers are elsewhere).
+- Each check reads one file at a time. `input_ignored_with_constant_result`
+  and `success_without_effect` cover function declarations only; methods,
+  arrow functions, function expressions and callers in other files are not
+  covered. A file that does not parse fully is not judged (`UNMEASURED`,
+  `parse_error`); test, mock and fixture files and generated files are not
+  applicable (`NOT_APPLICABLE`); benchmark files are measured and marked.
+  Without the `[js]` extra the channel does not run (`no_parser`).
+- Each JS/TS file result carries `semantic_findings` and `semantic_coverage`.
+  The AI report header adds `hollow_by_language`, and `report.md` /
+  `report.html` add a "By language" line; the existing totals are unchanged.
+  The work order groups the new kinds with the hollow and input families.
+- `snapshot` / `prove`: a JS/TS candidate that is gone after a change is held
+  (`HOLD`, `symbol_unverifiable`), because the function's continuity is not
+  checked; one whose file is no longer measured is held (`not_measured`). A
+  candidate is never certified fixed by its absence.
+
+### Findings
+
+- `lint_escape` reads suppression comments as the tools do: a `noqa` not
+  followed by a colon is bare also with text after it (flake8 and ruff
+  suppress the whole line), and `type: ignore` counts only when the comment
+  starts with it as a whole word (as mypy reads it).
+
+---
+
 ## [3.20.0] - 2026-12-02
 
 Reliability and the people around the fix loop. The same findings come out

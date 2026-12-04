@@ -35,6 +35,10 @@ full-fidelity record; the view and the AI report are derived from it.
 3. **Measurement state is always shown, per channel.** `MEASURED`, `SKIPPED`
    or `UNMEASURED`. An `UNMEASURED` channel is shown as "not measured", never
    as "0 findings". A project shows how many files each state covers.
+   With JS/TS files (3.21, `[js]`), the hollow state is also shown per
+   language ("By language" in report.md / html, `hollow_by_language` in the
+   AI report header). JS/TS test, mock, fixture and generated files are
+   `NOT_APPLICABLE` and do not lower the total.
 4. **UNKNOWN is shown with its denominator.** For the semantic channel:
    functions analyzed, how many reached a definite effect state, how many are
    `EFFECT_UNKNOWN` and the main open-call reasons (`external`, `dynamic`,
@@ -64,7 +68,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
 `examples/demo_project` (since 3.17.0):
 
 ```text
-╭─ AI SLOP Detector 3.20.0 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.21.0 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -121,7 +125,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
   save: --interactive`, is left out when the run already has `--interactive`.
 
 ```text
-╭─ AI SLOP Detector 3.20.0 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.21.0 ────────────────────────────────────────────────────────────────────╮
 │  ✓  Find files  3 files · Python 2 · JS/TS 1                                                 │
 │  ▸  Analyze     ━━━━━━━━━━━━━━━━────────  2/3  store.py                                      │
 │  ·  Score                                                                                    │
