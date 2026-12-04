@@ -129,7 +129,8 @@
         "effect_never_runs",
         "failure_reported_as_success",
         "finally_return_hides_failure",
-        "success_ignores_outcome"
+        "success_ignores_outcome",
+        "success_before_completion"
       ],
       "question": "Does the reported success reflect work that happened? ACK: perform the effect or report the real outcome; REJECT: name the effect the detector could not see (file:line)."
     },
