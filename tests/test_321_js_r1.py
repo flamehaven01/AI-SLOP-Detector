@@ -65,7 +65,7 @@ def test_a_finally_return_hides_a_throw_from_catch(tmp_path, r1):
         "{ ok: true }",
         "{ success: true }",
         "{ status: 'ok' }",
-        '{ status: "success", data }',
+        "{ success: true, status: 'succeeded' }",
     ],
 )
 def test_a_catch_that_answers_success(tmp_path, r1, value):
@@ -213,12 +213,16 @@ def test_r1_is_registered_by_default():
 
 def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path, r1):
     # the other path answers a computed boolean: true is a value of that answer
-    _, found = _run(
+    result, found = _run(
         tmp_path,
         "const isEditable = (rows) => {\n  try {\n    const any = rows.some(Boolean);\n    return !any;\n"
         "  } catch (_error) {\n    // default to editable\n    return true;\n  }\n};\n",
     )
     assert found == []
+    # not shown to be correct either: recorded as undecided, with the reason
+    assert result.semantic_coverage["unknown_reasons"] == {
+        "failure_handling:true_may_be_an_answer": 1
+    }
 
 
 def test_true_is_a_success_claim_when_the_function_only_answers_true(tmp_path, r1):
@@ -228,3 +232,130 @@ def test_true_is_a_success_claim_when_the_function_only_answers_true(tmp_path, r
         "  } catch (e) {\n    return true;\n  }\n}\n",
     )
     assert found == [("failure_reported_as_success", 6, "sync")]
+
+
+# --- R1-001: a statement must be reached, not only placed ------------------------------
+
+
+def _reasons(result):
+    return result.semantic_coverage["unknown_reasons"]
+
+
+def test_r1_001_a_throw_after_a_return_in_try_is_not_reached(tmp_path, r1):
+    result, found = _run(
+        tmp_path,
+        "function run() {\n  try {\n    return 7;\n    throw new Error('failed');\n"
+        "  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"failure_handling:finally_return_without_escaping_throw": 1}
+
+
+def test_r1_001_a_finally_return_after_a_throw_in_finally_is_not_reached(tmp_path, r1):
+    # the finally throws: the error reaches the caller, nothing is hidden
+    _, found = _run(
+        tmp_path,
+        "function run() {\n  try {\n    throw new Error('failed');\n  } finally {\n"
+        "    throw new Error('cleanup failed');\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+
+
+def test_r1_001_a_throw_in_a_statically_false_branch_is_not_reached(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run() {\n  try {\n    if (false) {\n      throw new Error('failed');\n    }\n"
+        "  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+
+
+def test_r1_001_a_throw_in_the_else_of_a_literal_true_is_not_reached(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run() {\n  try {\n    if (true) {\n      work();\n    } else {\n"
+        "      throw new Error('failed');\n    }\n  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+
+
+def test_r1_001_a_throw_after_an_if_else_that_always_returns_is_not_reached(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run(a) {\n  try {\n    if (a) { return 1; } else { return 2; }\n"
+        "    throw new Error('failed');\n  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+
+
+def test_r1_001_a_throw_under_a_real_condition_is_reached(tmp_path, r1):
+    _, found = _run(
+        tmp_path,
+        "function run(bad) {\n  try {\n    if (bad) {\n      throw new Error('failed');\n    }\n"
+        "  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == [("finally_return_hides_failure", 7, "run")]
+
+
+def test_r1_001_a_throw_in_a_loop_is_undecided(tmp_path, r1):
+    # reaching it depends on the loop: not shown by the bounded checks
+    result, found = _run(
+        tmp_path,
+        "function run(items) {\n  try {\n    for (const i of items) { throw i; }\n"
+        "  } finally {\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {"failure_handling:escaping_throw_reach_unknown": 1}
+
+
+def test_r1_001_a_success_return_after_an_if_else_that_returns_in_catch_is_not_reached(
+    tmp_path, r1
+):
+    _, found = _run(
+        tmp_path,
+        "function f(a) {\n  try { work(); } catch (e) {\n"
+        "    if (a) { return null; } else { return null; }\n    return true;\n  }\n}\n",
+    )
+    assert found == []
+
+
+# --- R1-002: a success-shaped value is not yet a hidden failure --------------------------
+
+
+@pytest.mark.parametrize(
+    "value, reason",
+    [
+        ("{ ok: true, ok: false }", "success_shape_unclear"),
+        ("{ status: 'ok', status: code }", "success_shape_unclear"),
+        ("{ ok: true, ...result }", "success_shape_unclear"),
+        ("{ success: true, status: 'failed' }", "success_shape_unclear"),
+        ("{ ok: true, data: cachedData }", "success_shape_with_data"),
+        ('{ status: "success", data }', "success_shape_with_data"),
+    ],
+)
+def test_r1_002_an_unclear_or_recovering_success_shape_is_undecided(tmp_path, r1, value, reason):
+    result, found = _run(
+        tmp_path,
+        f"async function load(data) {{\n  try {{\n    return await fetchRemote();\n  }} catch {{\n"
+        f"    return {value};\n  }}\n}}\n",
+    )
+    assert found == []
+    assert _reasons(result) == {f"failure_handling:{reason}": 1}
+
+
+def test_r1_002_property_names_are_case_sensitive(tmp_path, r1):
+    result, found = _run(
+        tmp_path,
+        "async function load() {\n  try {\n    return await fetchRemote();\n  } catch {\n"
+        "    return { OK: true };\n  }\n}\n",
+    )
+    assert found == [] and _reasons(result) == {}
+
+
+def test_r1_002_the_finding_states_the_observation_not_a_verdict(tmp_path, r1):
+    result, _ = _run(
+        tmp_path,
+        "function save() {\n  try { work(); } catch (e) {\n    return { ok: true };\n  }\n}\n",
+    )
+    (finding,) = result.semantic_findings
+    assert "success-shaped" in finding.evidence and "intentional recovery" in finding.evidence
