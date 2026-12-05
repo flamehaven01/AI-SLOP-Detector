@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-04 (v3.21.0)
+> Last updated: 2026-12-05 (v3.21.0; v3.22 planned)
 
 ## North Star
 
@@ -162,7 +162,40 @@ corpus no existing finding changed; the new checks raised one candidate on
 real code and it was a false alarm, so usefulness is not established yet.
 Wider coverage (arrow functions, methods) and the scan cost come next.
 
-### v3.22 — Go structural analysis (L0 to L1)
+### v3.22 — Semantic utility and contract integrity
+
+Make the JS/TS checks useful on real code, and the agent surfaces consistent,
+before another language is added. Evidence comes first: defects fixed in real
+code are collected and checked against each check's contract before a check is
+widened.
+
+- **One configuration across the MCP tools**: every scanning tool resolves the
+  same effective configuration for the same target, with the existing
+  precedence (`SLOP_CONFIG`, then an explicit `config_path`, then the
+  project's own file) and the server's root boundary. Today the analysis,
+  report and work-order tools read a configuration only when one is passed,
+  while snapshot and prove also read the project's file.
+- **Real cases before rules**: defects fixed in real JS/TS code, with the code
+  before and after the fix, checked against the check contracts; correct
+  implementations that look similar, as controls; cases used during
+  development kept apart from the cases used for the release decision.
+- **Wider function coverage where the cases support it**: arrow functions
+  bound to a stable local name first; function expressions and methods only
+  when measured cases show they matter. Cross-file resolution and a type
+  checker stay out.
+- **Cost**: facts extracted only for code a check reads, JS/TS results reused
+  from the analysis cache when nothing that affects them changed, and lower
+  peak memory, with identical results.
+
+**Acceptance:** every supported form has tests that fail first; coverage is
+published per function form (judged, excluded, undecided); real defects found
+are counted apart from false alarms, each read in its source; cold and warm
+scans give identical results, with time and memory compared under the same
+conditions; the MCP tools agree on the configuration they used; no existing
+finding or score changes. Turning the JS/TS checks on by default is a separate
+decision made on that evidence.
+
+### v3.23 — Go structural analysis (L0 to L1)
 
 Connect tree-sitter-go, which the `[go]` extra already installs, and move the
 applicable Go rules from text to structure (ignored errors, empty functions,
@@ -173,7 +206,7 @@ Type information (go/types) is prepared as a later, optional mode.
 **Acceptance:** the parser path is used for real files, every existing Go
 contract is preserved, and false alarms are compared against the regex reader.
 
-### v3.23 and later — semantic deepening
+### v3.24 and later — semantic deepening
 
 Optional type, symbol, control-flow and effect evidence for JS/TS and Go where
 it measurably improves findings. Rust deepens when there is demand and the
@@ -191,8 +224,10 @@ results published. Not a rule count.
 
 ## Independent validation (first results pending, then every release)
 
-Evaluation data is prepared before the analyzers it will judge, so it cannot be
-chosen to suit them.
+A separate track, not tied to a version. Evaluation data is prepared before
+the analyzers it will judge, so it cannot be chosen to suit them. The protocol,
+labeling guide, data split and scripts can be prepared before the labelers are
+in place; results are published only from labels written by people.
 
 - **Public benchmark**: publication-safe code (permissively licensed public
   repositories chosen for this purpose, and synthetic cases), labels written
