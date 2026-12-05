@@ -372,14 +372,15 @@ def _project_with_broken_slopconfig(root: Path) -> Path:
     return project
 
 
-def test_mcp_does_not_discover_a_project_slopconfig(tmp_path):
+def test_mcp_discovery_rejects_a_broken_project_slopconfig(tmp_path, monkeypatch):
     from slop_detector.mcp.server import _call_tool
 
+    monkeypatch.delenv("SLOP_CONFIG", raising=False)
     project = _project_with_broken_slopconfig(tmp_path)
-    result = _call_tool("slop_analyze_project", {"project_path": str(project)})
-    assert result["isError"] is False
-    result = _call_tool("slop_analyze_file", {"file_path": str(project / "a.py")})
-    assert result["isError"] is False
+    with pytest.raises(Exception, match="invalid configuration"):
+        _call_tool("slop_analyze_project", {"project_path": str(project)})
+    with pytest.raises(Exception, match="invalid configuration"):
+        _call_tool("slop_analyze_file", {"file_path": str(project / "a.py")})
 
 
 def test_api_does_not_discover_a_project_slopconfig(tmp_path):

@@ -180,9 +180,12 @@ def _suppression_entry(f: Any) -> Optional[Dict[str, Any]]:
     return {"ledger": sorted(ledger), "ignored": ignored} if ledger or ignored else None
 
 
-def take_snapshot(target: Path, config_path: Optional[Path] = None) -> Dict[str, Any]:
+def take_snapshot(
+    target: Path, config_path: Optional[Path] = None, config_resolved: bool = False
+) -> Dict[str, Any]:
     """The full, read-only state a later `prove` compares with. `config_path` is the
-    scan's (ScanRequest): SLOP_CONFIG beats it, it beats the project's .slopconfig.yaml."""
+    scan's (ScanRequest): SLOP_CONFIG beats it, it beats the project's .slopconfig.yaml;
+    config_resolved: the caller already chose it (ScanRequest.config_resolved)."""
     from slop_detector.ai_report import build_records, validate
     from slop_detector.core_project import is_parse_error
     from slop_detector.history import measurement_provenance
@@ -193,7 +196,11 @@ def take_snapshot(target: Path, config_path: Optional[Path] = None) -> Dict[str,
     root = Path(target).resolve()
     outcome = ScanService().run(
         ScanRequest(
-            target=root, mode="project", config_path=config_path, writes=WritePolicy.READ_ONLY
+            target=root,
+            mode="project",
+            config_path=config_path,
+            config_resolved=config_resolved,
+            writes=WritePolicy.READ_ONLY,
         )
     )
     result: Any = outcome.result  # a project scan: a ProjectAnalysis
@@ -554,13 +561,14 @@ def prove(
     before_path: Path,
     decisions_path: Optional[Path] = None,
     config_path: Optional[Path] = None,
+    config_resolved: bool = False,
 ) -> Dict[str, Any]:
     """The receipt of a re-scan of `target` (with `config_path`, as take_snapshot)
     against the snapshot at `before_path`."""
     root = Path(target).resolve()
     before = load_snapshot(before_path)
     decisions = load_decisions(decisions_path, before) if decisions_path is not None else None
-    after = take_snapshot(root, config_path)
+    after = take_snapshot(root, config_path, config_resolved)
     if before["inventory"] and not set(before["inventory"]) & set(after["inventory"]):
         raise ProveInputError("the snapshot is of another project (no analyzed file in common)")
     changes = _comparable(before, after)

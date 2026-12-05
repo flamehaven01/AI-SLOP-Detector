@@ -123,7 +123,7 @@ def _tool_result(payload: Dict[str, Any], is_error: bool = False) -> Dict[str, A
 
 
 def _scan(target: Path, mode: str, config_path: Optional[str]) -> Any:
-    """Read-only scan with the explicit config only: no analysis cache, no history.
+    """Read-only scan with the request's resolved config: no analysis cache, no history.
 
     An unsupported language is raised as ScanFailedError; any other failure is
     raised with the underlying error's text.
@@ -132,7 +132,7 @@ def _scan(target: Path, mode: str, config_path: Optional[str]) -> Any:
         target=target,
         mode=mode,
         config_path=Path(config_path) if config_path else None,
-        discover_config=False,
+        config_resolved=True,
         writes=WritePolicy.READ_ONLY,
     )
     try:
@@ -224,13 +224,22 @@ def _work_order(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, An
     return {"content": [{"type": "text", "text": text}], "isError": False}
 
 
-def _project_config_inside(project: Path, root: Optional[Path]) -> None:
-    """The project's own .slopconfig.yaml (read by snapshot and prove) stays inside the root."""
-    from slop_detector.service.policy import CONFIG_FILENAME
+def _effective_config(
+    target: Path, config_path: Optional[str], root: Optional[Path]
+) -> Optional[Path]:
+    """The one config every scan of a request reads (None: defaults), in the scan's order:
+    SLOP_CONFIG (from the working dir), then `config_path`, then the project's
+    .slopconfig.yaml (in the folder, or next to the file). Checked against the root with
+    links resolved; the scan reads exactly this file (ScanRequest.config_resolved)."""
+    from slop_detector.service.policy import resolve_config_path
 
-    config = project / CONFIG_FILENAME
-    if config.exists():
-        _inside(str(config), root)
+    env = os.environ.get("SLOP_CONFIG")
+    if env:
+        return _inside(str(Path(env).resolve()), root)
+    if config_path is not None:
+        return _inside(config_path, root)
+    found = resolve_config_path(target, target.is_dir(), None) if target.exists() else None
+    return _inside(str(Path(found).resolve()), root) if found else None
 
 
 def _config(arguments: Dict[str, Any]) -> Optional[Path]:
@@ -247,13 +256,12 @@ def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]
         return _tool_result(
             {"error": "project_not_found", "project_path": str(project)}, is_error=True
         )
-    _project_config_inside(project, root)
     try:
         check_output(output)
     except ProveInputError as exc:
         return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
     try:
-        snap = take_snapshot(project, _config(arguments))
+        snap = take_snapshot(project, _config(arguments), config_resolved=True)
     except ScanFailedError as exc:
         return _tool_result({"error": exc.kind, "detail": exc.detail}, is_error=True)
     output.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -273,14 +281,13 @@ def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
         return _tool_result(
             {"error": "project_not_found", "project_path": str(project)}, is_error=True
         )
-    _project_config_inside(project, root)
     try:
         if output is not None:
             check_output(output)
     except ProveInputError as exc:
         return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
     try:
-        receipt = prove(project, before, decisions, _config(arguments))
+        receipt = prove(project, before, decisions, _config(arguments), config_resolved=True)
     except ProveInputError as exc:
         return _tool_result({"error": "input_refused", "detail": str(exc)}, is_error=True)
     except ScanFailedError as exc:
@@ -314,12 +321,10 @@ def _call_tool(
     if required not in arguments:
         return _tool_result({"error": f"missing_{required}"}, is_error=True)
     try:
-        env = os.environ.get("SLOP_CONFIG")
-        if env:  # the config every scan reads (it wins over config_path), from the working dir
-            _inside(str(Path(env).resolve()), root)
-        config = _inside(arguments.get("config_path"), root)
-        if config is not None:  # read the file that was checked, not one beside the working dir
-            arguments = dict(arguments, config_path=str(config))
+        target = _inside(arguments[required], root)
+        config = _effective_config(target, arguments.get("config_path"), root)
+        # Every handler scans with exactly this file (or defaults): the one that was checked.
+        arguments = dict(arguments, config_path=str(config) if config is not None else None)
         return handler(arguments, root)
     except _OutsideRootError as exc:
         return _tool_result(

@@ -142,6 +142,7 @@ class SlopDetector:
         config_path: Optional[str] = None,
         model_path: Optional[str] = None,
         read_only: bool = False,
+        read_environment: bool = True,
     ):
         """Initialize detector with config.
 
@@ -151,8 +152,9 @@ class SlopDetector:
                          without it no model is read and ML scoring is disabled.
             read_only:   Build no analysis cache (not even an empty database), so the
                          detector creates and changes none of its own state.
+            read_environment: False when the caller already applied SLOP_CONFIG.
         """
-        self.config = Config(config_path)
+        self.config = Config(config_path, read_environment)
         self.ldr_calc = LDRCalculator(self.config)
         self.inflation_calc = InflationCalculator(self.config)
         self.ddc_calc = DDCCalculator(self.config)

@@ -57,6 +57,9 @@ class ScanRequest:
     mode: str = "auto"
     config_path: Optional[Path] = None
     discover_config: bool = True  # .slopconfig.yaml in the project root / next to the file
+    # config_path (None: defaults) was already chosen with SLOP_CONFIG and discovery
+    # applied (the MCP server): read exactly it, neither SLOP_CONFIG nor discovery again.
+    config_resolved: bool = False
     include_tests: bool = False
     patterns_only: bool = False
     disabled_patterns: Tuple[str, ...] = ()
@@ -122,6 +125,17 @@ class _ObserverFailedError(Exception):
     pass
 
 
+def _config_path(request: ScanRequest, target: Path, project: bool) -> Optional[str]:
+    """The config file the scan reads (None: defaults; SLOP_CONFIG is applied in Config
+    unless the request's config was already resolved)."""
+    explicit = str(request.config_path) if request.config_path is not None else None
+    if request.config_resolved:
+        return explicit
+    if explicit is not None or request.discover_config:
+        return resolve_config_path(target, project, explicit)
+    return None
+
+
 def _deliver_quietly(on_event: Optional[ScanObserver], event: ScanEvent) -> None:
     """A terminal event: the scan is over, so a UI error here is only logged."""
     if on_event is None:
@@ -161,12 +175,7 @@ class ScanService:
                 "the quarantine gate writes its database; not allowed read-only",
                 "request",
             )
-        explicit = str(request.config_path) if request.config_path is not None else None
-        config_path = (
-            resolve_config_path(target, project, explicit)
-            if explicit is not None or request.discover_config
-            else None
-        )
+        config_path = _config_path(request, target, project)
         # Setup before the target check: a config error is reported first (CLI order).
         detector = self._build_detector(request, config_path, read_only)
         if not target.exists():
@@ -231,7 +240,11 @@ class ScanService:
         request: ScanRequest, config_path: Optional[str], read_only: bool
     ) -> SlopDetector:
         try:
-            detector = SlopDetector(config_path=config_path, read_only=read_only)
+            detector = SlopDetector(
+                config_path=config_path,
+                read_only=read_only,
+                read_environment=not request.config_resolved,
+            )
         except ConfigError as exc:
             raise ScanFailedError("config", str(exc), "setup") from None
         except Exception as exc:

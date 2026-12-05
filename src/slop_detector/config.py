@@ -368,15 +368,18 @@ class Config:
         },
     }
 
-    def __init__(self, config_path: Optional[str] = None):
-        """Initialize config from file or use defaults."""
+    def __init__(self, config_path: Optional[str] = None, read_environment: bool = True):
+        """Initialize config from file or use defaults.
+
+        read_environment=False: the caller already applied SLOP_CONFIG when it chose
+        `config_path` (the MCP server), so the file read is exactly that one."""
         # Runtime CLI overrides must not mutate nested default lists/dicts shared
         # by future detector instances in the same process.
         self.config: Dict[str, Any] = deepcopy(self.DEFAULT_CONFIG)
 
         # SLOP_CONFIG wins over config_path. A named file that cannot be used
         # stops here: running on defaults would not be the requested config.
-        env_config = os.getenv("SLOP_CONFIG")
+        env_config = os.getenv("SLOP_CONFIG") if read_environment else None
         if env_config:
             if not Path(env_config).is_file():
                 raise ConfigError(f"SLOP_CONFIG={env_config}: config file not found")

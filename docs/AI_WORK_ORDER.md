@@ -181,12 +181,13 @@ the receipt in a file only when it is given `output` (same overwrite rule).
 Both read the project's `.slopconfig.yaml`; `--config FILE` (MCP: `config_path`)
 scans with that file instead, and `SLOP_CONFIG` still wins over both (see
 docs/CONFIGURATION.md). Pass the same config to snapshot and prove: a different
-one makes the receipt `HOLD` with `measurement_changed`. Over MCP,
-`slop_work_order`, `slop_ai_report` and `slop_analyze_*` read a config only
-from `config_path`, not the project's `.slopconfig.yaml`: pass the same
-`config_path` to the work order, snapshot and prove so all of them measure
-alike. Over MCP the config a scan reads, `SLOP_CONFIG` included, must be inside
-the server's root.
+one makes the receipt `HOLD` with `measurement_changed`. Over MCP every
+scanning tool (`slop_work_order`, `slop_ai_report`, `slop_analyze_*`,
+`slop_snapshot`, `slop_prove`) reads the same config in that order (since 3.22;
+on an older server the work order, AI report and analyze tools read a config
+only from `config_path`, so pass the same one to all of them). Over MCP the
+config a scan reads, `SLOP_CONFIG` and a discovered `.slopconfig.yaml`
+included, must be inside the server's root, links resolved.
 
 Reading the receipt:
 
