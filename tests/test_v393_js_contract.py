@@ -55,6 +55,19 @@ def test_json_js_stdout_is_one_json_document(tmp_path, capsys):
     assert [Path(f["file_path"]).name for f in payload["js_file_results"]] == ["app.js"]
 
 
+def test_ai_report_js_stdout_is_only_records(tmp_path, capsys):
+    root = _project(tmp_path)
+    assert main([str(root), "--format", "ai", "--js", "--no-history", "--read-only"]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert [json.loads(line)["record"] for line in lines][0] == "header"
+
+
+def test_ai_work_order_js_stdout_is_only_the_work_order(tmp_path, capsys):
+    root = _project(tmp_path)
+    assert main([str(root), "--format", "ai-md", "--js", "--no-history", "--read-only"]) == 0
+    assert "[JS/TS Analysis]" not in capsys.readouterr().out
+
+
 def test_json_js_without_js_files_is_one_json_document(tmp_path, capsys):
     root = _project(tmp_path, with_js=False)
     assert main([str(root), "--json", "--js", "--no-history"]) == 0

@@ -237,9 +237,10 @@ def run_optional_features(args, result) -> None:
         _run_gate(result)
     if getattr(args, "fix", False):
         _run_autofix(result, dry_run=getattr(args, "dry_run", True))
-    # JSON output already carries the project's JS/TS results; a text block
-    # after it would make stdout invalid JSON.
-    if getattr(args, "js", False) and not getattr(args, "json", False):
+    # JSON and the AI report (records or work order) already carry the project's
+    # JS/TS results; a text block after them would break the structured stdout.
+    structured = getattr(args, "json", False) or getattr(args, "ai", False)
+    if getattr(args, "js", False) and not structured:
         _run_js_analysis(args.path, result)
     if getattr(args, "cross_file", False) and hasattr(result, "project_path"):
         _run_cross_file(result)
