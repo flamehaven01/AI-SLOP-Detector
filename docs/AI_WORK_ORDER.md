@@ -241,6 +241,9 @@ For each item, `prove_state` compares the item before and after:
 
 - `HOLD` when the item's symbol is gone, the match is ambiguous, or its
   `cause_key` is still there as often as before (the violation was reworded).
+  Copies of one line told apart only by their order (a locator ending in
+  `#2`) are numbered again when one goes, so while copies are left, which one
+  went is not known and a missing copy is `HOLD`.
 - `PERSISTS` when its id is still there, or its `semantic_key` appears under
   another id as often as before (the code moved; a locator is an address in
   one snapshot).

@@ -7,7 +7,9 @@ was built from (never from a later read of the file).
 - `locator`: the address of the finding in this snapshot's AST, relative to
   the symbol: the path of the innermost statement or handler holding the line
   (`body[2]/handlers[0]`). A decorator line is addressed by the definition it
-  decorates (`body[1]/decorator_list[0]`). A comment is not an AST node: a comment line is
+  decorates (`body[1]/decorator_list[0]`). Equal findings on different lines
+  of one statement or decorator add their order in it (`body[1]#2`).
+  A comment is not an AST node: a comment line is
   addressed by the statement after it in its block (`~before`) or, at the end
   of a block, the statement before it (`~after`), with the number of comment
   lines between them. Blank lines and comments elsewhere leave it unchanged;
@@ -190,6 +192,35 @@ def locate(findings: List[Any], tree: ast.AST, content: str, name_symbol: bool =
         finding.locator = (
             "" if at_def else _locator(holder[3] if holder else tree, index, line, lines)
         )
+    _tell_apart_lines(findings)
+
+
+def _shared_id_key(finding: Any) -> Tuple[Any, ...]:
+    """The parts of the item id a finding has at scan time: a pattern issue's
+    rule, symbol and subject, or a semantic finding's kind, function and inputs
+    (report_view builds the item from those), the line text and the locator."""
+    if hasattr(finding, "pattern_id"):
+        what = (finding.pattern_id, finding.symbol, finding.subject)
+    else:
+        what = (finding.kind, finding.function, tuple(finding.inputs))
+    return what + (finding.fingerprint, finding.locator)
+
+
+def _tell_apart_lines(findings: List[Any]) -> None:
+    """Findings of one rule with the same symbol, subject, line text and
+    locator on different lines of one statement or decorator (a call whose
+    arguments repeat `"x",  # type: ignore`) get their order inside it
+    (`body[1]#2`). A finding no other shares keeps its locator; findings on one
+    line are left alone, so a duplicate is still refused."""
+    groups: Dict[Tuple[Any, ...], List[Any]] = {}
+    for finding in findings:
+        groups.setdefault(_shared_id_key(finding), []).append(finding)
+    for group in groups.values():
+        lines = [int(f.line or 0) for f in group]
+        if len(group) < 2 or len(set(lines)) != len(group):
+            continue
+        for order, finding in enumerate(sorted(group, key=lambda f: int(f.line or 0)), 1):
+            finding.locator = f"{finding.locator or ''}#{order}"
 
 
 def read_source(path: str) -> Tuple[str, str]:

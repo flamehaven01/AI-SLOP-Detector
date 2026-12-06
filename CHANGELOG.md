@@ -23,13 +23,21 @@ with "the AI report has two items with one id". Both defects date from 3.14.0.
   same text in one class or module (for example `@property  # type: ignore`
   on two methods) got the same id. A decorator line is now addressed by the
   definition it decorates and its place among that definition's decorators.
-  Findings, severities and scores do not change. The id of a finding on a
-  decorator line changes once; `prove` against a 3.22.0 snapshot reports
+- Finding ids on equal lines inside one statement or decorator: two findings
+  of one rule on lines with the same text inside one call or decorator (an
+  argument list that repeats `"x",  # type: ignore`) got the same id. They now
+  carry their order inside it (`#1`, `#2`). A finding that shares its id with
+  no other keeps it; two findings on one line are still refused as a
+  duplicate. When one of several such copies goes and others are left, the
+  rest are numbered again, so `prove` holds the missing one (`HOLD`) instead
+  of naming it a fix; when every copy is gone each is a fix candidate.
+- For both id fixes: findings, severities and scores do not change. The id of
+  an affected finding changes once; `prove` against a 3.22.0 snapshot reports
   `measurement_changed` and never reads the changed id as a fix.
 
 ### Changed
 
-- The analysis cache key is `analysis-cache-v58`: results cached by 3.22.0
+- The analysis cache key is `analysis-cache-v59`: results cached by 3.22.0
   are analyzed again, not reused.
 
 ## [3.22.0] - 2026-12-06

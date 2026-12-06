@@ -12,7 +12,11 @@ scope (`@computed_field  # type: ignore` on two methods) got one id. A
 decorator line is now addressed by its decorated definition's path in the
 enclosing scope and its index in `decorator_list`.
 
-The duplicate-id refusal stays: it is what found both.
+D-2R: equal findings on different lines with the same text inside one
+statement or decorator shared its address and so one id; they now carry their
+order inside it (`#1`, `#2`), and only they do.
+
+The duplicate-id refusal stays: it is what found them.
 """
 
 import ast
@@ -244,3 +248,121 @@ def test_a_finding_on_a_statement_line_keeps_its_statement_locator(tmp_path):
         (2, "body[0]"),
         (4, "body[1]/decorator_list[0]"),
     ]
+
+
+# ------------------------------- D-2R equal lines inside one statement or decorator
+
+REPEATED_IN_DECORATOR = (
+    "def register(*a):\n    return lambda f: f\n\n\n"
+    "@register(\n"
+    '    "x",  # type: ignore\n'
+    '    "x",  # type: ignore\n'
+    ")\n"
+    "def example():\n    return 1\n"
+)
+REPEATED_IN_STATEMENT = (
+    "def f(*a):\n    return a\n\n\n"
+    "value = f(\n"
+    '    "x",  # type: ignore\n'
+    '    "x",  # type: ignore\n'
+    ")\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source, locators",
+    [
+        (REPEATED_IN_DECORATOR, ["body[1]/decorator_list[0]#1", "body[1]/decorator_list[0]#2"]),
+        (REPEATED_IN_STATEMENT, ["body[1]#1", "body[1]#2"]),
+    ],
+)
+def test_equal_lines_inside_one_decorator_or_statement_get_their_order(tmp_path, source, locators):
+    _project(tmp_path, source)
+    found = _escape_ids(tmp_path)
+    assert [loc for _l, loc, _i in found] == locators
+    assert len({i for _l, _loc, i in found}) == 2
+    render_ai_report(SlopDetector(read_only=True).analyze_project(str(tmp_path)))
+    take_snapshot(tmp_path)
+
+
+def test_order_is_added_only_where_findings_would_share_an_id():
+    from slop_detector.finding_identity import _tell_apart_lines
+
+    class F:
+        def __init__(self, line, locator, fingerprint="t", pattern_id="lint_escape"):
+            self.line, self.locator, self.fingerprint = line, locator, fingerprint
+            self.pattern_id, self.symbol, self.subject = pattern_id, "<module>", None
+
+    alone = F(3, "body[0]")
+    other_text = F(4, "body[0]", fingerprint="u")
+    other_rule = F(5, "body[0]", pattern_id="dead_code")
+    same_line = [F(9, "body[2]"), F(9, "body[2]")]
+    findings = [alone, other_text, other_rule] + same_line
+    _tell_apart_lines(findings)
+    assert [f.locator for f in findings] == ["body[0]", "body[0]", "body[0]", "body[2]", "body[2]"]
+
+
+def test_semantic_findings_are_told_apart_by_their_own_fields():
+    from slop_detector.finding_identity import _tell_apart_lines
+    from slop_detector.semantic import SemanticFinding
+
+    def finding(line, inputs):
+        return SemanticFinding(
+            function="f",
+            kind="ignored_input",
+            line=line,
+            inputs=inputs,
+            fingerprint="t",
+            locator="body[0]",
+        )
+
+    equal = [finding(4, ["a"]), finding(5, ["a"])]
+    other_input = [finding(7, ["a"]), finding(8, ["b"])]
+    _tell_apart_lines(equal)
+    _tell_apart_lines(other_input)
+    assert [f.locator for f in equal] == ["body[0]#1", "body[0]#2"]
+    assert [f.locator for f in other_input] == ["body[0]", "body[0]"]
+
+
+def test_a_module_with_semantic_findings_is_analyzed():
+    root = Path(__file__).resolve().parents[1] / "examples" / "demo_project" / "orders" / "store.py"
+    result = SlopDetector(read_only=True).analyze_file(str(root))
+    assert result.semantic_findings
+    assert not result.pattern_errors
+
+
+# ------------------------- prove when copies are told apart only by their order
+
+THREE_EQUAL = (
+    "def f(*a):\n    return a\n\n\n"
+    "value = f(\n"
+    '    "x",  # type: ignore\n'
+    '    "x",  # type: ignore\n'
+    '    "x",  # type: ignore\n'
+    ")\n"
+)
+
+
+def _prove_states(tmp_path, after_text):
+    from slop_detector.service.prove import prove
+
+    path = _project(tmp_path, THREE_EQUAL)
+    before = tmp_path / "before.json"
+    before.write_text(__import__("json").dumps(take_snapshot(tmp_path)), encoding="utf-8")
+    path.write_text(after_text, encoding="utf-8")
+    receipt = prove(tmp_path, before)
+    return sorted(i["state"] for i in receipt["items"] if i["rule"] == "lint_escape")
+
+
+@pytest.mark.parametrize("removed", [0, 1, 2])
+def test_one_of_three_equal_copies_removed_is_never_a_fix_of_a_named_copy(tmp_path, removed):
+    lines = THREE_EQUAL.splitlines(keepends=True)
+    lines[5 + removed] = '    "x",\n'
+    states = _prove_states(tmp_path, "".join(lines))
+    assert "FIXED_CANDIDATE" not in states
+    assert "HOLD" in states
+
+
+def test_every_equal_copy_removed_is_a_fix_candidate(tmp_path):
+    states = _prove_states(tmp_path, THREE_EQUAL.replace("  # type: ignore", ""))
+    assert states == ["FIXED_CANDIDATE"] * 3

@@ -309,12 +309,20 @@ def prove_state(
     same_text = _left(before, after, item_id, "semantic_key")
     if same_text in ("PERSISTS", "HOLD"):
         return same_text
+    if same_text is not None and "#" in _locator_of(before, item_id):
+        # Copies told apart only by their order are numbered again after one goes,
+        # so which copy went is not known.
+        return "HOLD"
     # Fewer (or no) copies of the text: provisional until the cause agrees
     # (FH-WO-006: a reworded twin keeps the cause at its count).
     same_cause = _left(before, after, item_id, "cause_key")
     if same_cause is None or same_cause == "FIXED_CANDIDATE":
         return "FIXED_CANDIDATE"
     return "HOLD"  # the cause is left as often as before (reworded), or the match is ambiguous
+
+
+def _locator_of(records: List[Dict[str, Any]], item_id: str) -> str:
+    return next(r.get("locator") or "" for r in records if r["id"] == item_id)
 
 
 def _left(
