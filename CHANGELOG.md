@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.22.1] - 2026-12-06
+
+Two fixes for projects the AI report, the work order and `snapshot` refused
+with "the AI report has two items with one id". Both defects date from 3.14.0.
+
+### Fixed
+
+- `dead_code`: a statement after `raise` or `return` inside an `except`
+  handler was reported twice, so its penalty counted twice and the two
+  findings shared one id. It is now one finding. The score of a file with
+  such a statement goes down where the pattern penalty is not already at its
+  cap.
+- Finding ids on decorator lines: two findings on decorator lines with the
+  same text in one class or module (for example `@property  # type: ignore`
+  on two methods) got the same id. A decorator line is now addressed by the
+  definition it decorates and its place among that definition's decorators.
+  Findings, severities and scores do not change. The id of a finding on a
+  decorator line changes once; `prove` against a 3.22.0 snapshot reports
+  `measurement_changed` and never reads the changed id as a fix.
+
+### Changed
+
+- The analysis cache key is `analysis-cache-v58`: results cached by 3.22.0
+  are analyzed again, not reused.
+
 ## [3.22.0] - 2026-12-06
 
 One config per MCP request, a cache for JS/TS results, and a clean structured
