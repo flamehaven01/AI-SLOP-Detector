@@ -666,20 +666,25 @@ class SlopDetector:
         if not files:
             return []
         analyzer = self._get_language_analyzer(adapter)
+        writes = self._cache_writes(adapter)
 
         def analyze(fp: Path) -> Any:
             # the scan root, so a file's role (test, generated) is read below it
             with scan_root_scope(project_path_obj):
-                return analyzer.analyze(str(fp))
+                return self._analyze_source(adapter, analyzer, str(fp), writes)
 
-        results = self._analyze_each(
-            files,
-            analyze,
-            adapter.name,
-            project_path_obj,
-            failures,
-            progress,
-        )
+        try:
+            results = self._analyze_each(
+                files,
+                analyze,
+                adapter.name,
+                project_path_obj,
+                failures,
+                progress,
+            )
+        finally:  # results already computed are stored, also when the scan ends early
+            if writes is not None:
+                writes.flush()
         # A detail for --verbose: the summary already says how many files it read.
         unit = "file" if len(results) == 1 else "files"
         logger.debug(f"Analyzed {len(results)} {adapter.label} {unit}")
@@ -698,7 +703,34 @@ class SlopDetector:
 
     def analyze_language_file(self, adapter: registry.LanguageSpec, file_path: str):
         """Analyze one file of a registered language."""
-        return self._get_language_analyzer(adapter).analyze(file_path)
+        writes = self._cache_writes(adapter)
+        try:
+            return self._analyze_source(
+                adapter, self._get_language_analyzer(adapter), file_path, writes
+            )
+        finally:
+            if writes is not None:
+                writes.flush()
+
+    def _cache_writes(self, adapter: registry.LanguageSpec) -> Any:
+        """Pending cache writes of a cached language (JS/TS), or None (no cache: read-only,
+        disabled, or a language whose results are not cached)."""
+        if self._analysis_cache is None or adapter.name != "javascript":
+            return None
+        from slop_detector.languages import js_cache
+
+        return js_cache.PendingWrites(self._analysis_cache)
+
+    def _analyze_source(
+        self, adapter: registry.LanguageSpec, analyzer: Any, file_path: str, writes: Any
+    ):
+        """One file through its analyzer; a JS/TS result comes from the analysis cache
+        when it is the same result (languages.js_cache), a new one goes to `writes`."""
+        if writes is None:
+            return analyzer.analyze(file_path)
+        from slop_detector.languages import js_cache
+
+        return js_cache.analyze(self._analysis_cache, analyzer, file_path, self.config, writes)
 
     # Backward-compatible facades for JS/TS and Go.
     def _discover_js_files(self, project_path_obj: Path, ignore_patterns: List[str]) -> List[Path]:

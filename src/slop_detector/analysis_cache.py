@@ -1,4 +1,5 @@
-"""SQLite-backed repeated-run cache for Python file analysis."""
+"""SQLite-backed repeated-run cache for Python file analysis, and (3.22) for the files of
+registered languages (language_analysis_cache: JS/TS, see languages.js_cache)."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional, cast
+from typing import Any, Dict, Iterator, Optional, Sequence, Tuple, cast
 
 from slop_detector.claim_findings import ClaimFinding
 from slop_detector.metrics.context_jargon import ContextJargonResult, JargonEvidence
@@ -71,6 +72,67 @@ class FileAnalysisCache:
                     result_json TEXT NOT NULL
                 )
                 """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS language_analysis_cache (
+                    file_path TEXT NOT NULL,
+                    language TEXT NOT NULL,
+                    file_size INTEGER NOT NULL,
+                    mtime_ns INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    engine_version TEXT NOT NULL,
+                    config_fingerprint TEXT NOT NULL,
+                    result_json TEXT NOT NULL,
+                    PRIMARY KEY (file_path, language)
+                )
+                """
+            )
+
+    def get_language(
+        self,
+        language: str,
+        file_path: str,
+        file_size: int,
+        mtime_ns: int,
+        content_hash: str,
+        config_fingerprint: str,
+        engine_version: str,
+    ) -> Optional[str]:
+        """The stored result JSON of a registered language's file, or None."""
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT result_json
+                FROM language_analysis_cache
+                WHERE file_path = ? AND language = ?
+                  AND file_size = ? AND mtime_ns = ? AND sha256 = ?
+                  AND engine_version = ? AND config_fingerprint = ?
+                """,
+                (
+                    file_path,
+                    language,
+                    file_size,
+                    mtime_ns,
+                    content_hash,
+                    engine_version,
+                    config_fingerprint,
+                ),
+            ).fetchone()
+        return None if row is None else str(row[0])
+
+    def put_languages(self, rows: Sequence[Tuple[Any, ...]]) -> None:
+        """Store results in one transaction. A row: (language, file_path, file_size,
+        mtime_ns, content_hash, config_fingerprint, engine_version, result_json)."""
+        with self._conn() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO language_analysis_cache (
+                    language, file_path, file_size, mtime_ns, sha256,
+                    config_fingerprint, engine_version, result_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
             )
 
     def get(
