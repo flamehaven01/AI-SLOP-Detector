@@ -202,7 +202,37 @@ functions, function expressions and methods stay out until cases do. Extracting
 facts only for the code a check reads and lowering peak memory are deferred.
 The JS/TS checks stay opt-in.
 
-### v3.23 — Go structural analysis (L0 to L1)
+### v3.23 — Reviewed configuration proposals
+
+Turn findings a person has reviewed into a proposed `.slopconfig.yaml` change,
+and show what that change would do before anyone applies it. A finding someone
+rejected is not automatically a false alarm, and a change that removes warnings
+is not automatically a better configuration, so a proposal is made only from
+findings explicitly classified as false positives, and only when it removes
+nothing else.
+
+- **Reviewed evidence**: a review record bound to a snapshot classifies each
+  rejected finding (false positive, accepted risk, deferred, ...); only false
+  positives can support a proposal. Who reviewed is recorded, not
+  authenticated.
+- **`config propose`**: compares the current configuration with a candidate on
+  the same source bytes and reports every finding the candidate removes,
+  changes or adds. It holds the proposal when a confirmed finding disappears or
+  weakens, when an unreviewed finding disappears, or when anything is no longer
+  measured. It writes nothing; the person applies the change.
+- **First proposal kind**: `phantom_import_allowlist` for a package reviewed as
+  provided at runtime, shown at the package scope it actually affects.
+  Complexity thresholds only if the collected cases support them; disabling a
+  whole rule is not proposed.
+- The advisory weight report (`--self-calibrate`) stays advisory: weights are
+  never written.
+
+**Acceptance:** each proposal cites the reviewed findings behind it and passes
+on the same bytes with no confirmed finding lost or weakened, no unreviewed
+finding lost and no measurement lost; without such evidence the command
+proposes nothing; scans, scores and `prove` do not change.
+
+### v3.24 — Go structural analysis (L0 to L1)
 
 Connect tree-sitter-go, which the `[go]` extra already installs, and move the
 applicable Go rules from text to structure (ignored errors, empty functions,
@@ -213,7 +243,7 @@ Type information (go/types) is prepared as a later, optional mode.
 **Acceptance:** the parser path is used for real files, every existing Go
 contract is preserved, and false alarms are compared against the regex reader.
 
-### v3.24 and later — semantic deepening
+### v3.25 and later — semantic deepening
 
 Optional type, symbol, control-flow and effect evidence for JS/TS and Go where
 it measurably improves findings. Rust deepens when there is demand and the
