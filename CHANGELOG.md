@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.22.0] - 2026-12-06
+
+One config per MCP request, a cache for JS/TS results, and a clean structured
+stdout with `--js`. Scores, findings and finding ids do not change. The JS/TS
+hollow review stays experimental, unscored and off by default.
+
+### Changed: the config an MCP tool reads
+
+- Every MCP tool that scans (`slop_analyze_file`, `slop_analyze_project`,
+  `slop_ai_report`, `slop_work_order`, `slop_snapshot`, `slop_prove`) settles one
+  config per request, in the order the CLI uses: `SLOP_CONFIG`, then
+  `config_path`, then the project's `.slopconfig.yaml` (in the scanned folder, or
+  next to the scanned file), then the defaults. The scan reads exactly that file.
+- **Behavior change:** before 3.22, `slop_analyze_*`, `slop_ai_report` and
+  `slop_work_order` did not read the project's `.slopconfig.yaml` (only
+  `config_path`), while `slop_snapshot` / `slop_prove` did, so two tools could
+  scan one project with different settings. Now all six read it. To scan with
+  another config, pass `config_path`.
+- A config that is invalid, missing (including a `SLOP_CONFIG` that names no
+  file) or outside the server root is an error on every tool, never a silent
+  fallback to the defaults.
+
+### Added: JS/TS results are cached across scans
+
+- A CLI scan stores each JS/TS file's result in the analysis cache that already
+  holds Python results (`~/.slop-detector/analysis_cache.db`, or
+  `advanced.analysis_cache_db`) and reuses it while the file's bytes and path,
+  the scan root, the config and the options the analyzer runs with, the parser
+  and grammar versions and the detector version are the same. A repeated scan
+  of an unchanged project skips the analysis of its JS/TS files; a reused result
+  is the result a fresh analysis gives.
+- `--read-only` scans, MCP, `snapshot` and `prove` neither read nor write the
+  cache, as before. `advanced.analysis_cache_enabled: false` turns it off.
+- Limits: the first scan, with an empty cache, does some extra work per JS/TS
+  file (hashing, lookup, storing). There is one entry per file path, so
+  alternating between two configs analyzes again. A result whose JS/TS hollow
+  coverage is `UNMEASURED` is not stored. Each stored result carries a checksum;
+  an entry that no longer matches it is analyzed again. This catches accidental
+  damage; it is not protection against someone who can write the cache file.
+
+### Fixed
+
+- `--js` with `--format ai` or `--format ai-md` printed a text summary after
+  the report, so stdout was no longer valid JSON Lines or a single work order.
+  It is now left out, as it already was with `--json`.
+
+---
+
 ## [3.21.0] - 2026-12-04
 
 Hollow-code review for JavaScript and TypeScript, experimental and off by

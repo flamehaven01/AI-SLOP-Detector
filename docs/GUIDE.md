@@ -185,7 +185,7 @@ and never move the score.
 `--quiet` one line):
 
 ```text
-╭─ AI SLOP Detector 3.21.0 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.22.0 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -632,7 +632,7 @@ would analyze it.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/flamehaven01/AI-SLOP-Detector
-    rev: v3.21.0
+    rev: v3.22.0
     hooks:
       - id: slop-detector          # hard gate — fails on CRITICAL_DEFICIT >= 70
       # - id: slop-detector-warn   # soft mode — reports only, never blocks
@@ -767,7 +767,8 @@ advanced:
 
 - Cache keys include file path, size, `mtime`, content hash, engine version, and config fingerprint.
 - A changed file or changed config invalidates only the affected entries.
-- Current scope is Python file analysis reuse; project aggregation still recomputes from the live file set.
+- Python files and, since 3.22, JS/TS files are reused. A JS/TS entry is also bound to the scan root, the options the analyzer runs with and the parser and grammar versions; a result with `UNMEASURED` hollow coverage is not stored, and an entry whose stored data fails its checksum is analyzed again. Project aggregation still recomputes from the live file set.
+- `--read-only` scans, MCP, `snapshot` and `prove` neither read nor write the cache. There is one entry per file path, so alternating between two configs analyzes again.
 
 ---
 

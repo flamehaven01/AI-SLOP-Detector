@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-05 (v3.21.0; v3.22 planned)
+> Last updated: 2026-12-06 (v3.22.0)
 
 ## North Star
 
@@ -194,6 +194,13 @@ scans give identical results, with time and memory compared under the same
 conditions; the MCP tools agree on the configuration they used; no existing
 finding or score changes. Turning the JS/TS checks on by default is a separate
 decision made on that evidence.
+
+**Status (3.22.0):** shipped the one configuration across the MCP tools and the
+JS/TS analysis cache (identical results cold and warm). Real cases collected so
+far did not show a defect that a wider function coverage would find, so arrow
+functions, function expressions and methods stay out until cases do. Extracting
+facts only for the code a check reads and lowering peak memory are deferred.
+The JS/TS checks stay opt-in.
 
 ### v3.23 — Go structural analysis (L0 to L1)
 
