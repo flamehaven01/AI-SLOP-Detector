@@ -114,7 +114,8 @@ def _collect_dead_statements(stmts: list[ast.stmt]) -> list[ast.stmt]:
 
 
 def _find_dead_code_in_tree(root: ast.AST) -> list[ast.stmt]:
-    """Recursively find all unreachable statements in every block."""
+    """Recursively find all unreachable statements in every block. The walk
+    yields every except handler itself, so its body is read once, here."""
     dead: list[ast.stmt] = []
 
     for node in walk_nodes(root):
@@ -122,9 +123,6 @@ def _find_dead_code_in_tree(root: ast.AST) -> list[ast.stmt]:
             stmts = getattr(node, field_name, None)
             if isinstance(stmts, list) and stmts:
                 dead.extend(_collect_dead_statements(stmts))
-        if isinstance(node, ast.Try):
-            for handler in node.handlers:
-                dead.extend(_collect_dead_statements(handler.body))
 
     return dead
 

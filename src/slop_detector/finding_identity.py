@@ -6,7 +6,8 @@ was built from (never from a later read of the file).
   symbol's def line, which the symbol names already.
 - `locator`: the address of the finding in this snapshot's AST, relative to
   the symbol: the path of the innermost statement or handler holding the line
-  (`body[2]/handlers[0]`). A comment is not an AST node: a comment line is
+  (`body[2]/handlers[0]`). A decorator line is addressed by the definition it
+  decorates (`body[1]/decorator_list[0]`). A comment is not an AST node: a comment line is
   addressed by the statement after it in its block (`~before`) or, at the end
   of a block, the statement before it (`~after`), with the number of comment
   lines between them. Blank lines and comments elsewhere leave it unchanged;
@@ -74,6 +75,8 @@ class _Addresses:
         self.path: Dict[int, str] = {}
         self.children: Dict[int, List[ast.AST]] = {}
         self.in_scope: Dict[int, List[ast.AST]] = {}  # id(scope) -> its own statements
+        # id(scope) -> (definition, its path) of each function or class defined in it
+        self.defined: Dict[int, List[Tuple[ast.AST, str]]] = {}
         self._walk(tree, "", tree)
 
     def _walk(self, node: ast.AST, prefix: str, scope: ast.AST) -> None:
@@ -83,10 +86,11 @@ class _Addresses:
                 if not isinstance(child, ast.AST):
                     continue
                 kids.append(child)
+                address = f"{prefix}/{field}[{index}]" if prefix else f"{field}[{index}]"
                 if isinstance(child, _SCOPES):  # a scope addresses its own body
+                    self.defined.setdefault(id(scope), []).append((child, address))
                     self._walk(child, "", child)
                     continue
-                address = f"{prefix}/{field}[{index}]" if prefix else f"{field}[{index}]"
                 self.path[id(child)] = address
                 self.in_scope.setdefault(id(scope), []).append(child)
                 self._walk(child, address, scope)
@@ -135,6 +139,18 @@ def _address(index: _Addresses, node: ast.AST) -> str:
     return index.path.get(id(node), "")
 
 
+def _decorator_locator(scope: ast.AST, index: _Addresses, line: int) -> Optional[str]:
+    """A decorator sits above its def, outside the def's span and outside every
+    statement of the scope: it is addressed by the path of the definition it
+    decorates and its place in `decorator_list`."""
+    for node, address in index.defined.get(id(scope), []):
+        for position, decorator in enumerate(getattr(node, "decorator_list", [])):
+            end = getattr(decorator, "end_lineno", None) or decorator.lineno
+            if decorator.lineno <= line <= end:
+                return f"{address}/decorator_list[{position}]"
+    return None
+
+
 def _locator(scope: ast.AST, index: _Addresses, line: int, lines: List[str]) -> str:
     """The address of `line` among the statements of its own scope."""
     holding = _innermost(index.in_scope.get(id(scope), []), line)
@@ -143,6 +159,9 @@ def _locator(scope: ast.AST, index: _Addresses, line: int, lines: List[str]) -> 
         span = _extent(holding) if holding is not None else None
         container = holding if holding is not None and span and span[0] < line else scope
         return _comment_locator(index, container, line, lines)
+    decorator = _decorator_locator(scope, index, line)
+    if decorator is not None:
+        return decorator
     return _address(index, holding) if holding is not None else ""
 
 
