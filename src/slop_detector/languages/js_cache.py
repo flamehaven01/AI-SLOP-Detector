@@ -3,13 +3,18 @@ result the analyzer would compute now.
 
 The key is the path string as analyzed (the result carries it), the file's size, mtime
 and SHA-256, and an identity of everything else the result depends on: the config
-fingerprint (it holds js_hollow_enabled), the scan root (test and benchmark paths are
-read below it), whether the tree-sitter parser ran and its grammar versions, and the
-engine version. A hit is restored from JSON and must be bound to the bytes read now.
+fingerprint, the options the analyzer instance runs with (hollow_enabled is fixed when
+the analyzer is created; a later config change does not reach it), the scan root (test
+and benchmark paths are read below it), whether the tree-sitter parser ran and its
+grammar versions, and the engine version. A hit is restored from JSON and must be
+bound to the bytes read now.
 
 Not stored: a result whose hollow channel is UNMEASURED (a parse error, or an analysis
-defect that may not recur). A damaged entry or a failing database is a miss: the file
-is analyzed, never skipped. Read-only scans have no cache (core.SlopDetector).
+defect that may not recur); one read back is not reused. A stored result carries the
+SHA-256 of its JSON: a payload that no longer matches it (accidental damage; anyone who
+can write the database can also rewrite the digest) is a miss, like an unreadable entry
+or a failing database: the file is analyzed, never skipped. Read-only scans have no
+cache (core.SlopDetector).
 """
 
 from __future__ import annotations
@@ -57,11 +62,12 @@ def engine_version() -> str:
     return f"{analysis_cache.CACHE_ENGINE_VERSION}|{JS_CACHE_VERSION}|{__version__}"
 
 
-def identity(config: Any) -> str:
+def identity(config: Any, analyzer: Any) -> str:
     root = current_scan_root()
     return "|".join(
         (
             analysis_cache.fingerprint_config(config.config),
+            f"hollow:{analyzer.hollow_enabled}",
             f"root:{root.resolve().as_posix() if root is not None else '-'}",
             f"ast:{js_analyzer._TS_AVAILABLE}",
             _versions(),
@@ -141,23 +147,42 @@ def analyze(
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
         return analyzer.analyze(file_path)  # the analyzer reports the read failure
-    key = (LANGUAGE, file_path, stat.st_size, stat.st_mtime_ns, digest, identity(config))
+    key = (
+        LANGUAGE,
+        file_path,
+        stat.st_size,
+        stat.st_mtime_ns,
+        digest,
+        identity(config, analyzer),
+    )
     version = engine_version()
     try:
-        payload = cache.get_language(*key, version)
+        stored = cache.get_language(*key, version)
     except sqlite3.Error:
         logger.debug("JS/TS cache read failed: %s", file_path, exc_info=True)
-        payload = None
-    if payload is not None:
-        try:
-            cached = restore(payload)
-        except (KeyError, TypeError, ValueError):
-            logger.debug("JS/TS cache entry unreadable: %s", file_path)
+        stored = None
+    if stored is not None:
+        payload, payload_digest = stored
+        if _sha256(payload) != payload_digest:
+            logger.debug("JS/TS cache entry damaged: %s", file_path)
         else:
-            if cached.source_sha256 == digest:
-                return cached
+            try:
+                cached = restore(payload)
+            except (KeyError, TypeError, ValueError):
+                logger.debug("JS/TS cache entry unreadable: %s", file_path)
+            else:
+                if cached.source_sha256 == digest and _reusable(cached):
+                    return cached
     result = analyzer.analyze(file_path)
-    reusable = result.semantic_coverage.get("state") != "UNMEASURED"
-    if reusable and result.source_sha256 == digest:  # the bytes the key names
-        writes.add((*key, version, json.dumps(result.to_dict(), separators=(",", ":"))))
+    if _reusable(result) and result.source_sha256 == digest:  # the bytes the key names
+        payload = json.dumps(result.to_dict(), separators=(",", ":"))
+        writes.add((*key, version, payload, _sha256(payload)))
     return result
+
+
+def _reusable(result: JSFileAnalysis) -> bool:
+    return result.semantic_coverage.get("state") != "UNMEASURED"
+
+
+def _sha256(payload: str) -> str:
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

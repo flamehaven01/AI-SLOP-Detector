@@ -73,6 +73,10 @@ class FileAnalysisCache:
                 )
                 """
             )
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(language_analysis_cache)")}
+            if columns and "payload_sha256" not in columns:
+                # a table from a 3.22 development build: its entries are only dropped
+                conn.execute("DROP TABLE language_analysis_cache")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS language_analysis_cache (
@@ -84,6 +88,7 @@ class FileAnalysisCache:
                     engine_version TEXT NOT NULL,
                     config_fingerprint TEXT NOT NULL,
                     result_json TEXT NOT NULL,
+                    payload_sha256 TEXT NOT NULL,
                     PRIMARY KEY (file_path, language)
                 )
                 """
@@ -98,12 +103,13 @@ class FileAnalysisCache:
         content_hash: str,
         config_fingerprint: str,
         engine_version: str,
-    ) -> Optional[str]:
-        """The stored result JSON of a registered language's file, or None."""
+    ) -> Optional[Tuple[str, str]]:
+        """The stored result JSON of a registered language's file and the SHA-256 it
+        was stored with, or None."""
         with self._conn() as conn:
             row = conn.execute(
                 """
-                SELECT result_json
+                SELECT result_json, payload_sha256
                 FROM language_analysis_cache
                 WHERE file_path = ? AND language = ?
                   AND file_size = ? AND mtime_ns = ? AND sha256 = ?
@@ -119,18 +125,19 @@ class FileAnalysisCache:
                     config_fingerprint,
                 ),
             ).fetchone()
-        return None if row is None else str(row[0])
+        return None if row is None else (str(row[0]), str(row[1]))
 
     def put_languages(self, rows: Sequence[Tuple[Any, ...]]) -> None:
         """Store results in one transaction. A row: (language, file_path, file_size,
-        mtime_ns, content_hash, config_fingerprint, engine_version, result_json)."""
+        mtime_ns, content_hash, config_fingerprint, engine_version, result_json,
+        payload_sha256)."""
         with self._conn() as conn:
             conn.executemany(
                 """
                 INSERT OR REPLACE INTO language_analysis_cache (
                     language, file_path, file_size, mtime_ns, sha256,
-                    config_fingerprint, engine_version, result_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    config_fingerprint, engine_version, result_json, payload_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )

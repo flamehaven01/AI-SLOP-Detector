@@ -2,7 +2,9 @@
 the same bytes, path, scan root, config and engine. Read-only scans neither read nor
 write it; a damaged entry is recomputed."""
 
+import hashlib
 import json
+import os
 import sqlite3
 
 import pytest
@@ -102,7 +104,9 @@ def test_read_only_scans_neither_read_nor_write_the_cache(tmp_path, monkeypatch)
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("change", ["content", "hollow", "config", "root", "engine"])
+@pytest.mark.parametrize(
+    "change", ["content", "same_size_mtime", "hollow", "config", "root", "engine", "grammar"]
+)
 def test_a_changed_input_is_analyzed_again(tmp_path, monkeypatch, change):
     cfg, db = _config(tmp_path)
     root = _project(tmp_path)
@@ -110,6 +114,17 @@ def test_a_changed_input_is_analyzed_again(tmp_path, monkeypatch, change):
     scan = root
     if change == "content":
         _write(root / "src" / "save.js", SRC + "function more() {\n  return 1;\n}\n")
+    elif change == "same_size_mtime":  # only the bytes tell the change
+        path = root / "src" / "save.js"
+        before = path.stat()
+        path.write_bytes(path.read_bytes().replace(b'"x"', b'"z"'))
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = path.stat()
+        assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+    elif change == "grammar":
+        from slop_detector.languages import js_cache
+
+        monkeypatch.setattr(js_cache, "_versions", lambda: "tree-sitter=0.0.0")
     elif change == "hollow":
         cfg, _ = _config(tmp_path, hollow=False)
     elif change == "config":
@@ -129,29 +144,81 @@ def test_a_changed_input_is_analyzed_again(tmp_path, monkeypatch, change):
     assert again == fresh
 
 
-@pytest.mark.parametrize("damage", ["not_json", "wrong_shape", "other_bytes"])
+def _store(conn, path, payload, digest=True):
+    """Replace an entry's payload; with digest=False its stored digest goes stale."""
+    sql = "UPDATE language_analysis_cache SET result_json = ?"
+    args = [payload]
+    if digest:
+        sql += ", payload_sha256 = ?"
+        args.append(hashlib.sha256(payload.encode("utf-8")).hexdigest())
+    conn.execute(sql + " WHERE file_path = ?", (*args, path))
+
+
+def _damage(data, damage):
+    if damage == "wrong_shape":
+        return {"x": 1}
+    if damage == "other_bytes":  # a payload bound to other bytes than the key says
+        data["source_sha256"] = "0" * 64
+    elif damage == "unmeasured":  # a state the cache never stores
+        data["semantic_coverage"] = {**data["semantic_coverage"], "state": "UNMEASURED"}
+    else:  # changed_value: still valid JSON, the stored digest no longer matches
+        data["slop_score"] = data["slop_score"] + 50.0
+    return data
+
+
+@pytest.mark.parametrize(
+    "damage", ["not_json", "wrong_shape", "other_bytes", "unmeasured", "changed_value"]
+)
 def test_a_damaged_entry_is_recomputed(tmp_path, damage):
     cfg, db = _config(tmp_path)
     root = _project(tmp_path)
     fresh = _js(SlopDetector(config_path=cfg).analyze_project(str(root)))
     with sqlite3.connect(db) as conn:
-        if damage == "not_json":
-            conn.execute("UPDATE language_analysis_cache SET result_json = '{not json'")
-        elif damage == "wrong_shape":
-            conn.execute(
-                "UPDATE language_analysis_cache SET result_json = ?", (json.dumps({"x": 1}),)
-            )
-        else:  # a payload bound to other bytes than the key says
-            for path, payload in conn.execute(
-                "SELECT file_path, result_json FROM language_analysis_cache"
-            ).fetchall():
-                data = json.loads(payload)
-                data["source_sha256"] = "0" * 64
-                conn.execute(
-                    "UPDATE language_analysis_cache SET result_json = ? WHERE file_path = ?",
-                    (json.dumps(data), path),
-                )
+        for path, payload in conn.execute(
+            "SELECT file_path, result_json FROM language_analysis_cache"
+        ).fetchall():
+            if damage == "not_json":
+                _store(conn, path, "{not json")
+                continue
+            new = json.dumps(_damage(json.loads(payload), damage))
+            # every other damage keeps the digest consistent: one check at a time
+            _store(conn, path, new, digest=damage != "changed_value")
     assert _js(SlopDetector(config_path=cfg).analyze_project(str(root))) == fresh
+
+
+def test_a_table_from_a_development_build_is_replaced(tmp_path):
+    cfg, db = _config(tmp_path)
+    root = _project(tmp_path)
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as conn:  # the JS table without payload_sha256
+        conn.execute(
+            "CREATE TABLE language_analysis_cache (file_path TEXT NOT NULL, language TEXT"
+            " NOT NULL, file_size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, sha256 TEXT"
+            " NOT NULL, engine_version TEXT NOT NULL, config_fingerprint TEXT NOT NULL,"
+            " result_json TEXT NOT NULL, PRIMARY KEY (file_path, language))"
+        )
+        conn.execute(
+            "CREATE TABLE file_analysis_cache (file_path TEXT PRIMARY KEY, file_size INTEGER"
+            " NOT NULL, mtime_ns INTEGER NOT NULL, sha256 TEXT NOT NULL, engine_version TEXT"
+            " NOT NULL, config_fingerprint TEXT NOT NULL, result_json TEXT NOT NULL)"
+        )
+        conn.execute("INSERT INTO file_analysis_cache VALUES ('a.py', 1, 1, 'h', 'e', 'c', '{}')")
+    SlopDetector(config_path=cfg).analyze_project(str(root))
+    assert len(_rows(db)) == 2  # JS results are stored again
+    with sqlite3.connect(db) as conn:  # and the Python cache is untouched
+        assert conn.execute("SELECT file_path FROM file_analysis_cache").fetchall() == [("a.py",)]
+
+
+def test_the_key_names_the_options_the_analyzer_runs_with(tmp_path):
+    cfg_off, _ = _config(tmp_path, hollow=False)
+    cfg_on, _ = _config(tmp_path, hollow=True)
+    root = _project(tmp_path)
+    detector = SlopDetector(config_path=cfg_off)
+    detector._get_js_analyzer()  # created with the channel off
+    detector.config.config["advanced"]["js_hollow_enabled"] = True  # config changed later
+    detector.analyze_project(str(root))
+    fresh_on = _js(SlopDetector(config_path=cfg_on, read_only=True).analyze_project(str(root)))
+    assert _js(SlopDetector(config_path=cfg_on).analyze_project(str(root))) == fresh_on
 
 
 def test_a_failing_cache_database_falls_back_to_analysis(tmp_path, monkeypatch):
