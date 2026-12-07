@@ -1,7 +1,8 @@
 # Mathematical Models Reference — AI-SLOP Detector
 
-**Current contract:** v3.18.0 (score contract `3.18`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`;
-unchanged in v3.18.1). Historical rows below describe prior releases; current defaults and formulas are
+**Current contract:** v3.22.1 (score contract `3.18`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`;
+the formulas have not changed since v3.18.0; findings that feed them changed in 3.18.2 and 3.22.1,
+see Appendix A). Historical rows below describe prior releases; current defaults and formulas are
 identified explicitly.
 
 > **Audience:** Contributors, researchers, and integrators who need to understand
@@ -16,7 +17,7 @@ identified explicitly.
 3. [Deep Dependency Check (DDC)](#3-deep-dependency-check-ddc)
 4. [Deficit Score Composition](#4-deficit-score-composition)
 5. [Status Determination — Monotonic Axis](#5-status-determination)
-6. [Project-Level Aggregation (SR9)](#6-project-level-aggregation-sr9)
+6. [Project-Level Aggregation](#6-project-level-aggregation)
 7. [Python Advanced Patterns — AST Models](#7-python-advanced-patterns)
 8. [Function-Scoped Justification](#8-function-scoped-justification)
 9. [ML Feature Vector](#9-ml-feature-vector)
@@ -60,9 +61,17 @@ Grades come from the configured LDR thresholds (defaults shown):
 
 ### Special Exemptions
 
-Files flagged as `is_abc_interface = True` (ABC base classes with abstract-only
-methods) or `is_type_stub = True` (`.pyi` files) receive reduced penalty weight,
-since structural boilerplate is expected.
+For a file flagged `is_abc_interface = True` (ABC base classes with abstract-only
+methods) or `is_type_stub = True` (`.pyi` files), with the `abc_interface`
+exception enabled (the default), half of the empty lines count as logic:
+
+```
+ldr_score = (logic_lines + empty_lines * penalty_reduction) / total_lines
+# penalty_reduction = exceptions.abc_interface.penalty_reduction, default 0.5
+```
+
+`.pyi` files are also in the default `ignore` list, so they are not analyzed
+unless a project config removes that entry.
 
 ---
 
@@ -83,6 +92,15 @@ inflation_score     = min(density * complexity_modifier * 10.0, 10.0)
 # logic_lines == 0: inflation_score = 10.0 if any unjustified jargon, else 0.0
 # The floor of 15 lines keeps one hit in a tiny file from dominating.
 ```
+
+Here `logic_lines` is the count of non-blank lines that are not `#` comments
+(docstring lines count, unlike LDR). `avg_complexity` is radon's mean
+cyclomatic complexity over the file's functions when radon is installed and
+`advanced.use_radon` is on (the default); otherwise the AST count of Section 7.1
+without `with` (if/for/while/except and boolean operators), 1.0 for a file with
+no function. A configuration file (a name matching
+`exceptions.config_files.patterns`, such as `settings.py`, with no function)
+scores 0 while that exception is enabled (the default).
 
 Jargon is counted only in prose: comments, docstrings, and string literals.
 Code tokens (identifiers, import paths), a leading license notice, dict keys,
@@ -132,10 +150,12 @@ inflation_score = jargon_count * weight / (avg_complexity + 1)
 usage_ratio = len(used_runtime_imports) / len(runtime_imports)    (if any, else 1.0)
 ```
 
-Where `runtime_imports` are the imported libraries that are expected to have a
-runtime footprint (type-checking-only and similar imports are excluded) and
-`used_runtime_imports` are those referenced in the AST body (function calls,
-attribute accesses, type annotations).
+Where `runtime_imports` are the imported libraries expected to have a runtime
+footprint and `used_runtime_imports` are those whose imported names are used in
+code. Imports under `TYPE_CHECKING`, libraries used only in type annotations,
+annotation-only modules such as `__future__`, `# noqa: F401` imports and names
+listed in `__all__` are left out of both counts:
+they are not unused, they are not expected to run.
 
 ### Grade Table
 
@@ -146,9 +166,11 @@ attribute accesses, type annotations).
 | ACCEPTABLE | ratio >= 0.50  |
 | SUSPICIOUS | ratio < 0.50   |
 
-**Supplementary signal:** `fake_imports` — imports that are in the AST but
-resolve to no known purpose (ML, HTTP, DB libs imported then never referenced
-in any call expression). These are surfaced separately as `hallucination_deps`.
+**Supplementary signal:** `fake_imports` — heavyweight ML and data libraries
+(`torch`, `tensorflow`, `numpy`, `pandas`, `PIL`, ...) that are imported and
+never used. The `hallucination_deps` result reads
+the unused imports of the DDC result separately; neither changes the formula
+above.
 
 ---
 
@@ -184,6 +206,24 @@ pattern_penalty = min(Sigma(severity_weight[sev] * count[sev]), 50)
 
 deficit_score = min(base_deficit + pattern_penalty, 100)
 ```
+
+### Dimensions a file does not have
+
+A skipped dimension is left out as neutral, not scored as 0: a skipped LDR or
+DDC counts as 1.0 and a skipped inflation as 0 (`SkipProxy` in
+`core_scoring.py`). Which dimensions are skipped depends on the file
+(`file_role.py`, `core.py`):
+
+| File | Skipped |
+|---|---|
+| `__init__.py` (INIT) | LDR, DDC |
+| a module whose top-level statements are at least 70% imports and assignments, with no top-level function (RE_EXPORT) | DDC |
+| a module whose top-level classes all derive from `Protocol` / `ABC` / `ABCMeta`, with no top-level function (STUB) | LDR and the pattern checks |
+| no executable code (empty, comments or a docstring only) | LDR, DDC (flag `no_executable_code`) |
+| any file under `--patterns-only` (`advanced.patterns_only`) | LDR, inflation, DDC |
+
+`__init__.py` is also in the default `ignore` list, so it is analyzed only
+when a project config removes that entry.
 
 ### Default Weights (v3.7.0+)
 
@@ -255,13 +295,16 @@ parse_error      : the file could not be parsed (deficit 100, excluded from
 | Status             | Meaning                                          |
 |--------------------|--------------------------------------------------|
 | CLEAN              | Deficit below 30 on the measured signals         |
-| SUSPICIOUS         | Marginal quality — review recommended            |
-| INFLATED_SIGNAL    | High jargon or low logic density — likely AI pad |
-| CRITICAL_DEFICIT   | Severe multi-dimensional deficit                 |
+| SUSPICIOUS         | Deficit 30 to below 50: review recommended       |
+| INFLATED_SIGNAL    | Deficit 50 to below 70                           |
+| CRITICAL_DEFICIT   | Deficit 70 or more                               |
+
+A status is only the band of the score: it does not say which dimension or
+finding produced it. Read `deficit_breakdown` and the findings for that.
 
 ---
 
-## 6. Project-Level Aggregation (SR9)
+## 6. Project-Level Aggregation
 
 **Purpose:** Aggregate per-file LDR scores into a single project-level metric
 without allowing a majority of clean files to mask a critically degraded one.
@@ -271,6 +314,11 @@ without allowing a majority of clean files to mask a critically degraded one.
 ```
 project_ldr = 0.6 * min(file_ldr_scores) + 0.4 * mean(file_ldr_scores)
 ```
+
+`file_ldr_scores` covers the parsed files of every analyzed language that have
+executable code (a JS/TS, Go or Rust result contributes its LDR equivalent);
+files that could not be parsed and files flagged `no_executable_code` are left
+out.
 
 ### Rationale
 
@@ -292,11 +340,16 @@ avg_deficit_score        = mean(file.deficit_score for file in project)
 weighted_deficit_score   = sum(file.deficit_score * file.total_lines)
                            / sum(file.total_lines)   [line-weighted mean]
                            over files that are not literal_data_module (v3.10)
+                           (= avg_deficit_score when advanced.weighted_analysis
+                           is off or no file has lines)
 avg_inflation            = mean(finite file.inflation.inflation_score, parsed Python files)
-avg_ddc                  = mean(file.ddc.usage_ratio, parsed Python files)
+avg_ddc                  = mean(file.ddc.usage_ratio, parsed Python files
+                                with executable code)
 ```
 
-The project status is the band of `weighted_deficit_score`. A file that could
+The deficit averages cover the files of every analyzed language (Python,
+JS/TS, Go, Rust); inflation and DDC exist only for Python files. The project
+status is the band of `weighted_deficit_score`. A file that could
 not be parsed counts in the deficit averages (score 100, weighted by its lines)
 but not in the metric averages, which describe parsed code only. A
 `literal_data_module` (a module with only a docstring, leading `from
@@ -321,36 +374,40 @@ complexity(fn) = 1
 ```
 
 This is a simplified McCabe metric implemented over the AST. Each branching
-node adds 1 to the base complexity of 1, and `a and b and c` adds 2.
+node adds 1 to the base complexity of 1 (an `elif` is an `If` and adds 1), and
+`a and b and c` adds 2. The walk includes nested functions and classes.
 
 ### 7.2 God Function
 
-**Triggered when:** `logic_lines > 50 OR complexity > 10`
+**Triggered when:** `complexity > 10 OR (logic_lines > 50 AND complexity >= 4)`
 
 ```
 is_god_function = (
-    count_logic_lines(fn) > 50
-    OR cyclomatic_complexity(fn) > 10
+    cyclomatic_complexity(fn) > 10
+    OR (count_logic_lines(fn) > 50 AND cyclomatic_complexity(fn) >= 4)
 )
 ```
 
-Logic lines within a function are Python logical lines: one per statement
-(and `except` clause), so a statement spread over many physical lines (a
-literal, an SQL string, call arguments) counts once; docstrings are excluded.
-The limit 50 is pylint's too-many-statements default.
+A long function with complexity below 4 is not reported: it is usually
+declarative setup (argparse tables, config blocks), not logic. Logic lines
+within a function are Python logical lines: one per statement (and `except`
+clause), so a statement spread over many physical lines (a literal, an SQL
+string, call arguments) counts once; docstrings are excluded. The limit 50 is
+pylint's too-many-statements default. Both limits are configurable
+(`patterns.god_function.complexity_threshold` / `lines_threshold`), and per
+function name through `domain_overrides` entries with a `function_pattern`
+glob.
 
-**Severity:** HIGH when the complexity limit is exceeded; LOW when only long
-and complexity <= 5; MEDIUM otherwise.
+**Severity:** HIGH when the complexity limit is exceeded; when only the length
+limit is: LOW at complexity 4 or 5, MEDIUM at 6 to 10.
 
 ### 7.3 Deep Nesting
 
 ```
-depth(node):
-    if node has no control-flow children: return 0
-    return 1 + max(depth(child) for child in control_flow_children(node))
-
-control_flow_children = bodies of: If, For, While, With, Try
-                        (orelse branches counted at same depth as main body)
+depth rises by 1 at: If, For, While, AsyncFor, ExceptHandler
+                     (a try body or a with block is not a level)
+an elif continues its if (same depth); an if written under else: is nested
+depth(fn) = the deepest level inside the function
 ```
 
 **Alert:** `depth(fn) > 4`
@@ -360,30 +417,43 @@ control_flow_children = bodies of: If, For, While, With, Try
 Example — depth 5 (triggers):
 ```python
 def f():
-    for x in items:           # depth 1
-        if x > 0:             # depth 2
-            while True:       # depth 3
-                try:          # depth 4
-                    if cond:  # depth 5  <-- triggers
-                        pass
+    for x in items:               # depth 1
+        if x > 0:                 # depth 2
+            while True:           # depth 3
+                try:              # (not a level)
+                    if cond:      # depth 4
+                        for y in x:   # depth 5  <-- triggers
+                            pass
 ```
 
-### 7.4 Dead Code (Unreachable Statements)
+### 7.4 Nested Complexity
+
+**Triggered when:** `depth(fn) > 4 AND complexity(fn) > 5` (configurable as
+`patterns.nested_complexity.depth_threshold` / `cc_threshold`, and per function
+through `domain_overrides`).
+
+**Severity:** CRITICAL. A `deep_nesting` finding in the same function is still
+reported but adds nothing to the penalty (Section 4).
+
+### 7.5 Dead Code (Unreachable Statements)
 
 ```
 is_terminal(stmt) = isinstance(stmt, (Return, Raise, Break, Continue))
 
-dead_code_in_block(stmts):
+dead_in_block(stmts):
     terminal_seen = False
     for stmt in stmts:
         if terminal_seen: yield stmt  # unreachable
-        if is_terminal(stmt): terminal_seen = True
-    recurse into: orelse, finalbody, handlers
+        elif is_terminal(stmt): terminal_seen = True
+
+for every node in the file (module, class, function, loop, if, try, with,
+except handler): dead_in_block(node.body), node.orelse, node.finalbody
 ```
 
-**Scope:** Applied recursively to function bodies, orelse blocks, finally
-blocks, and exception handler bodies. Dead code inside nested functions is
-attributed to the innermost function.
+**Scope:** every block of the file is read once, at module level too; each
+unreachable statement is one finding. Since 3.22.1 a statement after `raise` or
+`return` inside an `except` handler is reported once (it was reported, and
+charged, twice).
 
 **Severity:** MEDIUM
 
@@ -457,16 +527,16 @@ def scale(t):
 | # | Feature Name              | Source                                  | Range     |
 |---|---------------------------|-----------------------------------------|-----------|
 | 1 | `ldr_score`               | LDR result                              | [0, 1]    |
-| 2 | `inflation_score`         | ICR result (normalized: /10 internally) | [0, 10]   |
+| 2 | `inflation_score`         | ICR result (raw score)                  | [0, 10]   |
 | 3 | `ddc_score`               | DDC usage_ratio                         | [0, 1]    |
 | 4 | `pattern_count_critical`  | pattern_issues count by severity        | [0, +inf) |
 | 5 | `pattern_count_high`      | pattern_issues count by severity        | [0, +inf) |
 | 6 | `pattern_count_medium`    | pattern_issues count by severity        | [0, +inf) |
 | 7 | `pattern_count_low`       | pattern_issues count by severity        | [0, +inf) |
 | 8 | `god_function_count`      | v2.8.0 pattern (Section 7.2)            | [0, +inf) |
-| 9 | `dead_code_count`         | v2.8.0 pattern (Section 7.4)            | [0, +inf) |
-|10 | `deep_nesting_count`      | v2.8.0 pattern (Section 7.3)            | [0, +inf) |
-|11 | `avg_complexity`          | radon cyclomatic mean over file         | [1, +inf) |
+| 9 | `dead_code_count`         | v2.8.0 pattern (Section 7.5)            | [0, +inf) |
+|10 | `deep_nesting_count`      | `deep_nesting` and `nested_complexity` (Sections 7.3, 7.4) | [0, +inf) |
+|11 | `avg_complexity`          | the ICR result's `avg_complexity` (Section 2) | [0, +inf) |
 |12 | `cross_language_patterns` | pattern ids containing `cross` or `language` | [0, +inf) |
 |13 | `hallucination_count`     | pattern_id contains "hallucin"          | [0, +inf) |
 |14 | `total_lines`             | LDR result                              | [0, +inf) |
@@ -568,6 +638,8 @@ training without requiring a real codebase:
 
 | Version | Signal    | Change                                                          |
 |---------|-----------|-----------------------------------------------------------------|
+| v3.22.1 | Patterns | `dead_code`: a statement after `raise` / `return` inside an `except` handler is one finding (it was reported and charged twice); formulas unchanged |
+| v3.18.2 | Patterns | A well-known import name with no identified provider is `undeclared_dependency` MEDIUM (it was `phantom_import` HIGH); `ignored_parameter` counts a `locals()` / `vars()` snapshot that reaches the result as a use of every parameter; formulas unchanged |
 | v3.18.0 | Penalty | Score contract `3.18`: an analyzer-only `provider_conflict` adds 0; `undeclared_dependency` adds once per (file, provider); `phantom_import` is HIGH at most (it was CRITICAL), so it no longer counts toward purity |
 | v3.9.2  | Penalty | A `deep_nesting` finding at the location of a `nested_complexity` finding (same function) adds 0; both are reported |
 | v3.10.1 | Patterns | `god_function` length = logical lines; nesting depth rises for if/for/while/async for/except only (try and with are not levels) |
@@ -596,7 +668,7 @@ training without requiring a real codebase:
 | v2.9.0  | Pattern   | phantom_import (hallucinated package detection)                 |
 | v2.8.0  | ICR       | Complexity now amplifies penalty (was: divided penalty)         |
 | v2.8.0  | Status    | Single monotonic axis replaces multi-axis branching             |
-| v2.8.0  | LDR (proj)| SR9 conservative aggregation: 0.6*min + 0.4*mean               |
+| v2.8.0  | LDR (proj)| Conservative aggregation: 0.6*min + 0.4*mean                   |
 | v2.8.0  | Justif.   | Function-scoped (was: file-scoped)                              |
 | v2.6.3  | Pattern   | @slop.ignore decorator support                                  |
 
@@ -622,11 +694,13 @@ for the complete configuration surface.
 ---
 
 *This document reflects the implementation in `src/slop_detector/` at
-v3.9.3. It documents deterministic mechanics, not independent validation
-of the composite score.*
-For source-level detail see `metrics/inflation.py`, `core_scoring.py`,
-`patterns/python_complexity.py`, `ml/scorer.py`, and `docs/SCHEMA_VALIDATION.md`
-(runtime range guards for all metric result dataclasses).*
+v3.22.1. It documents deterministic mechanics, not independent validation
+of the composite score.
+For source-level detail see `metrics/ldr.py`, `metrics/inflation.py`,
+`metrics/ddc.py`, `core_scoring.py`, `core_project.py`, `file_role.py`,
+`patterns/python_complexity.py`, `ml/threshold_model.py`, `ml/scorer.py`, and
+`docs/SCHEMA_VALIDATION.md` (runtime range guards for all metric result
+dataclasses).*
 
 ---
 
@@ -642,11 +716,14 @@ Temporal drift is read-only summary data. It describes how a file's score moves
 over time but does not alter the score itself.
 
 ```text
-drift_direction = sign(recent_average - historical_average)
-drift_delta = recent_average - historical_average
+recent_average = mean(deficit_score of the file's last 5 history rows)
+delta          = current_score - recent_average
+direction      = "degraded" if delta > 0, "improved" if delta < 0, else "stable"
+is_regression  = delta >= 10
 ```
 
-This is used for reporting and trend inspection only.
+(`history.py`, `get_file_drift_summary` / `detect_regression`.) This is used
+for reporting and trend inspection only.
 
 ### Governance record hash
 
