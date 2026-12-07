@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-06 (v3.22.0)
+> Last updated: 2026-12-07 (v3.22.1)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.19.0)
+## Where it stands (v3.22.1)
 
 How deeply each language is read today:
 
@@ -51,14 +51,14 @@ How deeply each language is read today:
 | Language | Default reader | With the extra | Level |
 |---|---|---|---|
 | Python | `ast` | — | L1, with bounded L2/L3: hollow review channel (effects within a module), call resolution, import provider resolution |
-| JavaScript / TypeScript | regex | `[js]`: tree-sitter, all 8 rules | L0 / L1 |
+| JavaScript / TypeScript | regex | `[js]`: tree-sitter, all 8 rules; an experimental hollow review, off by default (3.21) | L0 / L1, with an opt-in bounded L2/L3 |
 | Go | regex | `[go]` installs tree-sitter-go, which the analyzer does not use yet | L0 |
-| Rust | token scanner | `[rust]`: tree-sitter | L0 / L1 |
+| Rust | token scanner (measures every Rust rule) | `[rust]`: tree-sitter, same results | L0 / L1 |
 
 The remediation loop exists: the AI work order, source binding by SHA-256,
 `snapshot` before a fix and `prove` after it (a receipt that is `REVIEWABLE`
 or `HOLD` with its reasons), and an MCP server on the official SDK that serves
-them as tools. What is not published yet is how often the loop's verdict is
+them as tools, each scan reading one configuration (3.22). What is not published yet is how often the loop's verdict is
 right on code it was not built on (see Independent validation).
 
 ---
@@ -100,25 +100,7 @@ validation results.
 
 ---
 
-## Next
-
-Each step moves on when its acceptance check passes, not on a date.
-
-**Release schedule.** One release a week, on Monday morning (KST): what passed
-its acceptance check during the week is pushed and released then. A version
-that is not ready moves to the next Monday; the date never replaces the
-acceptance check. A release between Mondays is made only for a defect in the
-latest release that users hit (wrong results, a failed install, a crash);
-other defects found during development go into the next Monday release.
-
-| Monday | Planned release |
-|---|---|
-| 2026-12-14 | v3.23 — Reviewed configuration proposals |
-| 2026-12-21 at the earliest | v3.24 — Go structural analysis |
-
-Later versions get a Monday when the one before them ships.
-
-### v3.20 — Reliability, shared core and independent validation
+## Released: v3.20 — Reliability, shared core and independent validation
 
 Before another analyzer is added, make the one that exists cheaper, more
 reliable and measured on code it was not built on.
@@ -154,7 +136,9 @@ and warm cache, same files); detection commits change only the intended
 findings, each read in its source; validation results are published with how
 they were made.
 
-### v3.21 — JS/TS hollow analysis
+---
+
+## Released: v3.21 — JS/TS hollow analysis
 
 Bring the Python hollow review concepts (success without effect, input never
 used, failure reported as success, promises the body cannot keep) to JS/TS on
@@ -176,7 +160,9 @@ corpus no existing finding changed; the new checks raised one candidate on
 real code and it was a false alarm, so usefulness is not established yet.
 Wider coverage (arrow functions, methods) and the scan cost come next.
 
-### v3.22 — Semantic utility and contract integrity
+---
+
+## Released: v3.22 — Semantic utility and contract integrity
 
 Make the JS/TS checks useful on real code, and the agent surfaces consistent,
 before another language is added. Evidence comes first: defects fixed in real
@@ -186,7 +172,7 @@ widened.
 - **One configuration across the MCP tools**: every scanning tool resolves the
   same effective configuration for the same target, with the existing
   precedence (`SLOP_CONFIG`, then an explicit `config_path`, then the
-  project's own file) and the server's root boundary. Today the analysis,
+  project's own file) and the server's root boundary. Before 3.22 the analysis,
   report and work-order tools read a configuration only when one is passed,
   while snapshot and prove also read the project's file.
 - **Real cases before rules**: defects fixed in real JS/TS code, with the code
@@ -215,6 +201,26 @@ far did not show a defect that a wider function coverage would find, so arrow
 functions, function expressions and methods stay out until cases do. Extracting
 facts only for the code a check reads and lowering peak memory are deferred.
 The JS/TS checks stay opt-in.
+
+---
+
+## Next
+
+Each step moves on when its acceptance check passes, not on a date.
+
+**Release schedule.** One release a week, on Monday morning (KST): what passed
+its acceptance check during the week is pushed and released then. A version
+that is not ready moves to the next Monday; the date never replaces the
+acceptance check. A release between Mondays is made only for a defect in the
+latest release that users hit (wrong results, a failed install, a crash);
+other defects found during development go into the next Monday release.
+
+| Monday | Planned release |
+|---|---|
+| 2026-12-14 | v3.23 — Reviewed configuration proposals |
+| 2026-12-21 at the earliest | v3.24 — Go structural analysis |
+
+Later versions get a Monday when the one before them ships.
 
 ### v3.23 — Reviewed configuration proposals
 
