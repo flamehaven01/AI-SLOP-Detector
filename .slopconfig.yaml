@@ -114,7 +114,7 @@ patterns:
       - function_pattern: "analyze"
         depth_threshold: 8
         cc_threshold: 20
-      # LEDA self-calibrator: 4D grid search — n nested loops for n-dimensional
+      # Self-calibrator: 4D grid search — n nested loops for n-dimensional
       # simplex traversal; complexity scales with dimension count by design.
       - function_pattern: "_grid_search"
         depth_threshold: 6
@@ -209,7 +209,7 @@ patterns:
       - function_pattern: "_extract_features"
         complexity_threshold: 20
         lines_threshold: 100
-      # LEDA self-calibrator orchestrator — coordinates event loading, grid search,
+      # Self-calibrator orchestrator — coordinates event loading, grid search,
       # confidence-gap gating, and result assembly; orchestrator pattern is inherently multi-stage.
       - function_pattern: "calibrate"
         complexity_threshold: 15

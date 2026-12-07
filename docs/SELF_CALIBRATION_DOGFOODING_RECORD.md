@@ -1,7 +1,7 @@
-# Legacy LEDA Turbo Protocol Record
+# Legacy Self-Calibration Dogfooding Record
 
 **Status:** archived historical record, not a supported workflow
-**Last reviewed:** 2026-08-22
+**Last reviewed:** 2026-12-07
 
 This document formerly described a scan/fix/rescan procedure across external
 repositories. It is retained only to explain references in repository history.

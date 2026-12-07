@@ -95,7 +95,7 @@ a test that failed only in parallel:
 - Update the current behavior guides when CLI, config, JSON, or integration
   contracts change.
 - Preserve `CHANGELOG.md` and `RELEASE_NOTES.md` as historical records.
-- Keep `LEDA_CALIBRATION.md` and `LEDA_TURBO_PROTOCOL_DOGFOODING.md` marked as
+- Keep `SELF_CALIBRATION_LEGACY_NOTES.md` and `SELF_CALIBRATION_DOGFOODING_RECORD.md` marked as
   legacy material rather than using them for current behavior.
 - State limits as clearly as capabilities. Do not convert dogfooding or local
   tests into accuracy, performance, security, or compliance claims.

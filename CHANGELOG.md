@@ -1664,7 +1664,7 @@ For scripts and agents:
   version, measurement fingerprint (detector + engine + whole configuration),
   weights, canonical project root, relative path, base deficit and pattern
   penalty. CLI and API scans write it.
-- `--self-calibrate` and LEDA use only v6 rows of the scanned project root;
+- `--self-calibrate` and the calibration injection YAML use only v6 rows of the scanned project root;
   runs pair only under the same measurement; an improvement needs a changed
   file and a metric-only drop from the canonical `SUSPICIOUS_AT` (30);
   `stable_flag_candidate` (renamed from `fp_candidate`) counts once per file;
@@ -2862,7 +2862,7 @@ first run re-analyzes every file.
   decodes every diagram (LDR, Inflation/ICR, DDC, Purity, GQG, Deficit Score,
   SR9), reusing the exact wordings the CLI prints (`renderer_glossary.py`).
 - **`docs/CONFIGURATION.md`**: added plain-language comments to every key in the
-  `advanced:` block and glossed GQG / LEDA in the config-validation section.
+  `advanced:` block and glossed GQG / self-calibration in the config-validation section.
 
 ### Notes
 
@@ -3358,7 +3358,7 @@ Flat-module project `cas_*.py` with project-local imports (`from cas_parser impo
   — `DDCResult`: clamps `usage_ratio` to `[0, 1]` with `WARNING` log
 - `history.py`: `HistoryEntry.__post_init__` sanitises all numeric fields before SQLite insertion
   — Clamps `deficit_score ≥ 0`, `ldr_score / ddc_usage_ratio ∈ [0, 1]`, `n_critical_patterns / pattern_count ≥ 0`
-  — Validates `fired_rules` as parseable JSON at write time (not silently on read); LEDA calibration grid search inputs are now structurally guaranteed
+  — Validates `fired_rules` as parseable JSON at write time (not silently on read); self-calibration grid search inputs are now structurally guaranteed
 
 **VS Code Extension v3.7.2**
 - `schema.ts` (new, 185 L): `ISlopReport`, `ILdrResult`, `IInflationResult`, `IDdcResult`, `ISlopPattern` TypeScript interfaces mirroring `FileAnalysis.to_dict()` contract; `ParseResult<T>` discriminated union (`ok / error`, never throws); `parseSlopReport(data: unknown): ParseResult<ISlopReport>` — handwritten type predicate guards on all required fields, `status` enum membership, `ldr.ldr_score` numeric, `pattern_issues[i]` shape
@@ -3379,15 +3379,15 @@ Flat-module project `cas_*.py` with project-local imports (`from cas_parser impo
 - `scripts/global_injector.py`: Patch 1 (`DEFAULT_CONFIG["weights"]` rewrite) removed from `inject_config_py()` — dogfooding-calibrated values belong only in `DOMAIN_PROFILES["general"]["capability_vector"]`, not in the canonical production fallback; the regex was also outdated (3-key pattern, no purity) so it already MISS-ed, but the wrong design intent was preserved in code
 
 **Documentation accuracy**
-- `docs/LEDA_CALIBRATION.md §2` diagram: removed `config.py L31: DEFAULT_CONFIG["weights"]` injection target — injector only writes to `DOMAIN_PROFILES["general"]`; added clarifying note
-- `docs/LEDA_CALIBRATION.md §3.1` GQG formula: added `max(1e-4, ...)` clamp guards (matching `core.py:484-487`) — previously showed bare `log(x)` which would be `−inf` at zero
-- `docs/LEDA_CALIBRATION.md §4.3` Before column: ddc corrected to `0.20²` with footnote explaining pre-3.7.0 historical value was `0.30`
+- `docs/SELF_CALIBRATION_LEGACY_NOTES.md §2` diagram: removed `config.py L31: DEFAULT_CONFIG["weights"]` injection target — injector only writes to `DOMAIN_PROFILES["general"]`; added clarifying note
+- `docs/SELF_CALIBRATION_LEGACY_NOTES.md §3.1` GQG formula: added `max(1e-4, ...)` clamp guards (matching `core.py:484-487`) — previously showed bare `log(x)` which would be `−inf` at zero
+- `docs/SELF_CALIBRATION_LEGACY_NOTES.md §4.3` Before column: ddc corrected to `0.20²` with footnote explaining pre-3.7.0 historical value was `0.30`
 - `docs/CLAUDE_CODE_SKILL.md`: loop label `scan -> interpret -> patch -> re-scan -> gate` corrected to `scan -> diagnose -> patch -> re-scan -> gate -> calibrate` in 4 locations; Quality Loop section updated to 7 numbered steps with role labels
 - `claude-skills/slop-detector/SKILL.md` (installed copy): same loop correction applied
 
 **README balance**
 - `Claude Code Skill` section demoted to compact "Claude Code Integration" block (38 lines → 10 lines) — convenience feature was given equal billing with core detection features
-- `LEDA Engine` section restored as "Empirical Weight Calibration (LEDA)" with Mermaid flywheel diagram; "Breaking the Self-Referential Bias" bullet list merged into single intro paragraph — three redundant restatements collapsed to one cohesive statement; `[Calibration]` nav link restored
+- `Self-calibration engine` section restored as "Empirical Weight Calibration" with Mermaid flywheel diagram; "Breaking the Self-Referential Bias" bullet list merged into single intro paragraph — three redundant restatements collapsed to one cohesive statement; `[Calibration]` nav link restored
 
 ### Changed
 
@@ -3451,7 +3451,7 @@ Medium (documentation drift):
 - D3: Domain profile names corrected (`web/api`, `library/sdk`, `cli/tool`, `scientific/ml`, `scientific/numerical`, `bio`, `finance`)
 - D4: `domain_overrides` YAML corrected -- per-function pattern exemption, not metric threshold override
 - D5: Self-calibration two-gate structure documented -- outer trigger: 10 multi-run files milestone (`CALIBRATION_MILESTONE=10`); inner floor: >= 5 improvements + >= 5 fp_candidates per class. Previous docs described only one gate, causing confusion
-- D6: DDC warning threshold added (< 0.70 = WARNING, < 0.50 = CRITICAL); LEDA profile `internal` documented; DDC three-band zone table added
+- D6: DDC warning threshold added (< 0.70 = WARNING, < 0.50 = CRITICAL); calibration injection profile `internal` documented; DDC three-band zone table added
 
 **Code bugs (Sentinel post-calibration audit)**
 
@@ -3651,7 +3651,7 @@ Medium:
 
 ### Added
 
-**LEDA injection emission for SPAR-adjacent review**
+**Calibration injection emission for SPAR-adjacent review**
 - Added `slop_detector/leda_injection.py` to emit a structured YAML surface for
   downstream SPAR review.
 - Added CLI flags:
@@ -3665,7 +3665,7 @@ Medium:
   - suggested maturity hints
   - SPAR review hints
 - Added tests covering payload generation and CLI emission.
-- Added LEDA redaction profiles:
+- Added calibration injection redaction profiles:
   - `internal`
   - `restricted`
   - `public`
@@ -3676,7 +3676,7 @@ Medium:
 
 ### Added
 
-**Per-Rule FP Rate Tracking (LEDA v3.4.0 — Phase 2A)**
+**Per-Rule FP Rate Tracking (self-calibration v3.4.0 — Phase 2A)**
 - `history.py` schema v4: new `fired_rules TEXT DEFAULT NULL` column stores
   `{"pattern_id": count}` JSON per scan row; old rows degrade gracefully to `NULL`
 - `HistoryEntry.fired_rules: Optional[str]` field + `record()` builds the JSON dict
@@ -3689,7 +3689,7 @@ Medium:
 - Rich per-rule FP table in `--self-calibrate` output (rules ≥50% shown; ≥70% = HIGH FP)
 - Plain-text fallback for non-rich environments
 
-**Purity Weight Ceiling (LEDA v3.4.0 — Phase 2B)**
+**Purity Weight Ceiling (self-calibration v3.4.0 — Phase 2B)**
 - `MAX_PURITY_WEIGHT = 0.25` constant: caps purity dimension at 25% of weight budget
   (was implicitly up to 65% via MAX_W; purity is count-based and more volatile than ratios)
 - `MIN_RULE_OCCURRENCES = 3` constant: minimum events per rule to include in FP rate stats
@@ -3821,7 +3821,7 @@ Medium:
 - After every run that records history, `_check_calibration_hint()` fires when
   total records cross a MIN_EVENTS milestone (every 20 records).
 - Output: `[*] Calibration available (N events). Run --self-calibrate to optimize weights.`
-- Closes the LEDA loop: `--init` → scan (auto-log) → hint → `--self-calibrate` → `--apply-calibration`.
+- Closes the self-calibration loop: `--init` → scan (auto-log) → hint → `--self-calibrate` → `--apply-calibration`.
 
 **`README.md` — F4: Security Considerations section**
 - Documents what `.slopconfig.yaml` contains (domain overrides = codebase weakness map)
@@ -4284,7 +4284,7 @@ New severity routing:
   - `fp_candidate`: deficit > 25, same file_hash in next run, no change → user ignored it
 - Grid search over weight simplex `{w_ldr + w_inflation + w_ddc = 1.0, wi ∈ [0.10, 0.65]}`
   at 0.05 resolution (no new dependencies — pure stdlib + yaml).
-- Continuous tiebreaker (LEDA MetaLearning pattern): when candidates tie on binary FN+FP rate,
+- Continuous tiebreaker (self-calibration meta-learning pattern): when candidates tie on binary FN+FP rate,
   secondary sort by `avg_fp_deficit − avg_tp_margin` breaks the tie.
 - Copilot Guardian-style confidence gap: if gap between #1 and #2 < 0.10, reports
   `insufficient_data` rather than applying a weakly-supported calibration.
