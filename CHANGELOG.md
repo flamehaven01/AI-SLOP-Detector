@@ -7,10 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [3.22.1] - 2026-12-06
+## [3.22.1] - 2026-12-07
 
-Two fixes for projects the AI report, the work order and `snapshot` refused
-with "the AI report has two items with one id". Both defects date from 3.14.0.
+Fixes for projects the AI report, the work order and `snapshot` refused with
+"the AI report has two items with one id". All three defects date from 3.14.0.
 
 ### Fixed
 

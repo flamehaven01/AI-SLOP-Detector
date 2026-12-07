@@ -113,14 +113,19 @@ path comes last on a FILES row and an index line, since it may hold spaces.)
   elsewhere keep the id.
 - **locator**: which copy, in this snapshot: the statement path inside the
   symbol (`body[0]/handlers[0]`). A comment is addressed by the statement after
-  it (`body[1]~before0`) or before it (`~after<k>`). Two identical blocks in
-  one function get different locators. JS/TS, Go and Rust items use the line, so a
+  it (`body[1]~before0`) or before it (`~after<k>`), and a decorator line by
+  the definition and its place among the decorators
+  (`body[1]/decorator_list[0]`). Two identical blocks in one function get
+  different locators. Lines with the same text inside one statement or
+  decorator whose items would share an id add their order (`body[1]#2`).
+  JS/TS, Go and Rust items use the line, so a
   line shift moves them; two findings of one rule on one line add the column
   (JS/TS and Rust, `L38C12`) or their order on the line (Go, `L7#2`).
 - **cause_key** (in the JSON Lines record): kind, rule, path, symbol and
   subject without the line's text; a reworded TODO keeps it.
-- Two items with the same id are a defect: the report fails closed instead of
-  numbering them.
+- Any other two items with the same id (for example two findings of one rule
+  on one line) are a defect: the report fails closed instead of numbering
+  them.
 
 ## Families
 

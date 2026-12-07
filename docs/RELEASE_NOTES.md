@@ -5,6 +5,141 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.22.1 — 2026-12-07
+
+### Summary
+
+A patch for projects that the AI report, the work order and `snapshot`
+refused with "the AI report has two items with one id". Three causes, all
+present since 3.14.0, are fixed. Findings, severities and scores do not
+change, except that a statement after `raise` or `return` in an `except`
+handler is now counted once instead of twice. Details in the
+[Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **`dead_code` in `except` handlers**: a statement after `raise` or `return`
+  inside an `except` handler was reported twice, so its penalty counted twice
+  and the two findings shared one id. It is now one finding. The score of a
+  file with such a statement goes down where the pattern penalty is not
+  already at its cap.
+- **Ids on decorator lines**: findings on decorator lines with the same text in
+  one class or module (for example `@property  # type: ignore` on two
+  methods) shared one id. A decorator line is now addressed by the definition
+  it decorates and its place among the decorators
+  (`body[1]/decorator_list[0]`).
+- **Ids on equal lines inside one statement or decorator**: two findings of
+  one rule on lines with the same text inside one call or decorator shared one
+  id. They now carry their order inside it (`#1`, `#2`). A finding that shares
+  its id with no other keeps it.
+- **`prove` and numbered copies**: when one of several numbered copies goes and
+  others are left, the rest are numbered again, so `prove` holds the missing
+  one (`HOLD`) instead of naming it a fix. When every copy is gone, each is a
+  fix candidate.
+- **Cache**: the analysis cache key is `analysis-cache-v59`, so results cached
+  by 3.22.0 are analyzed again, not reused.
+
+**Upgrading:** the id of an affected finding changes once. `prove` against a
+snapshot taken with 3.22.0 reports `measurement_changed` and never reads a
+changed id as a fix; take a new snapshot after upgrading.
+
+### Verification
+
+- Full test suites on the release candidate pass on Python 3.14 (with the
+  extras) and Python 3.8 (base install) on Windows, and on Python 3.12 on
+  Linux; CI passes on Python 3.8 to 3.12.
+- Corpus of 14 repositories: compared with 3.22.0, the only changes are two
+  double-counted `dead_code` findings removed and six decorator-line ids; every
+  AI report validates and no scan failed.
+- Ids are the same on Windows and Linux and with LF or CRLF line endings.
+- Targeted mutation tests of the fixes, including the `prove` hold: every
+  mutant was caught.
+- The wheel and sdist installed in clean Python 3.8 (base) and Python 3.14
+  (`[mcp]`) environments: the AI report, the work order, the MCP report,
+  snapshot and prove tools, and CLI `snapshot` / `prove` on a project with all
+  three cases.
+
+### Limits
+
+- Two findings of one rule on one line are still refused as a duplicate.
+- A copy that `prove` holds because the copies were numbered again shows the
+  reason `reworded`; it means that which copy went is not known.
+- `PERSISTS` for a numbered copy means a copy with that text and order is
+  still there, not that it is the same physical copy.
+
+---
+
+## v3.22.0 — 2026-12-06
+
+### Summary
+
+Every MCP tool that scans now reads one config per request, the same one the
+CLI would read, and JS/TS results are cached across CLI scans like Python
+results. Scores, findings and finding ids do not change. The JS/TS hollow
+review stays experimental, unscored and off by default. Details in the
+[Changelog](../CHANGELOG.md).
+
+**Behavior change for MCP users:** `slop_analyze_file`, `slop_analyze_project`,
+`slop_ai_report` and `slop_work_order` now read the project's
+`.slopconfig.yaml` when no `config_path` is given, as `slop_snapshot` and
+`slop_prove` already did. The order is `SLOP_CONFIG`, then `config_path`, then
+the project's file, then the defaults. An invalid or missing config, or one
+outside the server root, is an error on every tool.
+
+```mermaid
+flowchart LR
+    R["MCP request"] --> C["one config<br/>SLOP_CONFIG > config_path > .slopconfig.yaml"]
+    C --> T["analyze / ai_report / work_order<br/>snapshot / prove"]
+    F["CLI scan of a JS/TS file"] --> K{"same bytes, path, root,<br/>config, parser, version?"}
+    K -- yes --> H["reuse the stored result"]
+    K -- no --> A["analyze and store"]
+```
+
+### Changes
+
+- **One config per MCP request** (above).
+- **JS/TS analysis cache**: a CLI scan reuses a JS/TS file's stored result while
+  the file's bytes and path, the scan root, the config and analyzer options,
+  the parser and grammar versions and the detector version are unchanged. A
+  reused result is the result a fresh analysis gives. `--read-only`, MCP,
+  `snapshot` and `prove` do not use the cache; `advanced.analysis_cache_enabled:
+  false` turns it off.
+- **Fixed**: `--js` with `--format ai` or `--format ai-md` no longer prints a
+  text summary after the report.
+
+### Verification
+
+- Full test suites on the release candidate pass on Python 3.14 (with the
+  extras) and Python 3.8 (base install, no parser) on Windows, and on Python
+  3.12 on Linux; CI passes on Python 3.8 to 3.12.
+- Corpus of 16 repositories and a control project: every scan result is identical to the result
+  before the cache, read-only, on the first cached scan and on a repeated
+  scan, with the JS/TS checks on and off. Repeated scans write nothing.
+- The four JS/TS checks through every surface (JSON, AI report, work order,
+  report.md / report.html, MCP, snapshot / prove): the same candidate ids with
+  and without the cache, scores unchanged with the checks on or off, and a
+  candidate that disappears is still held, never counted as fixed.
+- Targeted mutation tests of the cache: every tested mutant was caught.
+- The wheel and sdist installed in clean Python 3.8 (base) and Python 3.14
+  (`[mcp]`, tree-sitter) environments: the CLI, the fix loop, the MCP server
+  (all scanning tools reading the project config), the JS/TS checks and the
+  cache.
+
+### Limits
+
+- The cache helps repeated CLI scans only. A first scan, with an empty cache
+  (for example in CI without a kept cache), does some extra work per JS/TS file.
+  Read-only scans, MCP, snapshot and prove are unchanged.
+- One cache entry per file path: alternating between two configs analyzes
+  again. Results whose JS/TS hollow coverage is `UNMEASURED` are not stored.
+- Each stored result carries a checksum, which catches accidental damage; it is
+  not protection against someone who can write the cache file.
+- The JS/TS checks are unchanged from 3.21: `input_ignored_with_constant_result`
+  and `success_without_effect` read function declarations only, and their
+  usefulness is not yet established.
+
+---
+
 ## v3.21.0 — 2026-12-04
 
 ### Summary
