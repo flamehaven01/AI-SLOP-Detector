@@ -1,6 +1,6 @@
 # Architecture
 
-**Current contract:** v3.18.0. This page describes the current implementation, not a product roadmap or a performance benchmark.
+**Current contract:** v3.22.1 (score contract `3.18`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
 
 ## Purpose And Boundary
 
@@ -43,9 +43,11 @@ core_scoring   core_topology   core_project
 - `core_scoring.py`: four-dimensional score and penalty attribution. The status is the band of the score, from `diagnostic_bands.py`.
 - `core_topology.py`: DCF, Jensen-Shannon distance, and exact or deterministic approximate coherence calculations.
 - `core_project.py`: discovery policy, coverage envelope, and project result aggregation.
-- `service/`: `ScanService` runs one scan the same way for every surface (config resolution, per-run options, gate and threshold decisions, progress events, cancellation, typed failures); `ExportService` renders the CLI's report formats. It adds no analysis. Its default writes nothing; the CLI asks it to keep the analysis cache and records history itself.
+- `service/`: `ScanService` runs one scan the same way for every surface (config resolution, per-run options, gate and threshold decisions, progress events, cancellation, typed failures); `ExportService` renders the CLI's report formats; `prove.py` takes the `snapshot` and judges the `prove` receipt (below). It adds no analysis. Its default writes nothing (`WritePolicy.READ_ONLY`: no analysis cache, no history); the CLI asks it to keep the analysis cache and records history itself.
+- `analysis_cache.py`: a SQLite cache of Python file results and, since 3.22, of JS/TS file results (`languages/js_cache.py`). A stored result is reused only for the same bytes and the same configuration, options and engine version; read-only scans (MCP, `snapshot`, `prove`) have no cache.
+- `import_providers.py`: which distribution provides an import name, from the strongest evidence available (installed files of a virtual environment inside the project, read as files and never executed; distribution metadata; the shipped mapping). Absent evidence is not proof of absence. See [IMPORT_PROVIDER_RESOLUTION.md](IMPORT_PROVIDER_RESOLUTION.md).
 
-## Review Channels And Reports (3.14)
+## Review Channels And Reports
 
 Two channels run beside the pattern and metric channel on each Python file. Neither changes the score or the status band; a failure inside either marks that channel `UNMEASURED` for the file, and the file is still analyzed.
 
@@ -68,9 +70,13 @@ Every report reads one `ReportView` (`report_view.py`) built once from the resul
 
 What each surface shows: [REPORTS.md](REPORTS.md).
 
+## Remediation Loop (snapshot and prove)
+
+`snapshot` records the state a later check compares with: every AI-report item, the SHA-256 and measurement state of each analyzed file, excluded files, the measurement fingerprint (detector version, engine, effective configuration), the environment, test-file digests and suppressions, sealed by a `self_digest`. After an agent's change, `prove` scans again (read-only) and writes a receipt that is `REVIEWABLE` or `HOLD` with its reasons. A finding that disappeared is not taken as fixed: a suppression, an `fp:` declaration, a configuration change, an excluded or unparsable file, a deleted function, a changed test file or a new finding holds the receipt. Tests are not run; a person accepts the change. The tool never edits code. See [AI_WORK_ORDER.md](AI_WORK_ORDER.md) and [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
+
 ## Source Scope
 
-The project scanner recognizes Python, JavaScript, TypeScript, Go and Rust. It distinguishes analyzed files from intentionally excluded supported files and known unsupported source files. Build products and dependency trees such as `build`, `dist`, `.tox`, `node_modules`, and `.next` are excluded by default.
+The project scanner recognizes Python, JavaScript, TypeScript, Go and Rust. It distinguishes analyzed files from intentionally excluded supported files and known unsupported source files. The default `ignore` list excludes build products and dependency trees (`build`, `dist`, `.tox`, `node_modules`, `.next`, virtual environments, `site-packages`, `htmlcov`), and also `__init__.py`, `tests/**`, `test_*.py` / `*_test.py` and `.pyi` stubs; a project config can change the list.
 
 Language support is not a claim of equivalent analysis depth. Python supplies the core metric and pattern path; JS/TS, Go and Rust use language analyzers and are included in the project contract. Inspect `scan_coverage` and language-specific result arrays before treating a project result as complete scope.
 
@@ -86,7 +92,7 @@ deficit = min(base_deficit + pattern_penalty, 100)
 
 Default weights are LDR `0.40`, inflation `0.30`, dependency usage (DDC) `0.20`, and critical-pattern purity `0.10`. A geometric mean is deliberate: one near-zero dimension cannot be hidden by high values in the others. Pattern penalties are added after the base score; the penalty is capped at `50` points and the total at `100`.
 
-The detailed formula and ranges live in [MATH_MODELS.md](MATH_MODELS.md). A status is the band of the deficit score (CLEAN <30, SUSPICIOUS <50, INFLATED_SIGNAL <70, CRITICAL_DEFICIT >=70), the same for files, projects, JS, and Go; no rule overrides it. The score is deterministic for the same input and configuration; that is reproducibility, not external validation.
+The detailed formula and ranges live in [MATH_MODELS.md](MATH_MODELS.md). A status is the band of the deficit score (CLEAN <30, SUSPICIOUS <50, INFLATED_SIGNAL <70, CRITICAL_DEFICIT >=70), the same for files, projects, JS/TS, Go and Rust; no rule overrides it. The score is deterministic for the same input and configuration; that is reproducibility, not external validation.
 
 ## Project Results
 
@@ -101,7 +107,8 @@ The normal score, cleanup planning, and governance enforcement are separate laye
 - `scan` gives a baseline result.
 - `review` (an alias for `audit`) attributes changed-code findings against a git base.
 - `pulse` (an alias for `health`) prioritizes hotspots.
-- `sweep` gathers a bounded cleanup family such as `dead-code`, `dupes`, or `unused-deps` and attaches confidence and evidence.
+- `sweep` gathers a bounded cleanup family (`dead-code`, `dupes`, `unused-deps`, `stale-suppressions`, `boundary-violations`) and attaches confidence and evidence.
+- `snapshot` / `prove` check an agent's fix (Remediation Loop above); `explain <rule>` prints a rule's review question and what a fix may not do.
 - `verify-governance` verifies a generated governance record and fails closed on a bad or untrusted record.
 
 Cleanup confidence is prioritization evidence, not permission for blind deletion. Governance verification checks the artifact contract; it does not make the mathematical score a compliance certification.
@@ -116,7 +123,9 @@ This adaptation is repository-scoped and is not an external validation loop. It 
 
 The optional `try_bridge_snp` adapter has not been integration-tested against `supreme_nexus_pipeline`. Its current conversion omits `not_measured`; do not assume that information survives conversion until the external `GateDecision` contract is available and tested.
 
-The npm package is a transport layer over the Python CLI, not a second analyzer. The MCP server provides structured tools over the same core; its scans are read-only (no analysis cache, no history).
+The npm package is a transport layer over the Python CLI, not a second analyzer.
+
+The MCP server (`slop-detector mcp` or `slop-mcp`) runs on the official MCP SDK, an optional extra (`[mcp]`, Python 3.10+); without it the command ends with an explicit error. Its tools (`slop_analyze_file`, `slop_analyze_project`, `slop_ai_report`, `slop_work_order`, `slop_snapshot`, `slop_prove`, `slop_schema`) call the services the CLI uses, so an agent gets the same results. Scans are read-only (no analysis cache, no history). Every path a tool reads or writes must be inside the server root (default: the working directory). Since 3.22 every scanning tool reads one configuration per request, in the CLI's order: `SLOP_CONFIG`, then `config_path`, then the project's `.slopconfig.yaml`.
 
 The optional FastAPI service is a local integration surface. It binds `127.0.0.1` by default, scans read-only, and records history only when a request sets `save_history`. It has no built-in authentication or request authorization. Since 3.18.0 it answers local clients only: no cross-origin access unless origins are listed with `create_app(allowed_origins=[...])`, and only loopback host names (`127.0.0.1`, `localhost`, `[::1]`) plus the address `run_server` binds. Do not expose it directly to an untrusted network. Its webhook and project-status stubs are not supported deployment features; see [API.md](API.md).
 
