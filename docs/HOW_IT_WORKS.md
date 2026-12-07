@@ -33,7 +33,7 @@ graph TB
     D -->|No| E[Syntax Error Handler]
     D -->|Yes| F[Metric Analysis]
 
-    E --> Z[Return CRITICAL_DEFICIT<br/>deficit=100.0]
+    E --> Z[Return CRITICAL_DEFICIT<br/>deficit=100.0, flag parse_error]
 
     F --> G[LDR Calculator]
     F --> H[Inflation Calculator<br/>v2.8.0 scoped formula]
@@ -139,16 +139,20 @@ flowchart TD
     H --> J[LDR = Logic / Total]
     J --> K{LDR >= 0.75?}
     
-    K -->|Yes| L[Grade: excellent >= 0.85<br/>or good >= 0.75]
+    K -->|Yes| L[Grade: S++ >= 0.85<br/>or S >= 0.75]
     K -->|No| M{LDR >= 0.45?}
-    M -->|Yes| N[Grade: acceptable >= 0.60<br/>or warning >= 0.45]
-    M -->|No| O[Grade: critical >= 0.30, else F]
+    M -->|Yes| N[Grade: A >= 0.60<br/>or B >= 0.45]
+    M -->|No| O[Grade: C >= 0.30, D >= 0.15, else F]
     
     style J fill:#fff3cd
     style L fill:#d4edda
     style N fill:#fff9c4
     style O fill:#f8d7da
 ```
+
+The grade cut-offs come from `thresholds.ldr` in the configuration: its keys
+`excellent`, `good`, `acceptable`, `warning` and `critical` set S++, S, A, B and C;
+D (0.15) is fixed. The grade is a label; the score uses the LDR value itself.
 
 ---
 
@@ -163,7 +167,7 @@ flowchart TD
     D -->|Yes| E[Check Context]
     D -->|No| F[Continue Scan]
     
-    E --> G{Justified?}
+    E --> G{Justified by code in<br/>the same function scope?}
     G -->|Yes| H[Skip - Valid]
     G -->|No| I[Count as Inflation]
     
@@ -175,14 +179,14 @@ flowchart TD
     K -->|No| C
     K -->|Yes| L[Calculate Complexity]
     
-    L --> M[Get Cyclomatic Complexity]
-    M --> N[Inflation = Jargon / Complexity]
+    L --> M[Average cyclomatic complexity<br/>radon, else an AST count]
+    M --> N[density = jargon / max of logic_lines and 15<br/>modifier = max of 1 and 1 + avg_cc - 1 / 10<br/>inflation = min of density x modifier x 10 and 10]
     
     N --> O{Inflation > 1.0?}
-    O -->|Yes| P[CRITICAL INFLATION]
+    O -->|Yes| P[FAIL]
     O -->|No| Q{Inflation > 0.5?}
-    Q -->|Yes| R[WARNING INFLATION]
-    Q -->|No| S[ACCEPTABLE]
+    Q -->|Yes| R[WARNING]
+    Q -->|No| S[PASS]
     
     style P fill:#ffcdd2
     style R fill:#fff9c4
@@ -194,6 +198,15 @@ flowchart TD
     T3[Academic venues]
     end
 ```
+
+More complexity raises the score: the modifier makes jargon in complex code
+cost more, it does not excuse it. A file with no logic lines scores 10 when it
+has any unjustified jargon, else 0. Architecture words are justified where the
+same function uses `multiprocessing`, `concurrent` or `asyncio`; quality words
+where it uses `numba` or `cython`, a cache decorator or `.vectorize`. The score's
+inflation dimension is `1 - min(inflation, 2.0) / 2.0`, so values above 2.0 add
+nothing more. Formula details:
+[MATH_MODELS.md](MATH_MODELS.md).
 
 ---
 
@@ -219,11 +232,11 @@ flowchart LR
     D6 --> E6{Detected?}
     
     E1 -->|Yes| F1[Issue: CRITICAL]
-    E2 -->|Yes| F2[Issue: CRITICAL]
+    E2 -->|Yes| F2[Issue: CRITICAL with mutation<br/>or escape evidence, else HIGH]
     E3 -->|Yes| F3[Issue: HIGH]
     E4 -->|Yes| F4[Issue: HIGH]
     E5 -->|Yes| F5[Issue: MEDIUM]
-    E6 -->|Yes| F6[Issue: HIGH]
+    E6 -->|Yes| F6[Issue: HIGH<br/>go_println: MEDIUM]
     
     F1 --> G[Collect Issues]
     F2 --> G
@@ -243,6 +256,9 @@ flowchart LR
     style F6 fill:#fff9c4
 ```
 
+A few of the 34 Python pattern checks; every rule and its severity:
+[PATTERNS.md](PATTERNS.md).
+
 ---
 
 ## Deficit Score Calculation
@@ -256,8 +272,12 @@ upstream range invariants on `LDRResult`, `InflationResult`, `DDCResult`).
 ```
 purity        = exp(-0.5 × n_critical_patterns)
 quality (GQG) = exp( Σ wᵢ·ln(max(1e-4, dimᵢ)) / Σ wᵢ )
-deficit_score = 100 × (1 − GQG) + pattern_penalty
+deficit_score = min(100 × (1 − GQG) + pattern_penalty, 100)   # pattern_penalty capped at 50
 ```
+
+A dimension a file does not have (an `__init__.py` has no LDR or DDC, an
+interface stub no LDR, a file without executable code neither) counts as
+neutral, not as zero. The inflation dimension is `1 − min(inflation, 2.0) / 2.0`.
 
 ```mermaid
 flowchart TD
@@ -344,7 +364,7 @@ sequenceDiagram
     M-->>D: Return FileAnalysis
     
     D->>R: Format report
-    R->>R: Generate markdown
+    R->>R: Render (terminal by default)
     R-->>CLI: Return formatted report
     CLI-->>U: Display results
     
@@ -357,16 +377,16 @@ sequenceDiagram
 
 ```mermaid
 graph TB
-    subgraph "Input: AI-Generated Code"
-    A[def quantum_encode data:<br/>    pass<br/><br/>64 buzzwords in docstring<br/>3 unused imports]
+    subgraph "Input: tests/corpus/test_case_1_ai_slop.py"
+    A[def quantum_encode self, data:<br/>    pass<br/><br/>15 unjustified claim words<br/>1 unused import]
     end
     
     A --> B[AI-SLOP Detector]
     
-    B --> C[LDR: 46%]
-    B --> D[Inflation: 2.54x]
-    B --> E[DDC: 50%]
-    B --> F[7 Pattern Issues]
+    B --> C[LDR: 41%]
+    B --> D[Inflation: 2.43]
+    B --> E[DDC: 0%]
+    B --> F[11 Pattern Issues]
     
     C --> G{Analysis}
     D --> G
@@ -383,11 +403,15 @@ graph TB
     style J fill:#c8e6c9
     
     subgraph "Issues Found"
-    F1[1× Bare Except]
-    F2[4× Empty Functions]
-    F3[2× TODO Comments]
+    F1[1x bare_except CRITICAL]
+    F2[3x pass_placeholder, 2x ellipsis_placeholder,<br/>1x return_constant_stub, 1x interface_only_class HIGH]
+    F3[1x todo_comment, 1x fixme_comment MEDIUM<br/>1x xxx_comment LOW]
     end
 ```
+
+Measured with 3.22.1 (`slop-detector tests/corpus/test_case_1_ai_slop.py`).
+The `typing` imports are used only in annotations, so DDC does not count
+them; `ast` is the one import it counts, and it is unused.
 
 ---
 
@@ -401,9 +425,9 @@ are legacy. The report is a lead to review, not a setting to apply.
 
 ```mermaid
 flowchart TD
-    A[Scan Completes] --> B[Record to history.db<br/>v6 provenance: detector, fingerprint,<br/>weights, project root]
+    A[Scan Completes] --> B[Record to history.db<br/>schema v7 provenance: detector, fingerprint,<br/>weights, project root, language, parser mode]
     B --> END[Done: scans never calibrate]
-    S[--self-calibrate] --> D[v6 rows of one project root<br/>consecutive runs under one fingerprint<br/>improvement / stable_flag_candidate]
+    S[--self-calibrate] --> D[v6 and v7 rows of one project root<br/>consecutive runs under one fingerprint<br/>improvement / stable_flag_candidate]
     D --> E{Per-class min met?<br/>5 improvements + 5 stable flags}
     E -->|No| F[Report: insufficient_data]
     E -->|Yes| G[Grid Search<br/>ldr × inflation × ddc, purity held]
@@ -458,17 +482,20 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Default Config<br/>Hardcoded] --> B{User Config?}
+    A[Default Config<br/>built in] --> B{Which config file?}
     
-    B -->|Yes| C[Load .slopconfig.yaml]
-    B -->|No| D[Use Defaults]
+    B -->|SLOP_CONFIG set| C[That file]
+    B -->|"else --config given"| C
+    B -->|else .slopconfig.yaml in the project root<br/>or next to the single file| C
+    B -->|none| D[Use Defaults]
 
-    C --> VAL[_validate_yaml_config<br/>Pydantic v2 — v3.7.2<br/>weights range 0-1<br/>domain_overrides types]
-    VAL -->|Invalid| ERR[ValueError — exact field path]
-    VAL -->|OK| E{CLI Args?}
+    C --> VAL[_validate_yaml_config<br/>type, range and shape of every key read]
+    VAL -->|Invalid| ERR[ConfigError: file and key path,<br/>values not repeated]
+    VAL -->|OK| M[Deep-merge into defaults]
+    M --> E{Per-run options?}
     D --> E
     
-    E -->|Yes| F[Override with CLI]
+    E -->|Yes| F[Apply --include-tests, --patterns-only,<br/>disabled patterns, topology ceiling and mode]
     E -->|No| G[Final Config]
     
     F --> G
@@ -478,13 +505,12 @@ flowchart TD
     style A fill:#e1f5ff
     style G fill:#c8e6c9
     style H fill:#fff3cd
-    
-    subgraph "Priority Order"
-    P1[1. CLI Arguments - Highest]
-    P2[2. User Config File]
-    P3[3. Default Config - Lowest]
-    end
 ```
+
+One file is read, never several merged: `SLOP_CONFIG` wins over `--config`, which
+wins over the discovered `.slopconfig.yaml`. A named file that is missing or
+invalid stops the run instead of falling back to defaults. Per-run options are
+applied last.
 
 ---
 
@@ -493,13 +519,15 @@ flowchart TD
 ```mermaid
 graph LR
     subgraph "Input Sources"
-    A1[CLI]
+    A1[CLI and npm wrapper]
     A2[Python API]
-    A3[REST API]
+    A3[MCP server, optional]
+    A5[Local REST API, optional]
     A4[CI/CD Pipeline]
     end
     
     subgraph "AI-SLOP Detector Core"
+    S[ScanService]
     B[SlopDetector Engine]
     end
     
@@ -507,18 +535,22 @@ graph LR
     C1[Terminal]
     C2[JSON]
     C3[Markdown]
-    C4[HTML]
+    C4[HTML / PDF]
+    C5[AI report JSON<br/>and AI work order]
     end
     
-    A1 --> B
+    A1 --> S
+    A3 --> S
+    A4 --> S
+    A5 --> S
     A2 --> B
-    A3 --> B
-    A4 --> B
+    S --> B
     
     B --> C1
     B --> C2
     B --> C3
     B --> C4
+    B --> C5
     
     style B fill:#fff3cd
 ```
@@ -531,8 +563,10 @@ graph LR
 flowchart TD
     A[File Input] --> B{Eligibility check}
     
-    B -->|Role or ignore match| C[Exclude with coverage reason]
-    B -->|Supported input| D[Parse AST once]
+    B -->|Ignore match| C[Exclude with coverage reason]
+    B -->|Supported input| CA{Analysis cache hit?<br/>same bytes, config, engine}
+    CA -->|Yes| I
+    CA -->|No| D[Parse AST once]
     
     C --> Z[Report exclusion in scan coverage]
     D --> F[Reuse parsed structure]
@@ -553,13 +587,17 @@ flowchart TD
     style F fill:#fff3cd
     style I fill:#e1f5ff
     
-    subgraph "Optimization Benefits"
-    O1[✓ Parse Once]
-    O2[✓ Share Data]
-    O3[✓ No Re-parsing]
-    O4[✓ Fast Analysis]
+    subgraph "What is shared"
+    O1[✓ One parse per file]
+    O2[✓ One tree for every metric and pattern]
+    O3[✓ Unchanged files reused from the cache]
     end
 ```
+
+The analysis cache holds Python and, since 3.22, JS/TS results. The CLI keeps
+it; read-only scans (`--read-only`, MCP, `snapshot`, `prove`) neither read nor
+write it. No speed figure is claimed here: runtime depends on the source, the
+optional analyzers and the cache state.
 
 ---
 
@@ -578,16 +616,16 @@ flowchart TD
     F --> H[Create Error Analysis]
     H --> I[Set Status: CRITICAL_DEFICIT]
     H --> J[Set Deficit: 100.0]
-    H --> K[Set LDR: 0.0]
+    H --> K[Set LDR: 0.0, flag parse_error]
     
     I --> L[Return Result]
     J --> L
     K --> L
     
-    G --> M{Analysis Success?}
+    G --> M{Every pattern ran?}
     M -->|Yes| N[Return Normal Result]
-    M -->|No| O[Log Error]
-    O --> P[Return Partial Result]
+    M -->|No| O[Record pattern_errors]
+    O --> P[Return Partial Result<br/>not stored in the cache]
     
     C --> Q[Exit with Error]
     
@@ -596,6 +634,11 @@ flowchart TD
     style N fill:#c8e6c9
 ```
 
+In a project scan an unparseable file keeps its line weight in the weighted
+score, so it cannot vanish from it, and is left out of the project's metric
+averages. A review channel that fails (hollow, docstring claims) marks only
+that channel `UNMEASURED` for the file.
+
 ---
 
-**Last reviewed:** 2026-10-04 (v3.9.3); the analysis sequence diagram corrected 2026-11-25 (v3.18.1)
+**Last reviewed:** 2026-12-07 (v3.22.1), checked against the code

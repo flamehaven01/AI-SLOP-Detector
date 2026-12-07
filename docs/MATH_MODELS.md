@@ -17,7 +17,7 @@ identified explicitly.
 3. [Deep Dependency Check (DDC)](#3-deep-dependency-check-ddc)
 4. [Deficit Score Composition](#4-deficit-score-composition)
 5. [Status Determination — Monotonic Axis](#5-status-determination)
-6. [Project-Level Aggregation](#6-project-level-aggregation)
+6. [Project-Level Aggregation (SR9)](#6-project-level-aggregation-sr9)
 7. [Python Advanced Patterns — AST Models](#7-python-advanced-patterns)
 8. [Function-Scoped Justification](#8-function-scoped-justification)
 9. [ML Feature Vector](#9-ml-feature-vector)
@@ -304,7 +304,7 @@ finding produced it. Read `deficit_breakdown` and the findings for that.
 
 ---
 
-## 6. Project-Level Aggregation
+## 6. Project-Level Aggregation (SR9)
 
 **Purpose:** Aggregate per-file LDR scores into a single project-level metric
 without allowing a majority of clean files to mask a critically degraded one.
@@ -322,7 +322,7 @@ out.
 
 ### Rationale
 
-This is a **conservative aggregation**: the worst file sets most of the
+SR9 is a **conservative aggregation**: the worst file sets most of the
 project value, where:
 
 - `min` captures the worst-case file (weighted 60%)
@@ -668,7 +668,7 @@ training without requiring a real codebase:
 | v2.9.0  | Pattern   | phantom_import (hallucinated package detection)                 |
 | v2.8.0  | ICR       | Complexity now amplifies penalty (was: divided penalty)         |
 | v2.8.0  | Status    | Single monotonic axis replaces multi-axis branching             |
-| v2.8.0  | LDR (proj)| Conservative aggregation: 0.6*min + 0.4*mean                   |
+| v2.8.0  | LDR (proj)| SR9 conservative aggregation: 0.6*min + 0.4*mean               |
 | v2.8.0  | Justif.   | Function-scoped (was: file-scoped)                              |
 | v2.6.3  | Pattern   | @slop.ignore decorator support                                  |
 

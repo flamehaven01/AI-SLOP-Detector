@@ -3,10 +3,8 @@
 The [README](../README.md) is the short introduction. This page holds the
 details it links to: every command, the report surfaces, the scoring model,
 the per-language analyzers, configuration, CI and the agent interfaces.
-The sections were moved here from the README in 3.16.1; their text is unchanged
-except for link paths, three headings, the install lines (no version pin), the
-pre-commit `rev` (the current release), the note on the historical VS Code appendix,
-and one passage about a validation command this package does not ship, which was dropped.
+The sections were moved here from the README in 3.16.1 and are kept current with
+each release (last checked against the code for 3.22.1).
 The VS Code extension has its own guide: [the extension guide](../vscode-extension/README.md).
 
 ## What Is AI-SLOP Detector?
@@ -15,7 +13,7 @@ AI-SLOP Detector is an **evidence-based static analyzer** that targets a defect 
 
 General linters flag style and convention. This tool flags structural risk.
 
-- **55 checks across Python, JS/TS, Go and Rust** (the [pattern registry](PATTERNS.md)) — empty stubs, imports that don't resolve, unreachable code, copy-paste clones, and buzzword-padded docs
+- **57 rules across Python (39), JS/TS (8), Go (6) and Rust (4)** (the [pattern registry](PATTERNS.md)) — empty stubs, imports that don't resolve, unreachable code, copy-paste clones, and buzzword-padded docs
 - **One 0–100 risk score per file** — four measurements are combined so one bad dimension can't be hidden behind good ones (weighted geometric mean of logic density, jargon inflation, dependency use, and critical severity)
 - **Keeps local history** — every scan is recorded locally with what measured it (detector version, configuration, project root); `--self-calibrate` reports what the comparable runs of your project suggest for the weights. The report is advisory: weights change only when you edit `.slopconfig.yaml`.
 - **Tells real changes from noise** — uses your commit history so a score drifting a point or two isn't mistaken for a real regression
@@ -226,8 +224,6 @@ holds until its preconditions (repository readable, hashes match, operator
 approval, a test profile) pass. `--ai-token-budget N` fits it in an estimated
 budget. Details: [docs/AI_WORK_ORDER.md](AI_WORK_ORDER.md).
 
-```
-
 ---
 
 ## Verification Path
@@ -325,13 +321,22 @@ dependency, and language-specific signals.** Full catalog:
 | **Python Advanced** | `god_function`, `dead_code`, `deep_nesting`, `nested_complexity`, `lint_escape`, `exact_duplicate_pair`, `function_clone_cluster`, `placeholder_variable_naming` | Structural complexity + evasion |
 | **Phantom** | `phantom_import`, `phantom_member` | Imports no installed distribution, declaration or known provider supplies (an invented name looks like this; so does a real package missing from the declarations), and names an installed package does not define |
 
-**Four metric axes per file:**
+These are the 34 pattern checks (the ids `--disable` accepts). Five more Python
+rules compare imports with the dependency declarations: `undeclared_dependency`,
+`undeclared_optional_dependency` (an `ImportError`-guarded import not listed as
+optional), `declared_outside_primary_metadata` (declared outside `pyproject.toml`
+project metadata), `runtime_unavailable_dependency` (declared, but the runtime
+lacks it) and `provider_conflict` (the installed module comes from another
+distribution than the declared one). JS/TS (8), Go (6) and Rust (4) rules are
+listed in [PATTERNS.md](PATTERNS.md).
+
+**Four metric axes per Python file:**
 
 | Metric | What it measures |
 |---|---|
-| **LDR** (Logic Density Ratio) | `logic_lines / total_lines` — code vs. whitespace/comments |
-| **ICR** (Inflation Check) | `jargon_density × complexity_modifier` — buzzword weight |
-| **DDC** (Dependency Check) | `used_imports / total_imports` — import utilization |
+| **LDR** (Logic Density Ratio) | `logic_lines / total_lines` — implementation lines vs. stubs (`pass`, `...`, empty bodies); blank, comment and docstring lines are not counted |
+| **ICR** (Inflation Check) | `min(jargon_density × complexity_modifier × 10, 10)` — unjustified claim words per logic line, weighted up in complex code |
+| **DDC** (Dependency Check) | `used_imports / total_imports` — import utilization (annotation-only and `TYPE_CHECKING` imports are not counted) |
 | **Purity** | `exp(-0.5 × n_critical_patterns)` — AND-gate on critical pattern severity |
 
 ---
@@ -341,10 +346,11 @@ dependency, and language-specific signals.** Full catalog:
 ```
 purity        = exp(-0.5 × n_critical_patterns)
 quality (GQG) = exp( Σ wᵢ·ln(max(1e-4, dimᵢ)) / Σ wᵢ )   — weighted geometric mean
-deficit_score = 100 × (1 − quality) + pattern_penalty
+deficit_score = min(100 × (1 − quality) + pattern_penalty, 100)
+pattern_penalty = min(Σ severity points, 50)   — critical 10, high 5, medium 2, low 1
 ```
 
-`max(1e-4, ...)` prevents `log(0) = -inf` from collapsing the entire score (v3.7.2 `__post_init__` guards enforce upstream range invariants on metric results).
+`max(1e-4, ...)` prevents `log(0) = -inf` from collapsing the entire score (v3.7.2 `__post_init__` guards enforce upstream range invariants on metric results). The inflation dimension is `1 − min(ICR, 2.0) / 2.0`. A dimension a file does not have (an `__init__.py` has no LDR or DDC, an interface stub no LDR) is neutral, not zero.
 
 | Score | Status |
 |---|---|
@@ -354,7 +360,7 @@ deficit_score = 100 × (1 − quality) + pattern_penalty
 | < 30 | `CLEAN` |
 
 Default weights: `ldr=0.40 · inflation=0.30 · ddc=0.20 · purity=0.10` — sum is 1.00; GQG divides by `total_w` so exact normalization is not required (all four appear in the advisory `--self-calibrate` report)
-Project aggregation uses SR9 conservative weighting: `0.6 × min + 0.4 × mean`
+Project LDR uses SR9 conservative weighting: `0.6 × min + 0.4 × mean`. The project deficit score is the line-weighted average of file scores (modules holding only static data carry no weight), and its status is the band of that score.
 
 Full specification: [docs/MATH_MODELS.md](MATH_MODELS.md)
 
@@ -365,13 +371,14 @@ renders each metric with its **value**, **healthy direction**, and a one-line
 **what it means**, plus a deficit-band legend:
 
 ```
-Project Metrics
-  Metric                          Value     Healthy   What It Means
-  Average Deficit Score           6.1/100   Lower     Mean file risk; 0 is clean, 100 is severe.
-  Logic Density Ratio (LDR)       95.36%    Higher    Share of code lines that contain real implementation.
-  Inflation-to-Code Ratio (ICR)   0.00x     Lower     Unjustified jargon vs. average cyclomatic complexity.
-  Dependency Usage Ratio (DDC)    86.00%    Higher    Imported libraries referenced by runtime code.
-  Deficit bands: CLEAN <30 | SUSPICIOUS 30-50 | INFLATED 50-70 | CRITICAL >=70
+Project Metrics  (slop-detector --project examples/demo_project --details)
+  Metric                          Value      Healthy   What It Means
+  Average Deficit Score           13.7/100   Lower     Mean file risk; 0 is clean, 100 is severe.
+  Weighted Deficit Score          13.5/100   Lower     Same risk score, weighted by each file's lines of code.
+  Logic Density Ratio (LDR)       81.04%     Higher    Share of code lines that contain real implementation.
+  Inflation-to-Code Ratio (ICR)   0.00x      Lower     Unjustified jargon compared with average cyclomatic complexity.
+  Dependency Usage Ratio (DDC)    100.00%    Higher    Imported libraries that are referenced by runtime code.
+  Deficit bands: CLEAN <30  |  SUSPICIOUS 30-50  |  INFLATED 50-70  |  CRITICAL >=70
 ```
 
 Each report ends with deterministic **Next Steps** — the top concern, the
@@ -523,8 +530,12 @@ slop-detector mycode.py --show-history   # per-file trend
 slop-detector --history-trends           # 7-day project aggregate
 slop-detector --export-history data.jsonl
 ```
-Every run auto-recorded to `~/.slop-detector/history.db`. The history database is
-the repository-local signal source for operational calibration and trend review.
+Every CLI scan is recorded to `~/.slop-detector/history.db` unless `--no-history`
+is given; read-only scans (`--read-only`, MCP, `snapshot`, `prove`) record nothing.
+The database lives in your home directory and holds every project you scan:
+`--self-calibrate` reads only the rows of the scanned project root, while
+`--history-trends` averages all rows of the last 7 days, whichever project they
+came from.
 [docs/HISTORY_TRACKING.md →](HISTORY_TRACKING.md)
 
 ---
