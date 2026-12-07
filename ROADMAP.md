@@ -104,6 +104,20 @@ validation results.
 
 Each step moves on when its acceptance check passes, not on a date.
 
+**Release schedule.** One release a week, on Monday morning (KST): what passed
+its acceptance check during the week is pushed and released then. A version
+that is not ready moves to the next Monday; the date never replaces the
+acceptance check. A release between Mondays is made only for a defect in the
+latest release that users hit (wrong results, a failed install, a crash);
+other defects found during development go into the next Monday release.
+
+| Monday | Planned release |
+|---|---|
+| 2026-12-14 | v3.23 — Reviewed configuration proposals |
+| 2026-12-21 at the earliest | v3.24 — Go structural analysis |
+
+Later versions get a Monday when the one before them ships.
+
 ### v3.20 — Reliability, shared core and independent validation
 
 Before another analyzer is added, make the one that exists cheaper, more
