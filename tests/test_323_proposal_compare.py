@@ -264,6 +264,14 @@ def test_an_undecided_import_record_lost_under_an_added_name_holds(proj):
     assert verdict["gates"]["NC-18"] == "HOLD"
     lost = verdict["scope"]["winonly_pkg"]["undecided_lost"]
     assert [row[2] for row in lost] == ["winonly_pkg"]
+    assert verdict["scope"]["foopkg"]["undecided_lost"] == []
+
+
+def test_a_candidate_that_adds_no_name_holds(proj):
+    verdict = _compare(proj, GOOD, candidate="phantom_import_allowlist: []\n")
+    assert verdict["acceptance"] == "HOLD"
+    assert "no_added_name" in verdict["reasons"]
+    assert verdict["gates"]["G0"] == "HOLD"
 
 
 # -- the gates on tampered scans (one field each) ----------------------------------------
@@ -325,6 +333,17 @@ def test_one_tampered_field_holds_for_its_reason(parts, reason):
     assert verdict["acceptance"] == "HOLD"
     assert verdict["reasons"] == [reason]
     assert verdict["gates"][pc.GATE_OF[reason]] == "HOLD"
+
+
+def test_an_undecided_import_record_lost_under_no_added_name_holds(parts):
+    assert parts[2][1], "the project has an undecided import record"
+
+    def change(p):
+        p[3] = (p[3][0], [])
+
+    verdict = _judge(parts, change)
+    assert verdict["reasons"] == ["undecided_import_lost"]
+    assert verdict["scope"]["foopkg"]["undecided_lost"] == []
 
 
 def test_changed_bytes_between_the_two_scans_hold(parts):

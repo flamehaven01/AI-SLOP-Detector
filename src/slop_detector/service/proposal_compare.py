@@ -147,11 +147,12 @@ def judge(
         reasons.add("no_effect")
     if set(removed) - reviewed:
         reasons.add("unreviewed_removed")
-    scope = _scope(added, items_a, removed, tops, rows_a, rows_b)
+    lost = [r for r in rows_a if r not in rows_b]
+    scope = _scope(added, items_a, removed, tops, lost)
     in_scope = {i for s in scope.values() for i in s["removed"]}
     if set(removed) - in_scope:
         reasons.add("removed_outside_added_names")
-    if any(s["undecided_lost"] for s in scope.values()):
+    if lost:
         reasons.add("undecided_import_lost")
     control = sorted(set(removed) & set(review["control"]))
     if reasons:
@@ -238,13 +239,12 @@ def _scope(
     items_a: Dict[str, Dict[str, Any]],
     removed: List[str],
     tops: Dict[str, Set[str]],
-    rows_a: List[list],
-    rows_b: List[list],
+    lost: List[list],
 ) -> Dict[str, Dict[str, Any]]:
     """Per added name: the findings under it (by the import at their line), which of
-    them go, and the undecided import records under it that the candidate loses."""
+    them go, and the undecided import records under it that the candidate loses (a
+    lost record under no added name holds too, outside the scope)."""
     gone = set(removed)
-    lost = [r for r in rows_a if r not in rows_b]
     scope = {}
     for name in added:
         under = sorted(i for i, t in tops.items() if name in t)
