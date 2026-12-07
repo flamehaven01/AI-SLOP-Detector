@@ -9,8 +9,11 @@ import time
 from pathlib import Path
 from typing import Optional, Sequence
 
+from slop_detector.calibration_injection import (
+    build_calibration_injection,
+    write_calibration_injection,
+)
 from slop_detector.core import SlopDetector  # re-exported for CLI patch surface/tests
-from slop_detector.leda_injection import build_leda_injection, write_leda_injection
 from slop_detector.service.policy import resolve_config_path, threshold_breach
 from slop_detector.service.scan import ScanFailedError, ScanRequest, ScanService, WritePolicy
 
@@ -262,19 +265,19 @@ def _run_optional_features(args, result) -> None:
     _impl(args, result)
 
 
-def _emit_leda_yaml(args, result) -> None:
-    """Build and write LEDA injection YAML."""
+def _emit_calibration_yaml(args, result) -> None:
+    """Build and write calibration injection YAML."""
     from slop_detector.cli_commands import deprecated_option
 
-    deprecated_option("--emit-leda-yaml")
-    payload = build_leda_injection(
+    deprecated_option("--emit-calibration-yaml")
+    payload = build_calibration_injection(
         result,
         path=args.path,
         config_path=args.config,
-        profile=args.leda_profile,
+        profile=args.calibration_profile,
     )
-    written = write_leda_injection(args.leda_output, payload)
-    print(f"[+] LEDA injection YAML saved to {written}")
+    written = write_calibration_injection(args.calibration_output, payload)
+    print(f"[+] calibration injection YAML saved to {written}")
 
 
 def write_capable_options(args) -> dict:
@@ -287,7 +290,7 @@ def write_capable_options(args) -> dict:
         "--fix": bool(getattr(args, "fix", False)),
         "--dry-run": bool(getattr(args, "dry_run", False)),
         "--governance": bool(getattr(args, "governance", False)),
-        "--emit-leda-yaml": bool(getattr(args, "emit_leda_yaml", False)),
+        "--emit-calibration-yaml": bool(getattr(args, "emit_calibration_yaml", False)),
         "--show-history": bool(getattr(args, "show_history", False)),
         "--history-trends": bool(getattr(args, "history_trends", False)),
         "--export-history": bool(getattr(args, "export_history", None)),
@@ -446,8 +449,8 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
 
     _handle_output(args, result)
 
-    if getattr(args, "emit_leda_yaml", False):
-        _emit_leda_yaml(args, result)
+    if getattr(args, "emit_calibration_yaml", False):
+        _emit_calibration_yaml(args, result)
 
     breach = threshold_breach(result, args.fail_threshold)
     if breach is not None:

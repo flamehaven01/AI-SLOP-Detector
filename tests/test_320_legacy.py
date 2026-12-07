@@ -5,7 +5,7 @@ body with `raise NotImplementedError`, which the next scan reports as
 not_implemented: one unfinished body traded for another. They are withdrawn;
 the detection rules stay.
 
-D2. --gate, --governance and --emit-leda-yaml predate the fix loop. They still
+D2. --gate, --governance and --emit-calibration-yaml predate the fix loop. They still
 run in 3.20 and say on stderr that they are deprecated; stdout and the exit code
 stay as they were (the VS Code extension reads `--gate --json`).
 """
@@ -91,15 +91,36 @@ def test_d2_governance_still_writes_its_session(project, tmp_path, monkeypatch, 
 def test_d2_the_injection_yaml_is_still_written(project, tmp_path, monkeypatch, capsys):
     base_code, _, _ = _run(["--project", str(project)], tmp_path, monkeypatch, capsys)
     code, out, err = _run(
-        ["--project", str(project), "--emit-leda-yaml", "--leda-output", "out.yaml"],
+        ["--project", str(project), "--emit-calibration-yaml", "--calibration-output", "out.yaml"],
         tmp_path,
         monkeypatch,
         capsys,
     )
-    assert "--emit-leda-yaml is deprecated" in err and "deprecated" not in out
+    assert "--emit-calibration-yaml is deprecated" in err and "deprecated" not in out
     assert code == base_code
     payload = yaml.safe_load((tmp_path / "out.yaml").read_text(encoding="utf-8"))
     assert isinstance(payload, dict) and payload
+
+
+def test_d2_pre_323_option_spellings_still_work(project, tmp_path, monkeypatch, capsys):
+    code, out, err = _run(
+        [
+            "--project",
+            str(project),
+            "--emit-leda-yaml",
+            "--leda-output",
+            "old.yaml",
+            "--leda-profile",
+            "public",
+        ],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+    assert "--emit-calibration-yaml is deprecated" in err
+    payload = yaml.safe_load((tmp_path / "old.yaml").read_text(encoding="utf-8"))
+    assert isinstance(payload, dict) and payload
+    assert payload["security"]["classification"] == "public"
 
 
 # D4. The mutable_default_arg patch turned `x=[]` into `x=None` and added no guard: the

@@ -32,7 +32,7 @@ Examples:
   slop-detector src/ --cross-file            # Cross-file analysis
   slop-detector src/ --governance            # Deprecated: governance session artifacts
   slop-detector --self-calibrate             # Advisory weight report from run history
-  slop-detector --project . --emit-leda-yaml # Deprecated: injection YAML
+  slop-detector --project . --emit-calibration-yaml # Deprecated: injection YAML
   slop-detector --version                    # Show version
         """,
     )
@@ -152,20 +152,41 @@ Examples:
         help="Deprecated: emit governance session artifacts to the .cr-ep/ directory",
     )
     parser.add_argument(
-        "--emit-leda-yaml",
+        "--emit-calibration-yaml",
         action="store_true",
         help="Deprecated: emit the injection YAML for downstream review",
     )
     parser.add_argument(
+        "--calibration-output",
+        default="reports/calibration_injection.yaml",
+        help="Output path for --emit-calibration-yaml (default: reports/calibration_injection.yaml)",
+    )
+    parser.add_argument(
+        "--calibration-profile",
+        choices=["internal", "restricted", "public"],
+        default="restricted",
+        help="Redaction profile for calibration injection YAML (default: restricted)",
+    )
+    # Pre-3.23 spellings of the three options above, kept as hidden aliases.
+    parser.add_argument(
+        "--emit-leda-yaml",
+        dest="emit_calibration_yaml",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
         "--leda-output",
-        default="reports/leda_injection.yaml",
-        help="Output path for --emit-leda-yaml (default: reports/leda_injection.yaml)",
+        dest="calibration_output",
+        default=argparse.SUPPRESS,
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--leda-profile",
+        dest="calibration_profile",
         choices=["internal", "restricted", "public"],
-        default="restricted",
-        help="Redaction profile for LEDA YAML (default: restricted)",
+        default=argparse.SUPPRESS,
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--disable",

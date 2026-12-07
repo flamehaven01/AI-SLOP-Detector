@@ -1,5 +1,5 @@
 """
-LEDA Global Weight Injector — Flamehaven Sovereign Asset v1.0
+Self-Calibration Global Weight Injector — Flamehaven Sovereign Asset v1.0
 =============================================================
 
 PURPOSE:
@@ -10,7 +10,7 @@ PURPOSE:
       - src/slop_detector/ml/self_calibrator.py  (fallback defaults)
 
 ALGORITHM:
-    1. HARVEST: Scan all slop_reports/leda_final.yaml across Extra Repo dirs.
+    1. HARVEST: Scan all slop_reports/calibration_final.yaml across Extra Repo dirs.
     2. FILTER:  Retain entries with confidence_gap >= QUALITY_GATE *OR*
                 highest-confidence entries if no target crosses the gate.
     3. SYNTHESIZE: Weighted average of optimal_weights, weighted by
@@ -109,7 +109,7 @@ class RepoSignal:
 # ---------------------------------------------------------------------------
 
 def harvest(extra_repos: Path) -> List[RepoSignal]:
-    """Read all leda_final.yaml files and build RepoSignal objects."""
+    """Read all calibration_final.yaml files and build RepoSignal objects."""
     signals: List[RepoSignal] = []
     if not extra_repos.exists():
         print(f"[!] Extra repos path not found: {extra_repos}", file=sys.stderr)
@@ -118,11 +118,11 @@ def harvest(extra_repos: Path) -> List[RepoSignal]:
     for repo_dir in sorted(extra_repos.iterdir()):
         if not repo_dir.is_dir():
             continue
-        leda_f = repo_dir / "slop_reports" / "leda_final.yaml"
-        if not leda_f.exists():
+        calibration_f = repo_dir / "slop_reports" / "calibration_final.yaml"
+        if not calibration_f.exists():
             continue
         try:
-            data = yaml.safe_load(leda_f.read_text(encoding="utf-8", errors="replace"))
+            data = yaml.safe_load(calibration_f.read_text(encoding="utf-8", errors="replace"))
             if not isinstance(data, dict):
                 continue
             sig = RepoSignal(repo_dir.name, data)
@@ -135,7 +135,7 @@ def harvest(extra_repos: Path) -> List[RepoSignal]:
                 f"opt_weights={sig.optimal_weights}"
             )
         except Exception as exc:  # noqa: BLE001
-            print(f"  [!] Could not parse {leda_f}: {exc}", file=sys.stderr)
+            print(f"  [!] Could not parse {calibration_f}: {exc}", file=sys.stderr)
 
     return signals
 
@@ -346,7 +346,7 @@ def save_report(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="LEDA Global Weight Injector — Flamehaven Sovereign Asset v1.0"
+        description="Self-Calibration Global Weight Injector — Flamehaven Sovereign Asset v1.0"
     )
     parser.add_argument(
         "--dry-run", action="store_true",
@@ -359,14 +359,14 @@ def main() -> int:
     args = parser.parse_args()
 
     print("=" * 72)
-    print("  LEDA GLOBAL WEIGHT INJECTOR  v1.0  (Flamehaven Sovereign Asset)")
+    print("  SELF-CALIBRATION GLOBAL WEIGHT INJECTOR  v1.0  (Flamehaven Sovereign Asset)")
     print("=" * 72)
 
     # -- HARVEST --
     print(f"\n[STEP 1] Harvesting calibration signals from: {args.extra_repos}\n")
     signals = harvest(args.extra_repos)
     if not signals:
-        print("[!] No leda_final.yaml files found. Run leda_turbo.bat first.")
+        print("[!] No calibration_final.yaml files found. Run self_calibration_turbo.bat first.")
         return 1
 
     # -- SYNTHESIZE --
@@ -405,7 +405,7 @@ def main() -> int:
         status = "[+] ENGINE UPDATED" if changed else "[=] No change needed (already optimal)"
         print(f"  {status}")
         print("  Weights are now the Global Default for ai-slop-detector.")
-        print("  Commit with: git commit -am 'feat(leda): inject dogfooding-calibrated global weights'")
+        print("  Commit with: git commit -am 'feat(calibration): inject dogfooding-calibrated global weights'")
     print("=" * 72)
     return 0
 

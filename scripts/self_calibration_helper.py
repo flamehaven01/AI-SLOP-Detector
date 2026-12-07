@@ -1,12 +1,12 @@
 """
-LEDA Turbo Helper — auto-selects top N files, runs fix cycles, compares LEDA state.
+Self-calibration turbo helper — auto-selects top N files, runs fix cycles, compares self-calibration state.
 
 Usage:
-    python leda_helper.py select    scan_1.json [N]
-    python leda_helper.py fixloop   selected_files.txt PYTHON_PATH [CFG_PATH]
-    python leda_helper.py compare   leda_1.yaml leda_final.yaml
-    python leda_helper.py delta     scan_1.json scan_final.json
-    python leda_helper.py gapcheck  leda_final.yaml
+    python self_calibration_helper.py select    scan_1.json [N]
+    python self_calibration_helper.py fixloop   selected_files.txt PYTHON_PATH [CFG_PATH]
+    python self_calibration_helper.py compare   calibration_1.yaml calibration_final.yaml
+    python self_calibration_helper.py delta     scan_1.json scan_final.json
+    python self_calibration_helper.py gapcheck  calibration_final.yaml
 """
 from __future__ import annotations
 import json
@@ -226,13 +226,13 @@ def cmd_fixloop(selected_txt: str, python_path: str, cfg_path: str = "") -> None
     print("[fixloop] Done.")
 
 
-def cmd_compare(leda_before: str, leda_after: str) -> None:
-    """Compare two LEDA YAML snapshots."""
+def cmd_compare(calibration_before: str, calibration_after: str) -> None:
+    """Compare two calibration injection YAML snapshots."""
     def load(p):
         return yaml.safe_load(Path(p).read_text(encoding="utf-8", errors="ignore"))
 
-    before = load(leda_before)
-    after  = load(leda_after)
+    before = load(calibration_before)
+    after  = load(calibration_after)
     cal_b  = before.get("calibration", {})
     cal_a  = after.get("calibration",  {})
 
@@ -245,7 +245,7 @@ def cmd_compare(leda_before: str, leda_after: str) -> None:
 
     W = 56
     print("=" * W)
-    print("  LEDA STATE DELTA")
+    print("  SELF-CALIBRATION STATE DELTA")
     print("=" * W)
     print(f"  {'Metric':<28}  {'Before':>8}  {'After':>8}  {'Delta':>8}")
     print(f"  {'-'*28}  {'-'*8}  {'-'*8}  {'-'*8}")
@@ -311,9 +311,9 @@ def cmd_delta(scan_before: str, scan_after: str) -> None:
     print("=" * W)
 
 
-def cmd_gapcheck(leda_yaml: str) -> None:
+def cmd_gapcheck(calibration_yaml: str) -> None:
     """Print OK or LOW:<gap> for calibration gate decision."""
-    d   = yaml.safe_load(Path(leda_yaml).read_text(encoding="utf-8", errors="ignore"))
+    d   = yaml.safe_load(Path(calibration_yaml).read_text(encoding="utf-8", errors="ignore"))
     gap = d.get("calibration", {}).get("confidence_gap", 0)
     if gap >= 0.10:
         print("OK")

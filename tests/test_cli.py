@@ -902,15 +902,15 @@ def test_main_sweep_routes_to_cleanup_family(tmp_path):
     assert payload["command"] == "dead-code"
 
 
-def test_main_emit_leda_yaml(tmp_path):
-    """Test main emits LEDA injection YAML."""
+def test_main_emit_calibration_yaml(tmp_path):
+    """Test main emits calibration injection YAML."""
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "model.py").write_text("def solve():\n    return 1\n", encoding="utf-8")
-    output_file = tmp_path / "reports" / "leda_injection.yaml"
+    output_file = tmp_path / "reports" / "calibration_injection.yaml"
     fake_payload = {
         "version": "0.1",
-        "source": {"analyzer": "LEDA"},
+        "source": {"analyzer": "self-calibration"},
         "analysis": {"mode": "project"},
     }
 
@@ -921,22 +921,22 @@ def test_main_emit_leda_yaml(tmp_path):
             "slop-detector",
             "--project",
             str(project_dir),
-            "--emit-leda-yaml",
-            "--leda-output",
+            "--emit-calibration-yaml",
+            "--calibration-output",
             str(output_file),
-            "--leda-profile",
+            "--calibration-profile",
             "public",
             "--no-color",
             "--no-history",
         ],
     ):
-        with patch("slop_detector.cli.build_leda_injection", return_value=fake_payload):
+        with patch("slop_detector.cli.build_calibration_injection", return_value=fake_payload):
             result = main()
             assert result == 0
             assert output_file.exists()
 
             data = json.loads(json.dumps(yaml.safe_load(output_file.read_text())))
-            assert data["source"]["analyzer"] == "LEDA"
+            assert data["source"]["analyzer"] == "self-calibration"
             assert data["analysis"]["mode"] == "project"
 
 
@@ -972,7 +972,7 @@ def test_read_only_suppresses_all_persistent_observability(tmp_path):
     [
         ["--fix"],
         ["--governance"],
-        ["--emit-leda-yaml"],
+        ["--emit-calibration-yaml"],
         ["--output", "report.json"],
         ["--ci-mode", "soft"],
     ],

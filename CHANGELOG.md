@@ -226,7 +226,7 @@ not part of this release.
 - `--fix` no longer offers the `pass` / `...` placeholder patches or the
   mutable default argument patch: they changed behaviour without a test that
   the change was right. `--fix` stays deprecated.
-- `--gate` (use `--ci-mode`), `--governance` and `--emit-leda-yaml` are
+- `--gate` (use `--ci-mode`), `--governance` and `--emit-calibration-yaml` are
   deprecated and print a notice to stderr; their output is unchanged.
 
 ### Verification
@@ -2132,7 +2132,7 @@ do not change.
 
 - `--ci-mode` (soft, hard, quarantine) and `--ci-claims-strict` without
   `--ci-report` print the normal scan report again (text, `--json`, or
-  `--output`) and run the rest of the scan (`--emit-leda-yaml`,
+  `--output`) and run the rest of the scan (`--emit-calibration-yaml`,
   `--fail-threshold`, optional features, history, impact, telemetry) before
   returning the gate's exit code. Since 0d67997 (first released in v3.7.0),
   any CI option returned right after the gate, so `--ci-mode hard` printed
@@ -2535,7 +2535,7 @@ first run re-analyzes every file.
   own state. No history, impact, telemetry, or analysis cache (the cache
   database is not opened or created). Options that write or open stored state
   are refused with exit code 2: `--output`, `--fix`, `--dry-run`, `--governance`,
-  `--emit-leda-yaml`, `--show-history`, `--history-trends`, `--export-history`,
+  `--emit-calibration-yaml`, `--show-history`, `--history-trends`, `--export-history`,
   `--self-calibrate`, `--apply-calibration`, `--init` and its write variants,
   `--ci-mode`, `--ci-report`.
 - Import graph structure evidence (see [docs/IMPORT_GRAPH.md](docs/IMPORT_GRAPH.md)):
@@ -3428,7 +3428,7 @@ Flat-module project `cas_*.py` with project-local imports (`from cas_parser impo
 - Removed legacy `_real` suffixed files to streamline models structure
 
 **SKILL.md — CLI surface documented**
-- `--emit-leda-yaml` / `--leda-output` / `--leda-profile` (choices: internal | restricted | public)
+- `--emit-calibration-yaml` / `--calibration-output` / `--calibration-profile` (choices: internal | restricted | public)
 - `--cross-file` cross-file dependency + clone analysis
 - `--governance` CR-EP session artifact emission
 - `--gate` (SNP) vs `--ci-mode hard` (CIGate) gate path distinction
@@ -3646,17 +3646,17 @@ Medium:
   `.body` attribute — `ast.parse()` always returns `ast.Module`. Fixes mypy `attr-defined`
   error.
 - Python 3.8 CI compatibility: replaced `with (A, B):` parenthesized context manager
-  syntax (Python 3.9+) with nested `with` statements in `test_leda_injection.py` and
-  `test_cli.py::test_main_emit_leda_yaml`.
+  syntax (Python 3.9+) with nested `with` statements in `test_calibration_injection.py` and
+  `test_cli.py::test_main_emit_calibration_yaml`.
 
 ### Added
 
 **Calibration injection emission for SPAR-adjacent review**
-- Added `slop_detector/leda_injection.py` to emit a structured YAML surface for
+- Added `slop_detector/calibration_injection.py` to emit a structured YAML surface for
   downstream SPAR review.
 - Added CLI flags:
-  - `--emit-leda-yaml`
-  - `--leda-output`
+  - `--emit-calibration-yaml`
+  - `--calibration-output`
 - The emitted payload carries:
   - project identity
   - live analysis summary

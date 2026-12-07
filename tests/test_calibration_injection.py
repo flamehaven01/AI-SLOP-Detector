@@ -1,10 +1,13 @@
-"""Tests for LEDA injection emission."""
+"""Tests for calibration injection emission."""
 
 from unittest.mock import patch
 
 import yaml
 
-from slop_detector.leda_injection import build_leda_injection, write_leda_injection
+from slop_detector.calibration_injection import (
+    build_calibration_injection,
+    write_calibration_injection,
+)
 from slop_detector.models import DDCResult, FileAnalysis, InflationResult, LDRResult, SlopStatus
 
 
@@ -20,7 +23,7 @@ def _sample_file_result() -> FileAnalysis:
     )
 
 
-def test_build_leda_injection_has_expected_sections(tmp_path):
+def test_build_calibration_injection_has_expected_sections(tmp_path):
     result = _sample_file_result()
     fake_tracker = type(
         "Tracker",
@@ -41,19 +44,19 @@ def test_build_leda_injection_has_expected_sections(tmp_path):
         },
     )()
 
-    with patch("slop_detector.leda_injection.HistoryTracker", return_value=fake_tracker):
-        with patch("slop_detector.leda_injection.SelfCalibrator") as calibrator_cls:
+    with patch("slop_detector.calibration_injection.HistoryTracker", return_value=fake_tracker):
+        with patch("slop_detector.calibration_injection.SelfCalibrator") as calibrator_cls:
             calibrator_cls.return_value.calibrate.return_value = fake_calibration
-            payload = build_leda_injection(result, path=str(tmp_path))
+            payload = build_calibration_injection(result, path=str(tmp_path))
 
     assert payload["version"] == "0.1"
-    assert payload["source"]["analyzer"] == "LEDA"
+    assert payload["source"]["analyzer"] == "self-calibration"
     assert payload["analysis"]["mode"] == "file"
     assert "maturity" in payload
     assert "spar_review_hints" in payload
 
 
-def test_write_leda_injection_writes_yaml(tmp_path):
+def test_write_calibration_injection_writes_yaml(tmp_path):
     fake_tracker = type(
         "Tracker",
         (),
@@ -72,20 +75,22 @@ def test_write_leda_injection_writes_yaml(tmp_path):
             "optimal_weights": {},
         },
     )()
-    with patch("slop_detector.leda_injection.HistoryTracker", return_value=fake_tracker):
-        with patch("slop_detector.leda_injection.SelfCalibrator") as calibrator_cls:
+    with patch("slop_detector.calibration_injection.HistoryTracker", return_value=fake_tracker):
+        with patch("slop_detector.calibration_injection.SelfCalibrator") as calibrator_cls:
             calibrator_cls.return_value.calibrate.return_value = fake_calibration
-            payload = build_leda_injection(_sample_file_result(), path=str(tmp_path))
+            payload = build_calibration_injection(_sample_file_result(), path=str(tmp_path))
 
-    output = write_leda_injection(tmp_path / "reports" / "leda_injection.yaml", payload)
+    output = write_calibration_injection(
+        tmp_path / "reports" / "calibration_injection.yaml", payload
+    )
 
     assert output.exists()
     loaded = yaml.safe_load(output.read_text(encoding="utf-8"))
     assert loaded["project"]["name"] == tmp_path.name
-    assert loaded["source"]["analyzer"] == "LEDA"
+    assert loaded["source"]["analyzer"] == "self-calibration"
 
 
-def test_build_leda_injection_public_profile_redacts_sensitive_fields(tmp_path):
+def test_build_calibration_injection_public_profile_redacts_sensitive_fields(tmp_path):
     fake_tracker = type(
         "Tracker",
         (),
@@ -104,10 +109,10 @@ def test_build_leda_injection_public_profile_redacts_sensitive_fields(tmp_path):
             "optimal_weights": {"ldr": 0.45, "inflation": 0.25, "ddc": 0.2},
         },
     )()
-    with patch("slop_detector.leda_injection.HistoryTracker", return_value=fake_tracker):
-        with patch("slop_detector.leda_injection.SelfCalibrator") as calibrator_cls:
+    with patch("slop_detector.calibration_injection.HistoryTracker", return_value=fake_tracker):
+        with patch("slop_detector.calibration_injection.SelfCalibrator") as calibrator_cls:
             calibrator_cls.return_value.calibrate.return_value = fake_calibration
-            payload = build_leda_injection(
+            payload = build_calibration_injection(
                 _sample_file_result(), path=str(tmp_path), profile="public"
             )
 

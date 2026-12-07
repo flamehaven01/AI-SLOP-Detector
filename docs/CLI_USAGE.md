@@ -141,7 +141,7 @@ and it wins over the project's `.slopconfig.yaml`. Use the same config for both.
 
 A finding that disappears because of a suppression, a disabled rule, an excluded or unparsable file or a deleted function is held, not counted as fixed.
 
-`--fix` is deprecated (3.19): its line edits are never verified, and since 3.20 only the `js_push` and `csharp_length` patchers remain. `--gate` (use `--ci-mode`), `--governance` and `--emit-leda-yaml` are deprecated too (3.20); they still run and print a notice to stderr. Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
+`--fix` is deprecated (3.19): its line edits are never verified, and since 3.20 only the `js_push` and `csharp_length` patchers remain. `--gate` (use `--ci-mode`), `--governance` and `--emit-calibration-yaml` are deprecated too (3.20); they still run and print a notice to stderr. Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
 
 ## History And Calibration
 

@@ -1,5 +1,5 @@
 """
-LEDA Model Retraining Pipeline v1.1 — Flamehaven Sovereign Asset
+Model Retraining Pipeline v1.1 — Flamehaven Sovereign Asset
 ================================================================
 
 PURPOSE:
@@ -318,14 +318,14 @@ def save_artifacts(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="LEDA Model Retraining Pipeline v1.1 (no sklearn)"
+        description="Model Retraining Pipeline v1.1 (no sklearn)"
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--extra-repos", type=Path, default=DEFAULT_EXTRA)
     args = parser.parse_args()
 
     print("=" * 68)
-    print("  LEDA MODEL RETRAINING PIPELINE  v1.1  (3.6.0 -> 3.7.1)")
+    print("  MODEL RETRAINING PIPELINE  v1.1  (3.6.0 -> 3.7.1)")
     print("  Mode: Pure-Python ThresholdClassifier (no sklearn required)")
     print("=" * 68)
 
@@ -335,7 +335,7 @@ def main() -> int:
     good, bad = split_classes(rows)
 
     if not good and not bad:
-        print("[!] No data harvested. Ensure leda_turbo.bat has been run on repos.")
+        print("[!] No data harvested. Ensure self_calibration_turbo.bat has been run on repos.")
         return 1
 
     print(f"\n  Total harvested: good={len(good)}  bad={len(bad)}")

@@ -1567,7 +1567,7 @@ dogfooding and then verified against the detector's own repository. The work
   - `ml/pipeline.py`
   - `ignore_handler.py`
   - `patterns/python_clones.py`
-  - `scripts/leda_helper.py`
+  - `scripts/self_calibration_helper.py`
 
 ### Validation
 
@@ -2050,7 +2050,7 @@ complexity in `detect_domain`, `_collect_imports`, `_analyze_regex`,
   live representations.
 
 **SKILL.md — CLI surface documented**
-- `--emit-leda-yaml` / `--leda-output` / `--leda-profile`
+- `--emit-calibration-yaml` / `--calibration-output` / `--calibration-profile`
 - `--cross-file`, `--governance`, `--gate` vs `--ci-mode hard` distinction.
 
 ### Fixed

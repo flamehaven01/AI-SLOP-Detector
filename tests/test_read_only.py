@@ -185,7 +185,7 @@ WRITE_OPTIONS = [
     ["--output", "out.json"],
     ["--fix"],
     ["--governance"],
-    ["--emit-leda-yaml"],
+    ["--emit-calibration-yaml"],
     ["--show-history"],
     ["--history-trends"],
     ["--export-history", "h.jsonl"],

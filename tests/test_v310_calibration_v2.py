@@ -329,8 +329,8 @@ def test_enough_comparable_evidence_produces_a_recommendation(tmp_path):
     )
 
 
-def test_leda_injection_calibrates_the_scanned_project_root(tmp_path, monkeypatch):
-    from slop_detector import leda_injection
+def test_calibration_injection_calibrates_the_scanned_project_root(tmp_path, monkeypatch):
+    from slop_detector import calibration_injection
 
     seen = {}
     original = SelfCalibrator.calibrate
@@ -347,7 +347,9 @@ def test_leda_injection_calibrates_the_scanned_project_root(tmp_path, monkeypatc
     source.write_text("def f():\n    return 1\n", encoding="utf-8")
     result = SlopDetector(read_only=True).analyze_project(str(project))
 
-    payload = leda_injection.build_leda_injection(result, path=str(project), profile="internal")
+    payload = calibration_injection.build_calibration_injection(
+        result, path=str(project), profile="internal"
+    )
 
     assert seen["project_root"] == str(project.resolve())
     assert "comparable_pairs" in payload["calibration"]

@@ -1,4 +1,4 @@
-"""LEDA injection surface for SPAR-adjacent review."""
+"""Calibration injection surface for SPAR-adjacent review."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from slop_detector.history import HistoryTracker, history_project_root
 from slop_detector.ml.self_calibrator import SelfCalibrator
 
 
-def build_leda_injection(
+def build_calibration_injection(
     result: Any,
     *,
     path: str,
     config_path: str | None = None,
     profile: str = "restricted",
 ) -> dict[str, Any]:
-    """Build a YAML-serializable LEDA injection payload from live code analysis."""
+    """Build a YAML-serializable calibration injection payload from live code analysis."""
     project_root = _resolve_project_root(path)
     config = Config(config_path=config_path)
     tracker = HistoryTracker()
@@ -39,7 +39,7 @@ def build_leda_injection(
             "type": _detect_project_type(project_root),
         },
         "source": {
-            "analyzer": "LEDA",
+            "analyzer": "self-calibration",
             "generated_at": _utc_now(),
             "config_path": str(Path(config_path).resolve()) if config_path else None,
             "history_db": str(tracker.db_path),
@@ -47,7 +47,7 @@ def build_leda_injection(
         "security": {
             "classification": profile,
             "shareable": profile == "public",
-            "warning": "Raw LEDA injection may expose implementation weaknesses and should be treated as sensitive review context.",
+            "warning": "Raw calibration injection may expose implementation weaknesses and should be treated as sensitive review context.",
         },
         "analysis": _build_analysis_summary(result),
         "calibration": _build_calibration_summary(calibration, tracker),
@@ -56,11 +56,11 @@ def build_leda_injection(
         "overrides": _build_override_summary(config, profile=profile),
         "spar_review_hints": _build_spar_hints(result, calibration, config),
     }
-    return redact_leda_injection(payload, profile=profile)
+    return redact_calibration_injection(payload, profile=profile)
 
 
-def write_leda_injection(output_path: str | Path, payload: dict[str, Any]) -> Path:
-    """Write LEDA injection YAML to disk."""
+def write_calibration_injection(output_path: str | Path, payload: dict[str, Any]) -> Path:
+    """Write calibration injection YAML to disk."""
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -70,8 +70,8 @@ def write_leda_injection(output_path: str | Path, payload: dict[str, Any]) -> Pa
     return path.resolve()
 
 
-def redact_leda_injection(payload: dict[str, Any], *, profile: str) -> dict[str, Any]:
-    """Redact LEDA payload according to a sharing profile."""
+def redact_calibration_injection(payload: dict[str, Any], *, profile: str) -> dict[str, Any]:
+    """Redact a calibration injection payload according to a sharing profile."""
     if profile not in {"internal", "restricted", "public"}:
         raise ValueError("profile must be one of: internal, restricted, public")
 
@@ -121,7 +121,9 @@ def redact_leda_injection(payload: dict[str, Any], *, profile: str) -> dict[str,
     redacted["spar_review_hints"] = {
         "preferred_layers": [],
         "registry_candidates": [],
-        "notes": ["Public LEDA payloads are publication-safe summaries, not review inputs."],
+        "notes": [
+            "Public calibration injection payloads are publication-safe summaries, not review inputs."
+        ],
     }
     return redacted
 
@@ -271,7 +273,7 @@ def _build_spar_hints(result: Any, calibration: Any, config: Config) -> dict[str
         preferred_layers.append("Layer A")
 
     notes = [
-        "LEDA is a code-truth surface only. It does not issue final admissibility verdicts.",
+        "This payload is a code-truth surface only. It does not issue final admissibility verdicts.",
         "Use this payload as optional context for SPAR review, alongside runtime result and MICA memory injection.",
     ]
     if getattr(calibration, "status", "") == "insufficient_data":

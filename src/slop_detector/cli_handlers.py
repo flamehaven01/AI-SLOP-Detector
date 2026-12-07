@@ -248,15 +248,18 @@ def run_optional_features(args, result) -> None:
         _run_governance(args.path, result)
 
 
-def emit_leda_yaml(args, result) -> None:
-    """Build and write LEDA injection YAML."""
-    from slop_detector.leda_injection import build_leda_injection, write_leda_injection
+def emit_calibration_yaml(args, result) -> None:
+    """Build and write calibration injection YAML."""
+    from slop_detector.calibration_injection import (
+        build_calibration_injection,
+        write_calibration_injection,
+    )
 
-    payload = build_leda_injection(
+    payload = build_calibration_injection(
         result,
         path=args.path,
         config_path=args.config,
-        profile=args.leda_profile,
+        profile=args.calibration_profile,
     )
-    written = write_leda_injection(args.leda_output, payload)
-    print(f"[+] LEDA injection YAML saved to {written}")
+    written = write_calibration_injection(args.calibration_output, payload)
+    print(f"[+] calibration injection YAML saved to {written}")
