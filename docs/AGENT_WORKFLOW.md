@@ -36,7 +36,10 @@ slop-detector prove . --before before.json --format md  # after it: REVIEWABLE o
 ```
 
 `REVIEWABLE` means a candidate for a person to review; `prove` never runs the tests
-and never approves a fix. Never install or declare a package because of an import
+and never approves a fix. Scan the work order, the snapshot and `prove` with the
+same config: `snapshot` and `prove` take `--config` (3.20), `SLOP_CONFIG` wins
+over it, and a different config makes the receipt `HOLD` with
+`measurement_changed`. Never install or declare a package because of an import
 finding alone. Details: [AI_WORK_ORDER.md](AI_WORK_ORDER.md).
 
 ---
@@ -157,7 +160,7 @@ Use the smallest surface that matches the job:
   - mitigation text
   - use when the agent needs human-readable remediation guidance
 - `mcp`
-  - use when the host tool speaks MCP: `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK; it needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`) and exits with an error without it. Every path a tool reads or writes stays inside `--root` (default: the working directory); the tools give the AI report, the work order and the snapshot / prove loop.
+  - use when the host tool speaks MCP: `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK; it needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`) and exits with an error without it. Every path a tool reads or writes stays inside `--root` (default: the working directory); the tools give the AI report, the work order and the snapshot / prove loop. Since 3.22 every scanning tool reads one config per request: `SLOP_CONFIG`, then `config_path`, then the project's `.slopconfig.yaml`.
 
 ---
 

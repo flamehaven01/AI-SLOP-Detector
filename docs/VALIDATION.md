@@ -2,7 +2,10 @@
 
 ## Current Status
 
-AI-SLOP-Detector has not been independently validated.
+AI-SLOP-Detector has not been independently validated (as of 3.22.1). The
+first results of an independent validation track (labels written by people,
+precision and recall per rule) are planned; see the
+[roadmap](../ROADMAP.md#independent-validation-first-results-pending-then-every-release).
 
 The scoring model (geometric mean aggregation, AST distribution fingerprinting,
 structural coherence) is mathematically coherent and deterministic. The design
@@ -31,8 +34,8 @@ an independent software quality lab, or an open-source community effort.
 Not affiliated with Flamehaven.
 
 **2. Independent system environment**
-The evaluation must be designed without Flamehaven's internal ontology
-(CQMS, SIDRCE, Omega scoring, etc.) shaping the methodology. Internal
+The evaluation must be designed without the project's own internal
+frameworks and terminology shaping the methodology. Internal
 frameworks create blind spots — concepts that look rigorous within the
 framework but have not been tested against alternatives.
 
@@ -47,8 +50,8 @@ not just verify the arithmetic.
 
 **5. Published results including failures**
 Any publication must include cases where the tool underperformed, produced
-false positives, or where the v3.5.0 changes made no measurable difference
-compared to v3.4.0. Reporting only positive results is its own form of
+false positives, or where a release's changes made no measurable difference
+compared to the one before. Reporting only positive results is its own form of
 distortion.
 
 ---
@@ -57,12 +60,16 @@ distortion.
 
 - Whether geometric mean aggregation produces fewer false positives than
   arithmetic mean on real-world codebases outside the development environment.
-- Whether the AST node type distribution is a meaningful signal for detecting
-  AI-generated code, or whether it correlates with confounds (file size,
-  module type, coding style) more than with AI authorship.
+- How often each rule's findings are right (precision) and how many real
+  cases it misses (recall) on code it was not built on, as judged by people.
+- Whether the AST node type distribution is a meaningful structural signal, or
+  whether it correlates with confounds (file size, module type, coding style).
 - Whether structural coherence (MST max-edge distance between file distributions)
-  distinguishes AI-scaffolded from human-written code at a rate better than
-  a simpler baseline.
+  separates hollow or scaffolded projects from complete ones better than a
+  simpler baseline.
+
+The tool does not tell whether code was written by an AI; it reports static
+signals in the code itself, so authorship is not what a validation measures.
 
 These are open questions. They are listed here so that users and potential
 contributors know what has and has not been claimed.
@@ -76,8 +83,8 @@ If you are interested in running an independent evaluation:
 - The tool is deterministic and CLI-driven: `slop-detector --project ./src --json`
 - JSON output includes all intermediate scores (LDR, inflation, DDC, pattern counts,
   structural coherence, per-file DCF) for external analysis
-- A labeled dataset of AI-generated vs. human-written Python files would allow
-  direct measurement of precision and recall
+- Findings labeled by people as right or wrong, and hollow code the tool
+  missed, would allow direct measurement of precision and recall per rule
 - Comparison against other static analysis tools (pylint, flake8, radon) on the
   same dataset would establish whether the tool adds signal beyond existing tools
 

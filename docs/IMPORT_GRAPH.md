@@ -1,7 +1,7 @@
 # Import Graph
 
 **Current contract:** v3.18.0 (module roots and the scan boundary below; the rest unchanged
-since v3.9.0). This page describes what the
+since v3.9.0), still current in 3.22.1. This page describes what the
 cross-file import graph does today. It is not a benchmark and it makes no accuracy claim.
 
 ## What it is for

@@ -23,6 +23,11 @@ The verification command reads:
 
 - `.cr-ep/governance_record.json`
 
+The record is written by a scan with `--governance`, which is deprecated since
+3.20 (it still runs and prints a notice to stderr). `verify-governance` itself
+is not deprecated. To check an agent's fix, use `snapshot` and `prove`
+([AI_WORK_ORDER.md](AI_WORK_ORDER.md)).
+
 It expects the record to contain:
 
 - `record_hash`

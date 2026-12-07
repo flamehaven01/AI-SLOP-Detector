@@ -1,6 +1,6 @@
 # Usage Guide
 
-**Last reviewed:** 2026-11-15 (for 3.16.1)
+**Last reviewed:** 2026-12-07 (for 3.22.1)
 
 This page is the short entry point. The canonical command reference is
 [CLI_USAGE.md](CLI_USAGE.md); it supersedes older examples that mentioned
@@ -25,6 +25,17 @@ slop-detector sweep dead-code . --format json
 The compatible `slop-detector path/to/file.py` and
 `slop-detector --project .` forms remain available, but new automation should
 use `scan`, `review`, `pulse`, and `sweep`.
+
+To fix findings, take the AI work order, a snapshot before the change and
+`prove` after it (since 3.19); a finding that disappears is not proof of a fix:
+
+```bash
+slop-detector scan . --format ai-md -o work-order.md
+slop-detector snapshot . -o before.json
+slop-detector prove . --before before.json --format md   # REVIEWABLE or HOLD, with reasons
+```
+
+See [Agent workflow](AGENT_WORKFLOW.md) and [AI work order](AI_WORK_ORDER.md).
 
 ## Read Results Safely
 

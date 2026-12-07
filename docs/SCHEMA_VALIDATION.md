@@ -1,10 +1,10 @@
 # Runtime Schema Validation — Technical Reference
 
-> **Version:** 3.8.9
-> **Last Reviewed:** 2026-08-22
+> **Version:** 3.22.1
+> **Last Reviewed:** 2026-12-07 (checked against `config.py`, `models.py`, `history.py` and the extension's `schema.ts`)
 
-Three independent validation layers protect the analysis pipeline from malformed data
-propagating silently into the GQG scorer, the LEDA calibration grid search, or the
+Four independent validation layers protect the analysis pipeline from malformed data
+propagating silently into the GQG scorer, the advisory self-calibration report, or the
 VS Code extension UI.
 
 ---
@@ -16,9 +16,9 @@ four metric dimensions. If any dimension arrives as a wrong type or out-of-range
 from a malformed `.slopconfig.yaml`, a calculation edge case, or a CLI version mismatch —
 the formula either raises `TypeError` with no useful context or silently produces `NaN /
 -inf`, which then corrupts every downstream output (deficit score, status classification,
-history DB record, and LEDA calibration signal).
+history DB record, and the self-calibration report).
 
-The three guards described below ensure that **by the time any value reaches the formula,
+The guards described below ensure that **by the time any value reaches the formula,
 its range and type are structurally guaranteed.**
 
 ---
@@ -115,8 +115,9 @@ Action:     inflation_score = 0.0
 Log:        WARNING  InflationResult.inflation_score -0.0500 below 0 — clamped
 ```
 
-**Why `[0, ∞)`:** Inflation is `jargon_count / (avg_complexity × 10)`. Negative values
-are impossible by definition but can arise from edge cases in radon's complexity output.
+**Why `[0, 10]`:** Inflation is `min(jargon_density × complexity_modifier × 10, 10)`
+(see [MATH_MODELS.md](MATH_MODELS.md)). Negative values are impossible by definition;
+the guard keeps an edge case from reaching the score.
 
 ### `DDCResult.__post_init__`
 
@@ -137,9 +138,10 @@ score upward.
 
 **Trigger:** `HistoryEntry.__post_init__` — fires before `_insert()` writes to SQLite.
 
-The history database is the primary input for LEDA's calibration grid search. A single
-out-of-range record can shift the optimal weight candidate, causing the calibrator to
-apply incorrect weights across all future scans.
+The history database is the input of the advisory self-calibration report
+(`--self-calibrate`). A single out-of-range record could shift the weight candidate it
+recommends. The report never writes weights, but a person reading it should not be
+misled by a corrupt row.
 
 ### Field-Level Guards
 
@@ -149,6 +151,9 @@ apply incorrect weights across all future scans.
 | `ldr_score` | `max(0.0, min(1.0, x))` | Same as Layer 2 |
 | `inflation_score` | `max(0.0, x)` | Non-negative by definition |
 | `ddc_usage_ratio` | `max(0.0, min(1.0, x))` | Ratio, always `[0, 1]` |
+
+Since history schema v7 (3.16.2) a metric that was not measured (a JS/TS, Go or Rust
+row has no LDR, inflation or DDC) is stored as NULL; the guards leave NULL as it is.
 | `n_critical_patterns` | `max(0, x)` | Count cannot be negative |
 | `pattern_count` | `max(0, x)` | Count cannot be negative |
 
@@ -160,7 +165,7 @@ apply incorrect weights across all future scans.
 ```
 
 `fired_rules` is stored as a JSON string and parsed on read by the per-rule FP rate
-tracker in LEDA. If the string is malformed (e.g., truncated by an earlier crash), silent
+tracker of the self-calibration report. If the string is malformed (e.g., truncated by an earlier crash), silent
 `None` on read would drop all FP candidate events for that file — skewing calibration.
 
 **Guard:** `json.loads(self.fired_rules)` is called in `__post_init__`. Raises
@@ -212,7 +217,7 @@ Optional fields (`docstring_inflation`, `ml_score`, `dcf`, etc.) are preserved a
 
 ---
 
-## Interaction with LEDA Calibration
+## Interaction with Self-Calibration
 
 ```
 FileAnalysis produced
@@ -231,24 +236,24 @@ _insert(entry) → SQLite history.db
         │
         ▼
 SelfCalibrator.calibrate() reads history (Calibration v2)
-  → v6 rows of one project root, grouped by measurement fingerprint
+  → v6 and v7 rows of one project root, grouped by measurement fingerprint
   → improvement / stable_flag_candidate labeling (metric-only deficit)
   → ldr / inflation / ddc grid search, purity held
   → confidence_gap >= 0.10 → advisory recommendation (nothing is written)
 ```
 
 Layer 2 and 3 together guarantee that no record with impossible metric values (`ldr > 1`,
-`ddc < 0`, malformed `fired_rules`) enters the training set for LEDA's grid search.
+`ddc < 0`, malformed `fired_rules`) reaches the self-calibration grid search.
 
 ---
 
 ## Adding New Validated Fields
 
-**Config additions** — add the key to its section model in `config.py` (or a new
-section model under `_ConfigFile`). The raw value is still what is merged.
+**Config additions** — add the key and its type to `_SCHEMA` in `config.py`. The raw
+value is still what is merged.
 
 **Model additions** — if a new metric result dataclass is added to `models.py`, add a
-`__post_init__` method that clamps any float field that feeds into GQG or LEDA.
+`__post_init__` method that clamps any float field that feeds into GQG or the history.
 
 **VS Code additions** — add the new field to `ISlopReport` in `schema.ts`. Add a
 `checkNumber` / `checkString` / `checkObject` call inside `parseSlopReport()` if the
