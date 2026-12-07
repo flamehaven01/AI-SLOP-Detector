@@ -35,6 +35,20 @@ SOURCE = (
 BAR, BAZ, MEMBER = ("phantom_import", 4), ("phantom_import", 5), ("phantom_member", 6)
 
 
+def _make(base: Path, source: str) -> Path:
+    root = base / "proj"
+    (root / "app").mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "0.1"\ndependencies = []\n', encoding="utf-8"
+    )
+    (root / "app/__init__.py").write_text("", encoding="utf-8")
+    (root / "app/other.py").write_text("def total(a, b):\n    return a + b\n", encoding="utf-8")
+    (root / "app/use.py").write_text(source, encoding="utf-8")
+    before = base / "before.json"
+    before.write_text(json.dumps(take_snapshot(root)), encoding="utf-8")
+    return root
+
+
 @pytest.fixture
 def proj(tmp_path, monkeypatch):
     home = tmp_path / "home"
@@ -42,16 +56,7 @@ def proj(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("SLOP_CONFIG", raising=False)
-    root = tmp_path / "proj"
-    (root / "app").mkdir(parents=True)
-    (root / "pyproject.toml").write_text(
-        '[project]\nname = "demo"\nversion = "0.1"\ndependencies = []\n', encoding="utf-8"
-    )
-    (root / "app/__init__.py").write_text("", encoding="utf-8")
-    (root / "app/use.py").write_text(SOURCE, encoding="utf-8")
-    before = tmp_path / "before.json"
-    before.write_text(json.dumps(take_snapshot(root)), encoding="utf-8")
-    return root
+    return _make(tmp_path, SOURCE)
 
 
 def _ids(root: Path) -> Dict[tuple, str]:
@@ -122,6 +127,24 @@ def test_reviewed_false_positives_under_one_added_name_are_reviewable(proj):
     data = (proj.parent / "verify.json").read_bytes()
     assert verdict["inputs"]["decisions_sha256"] == hashlib.sha256(data).hexdigest()
     assert any("not authenticated" in line for line in verdict["limits"])
+    assert verdict["undecided_lost"] == [] and verdict["unmeasured_files"] == []
+
+
+def test_the_verdict_keeps_what_a_receipt_discloses(proj):
+    verdict = _compare(proj, GOOD)
+    removed = verdict["records"]["removed"]
+    assert [r["id"] for r in removed] == verdict["removed"]
+    assert all(r["rule"] == "phantom_import" and r["file"] == "app/use.py" for r in removed)
+    assert all(r["severity"] for r in removed)
+    assert verdict["records"]["new"] == [] and verdict["records"]["changed"] == []
+    before = json.loads((proj.parent / "before.json").read_text(encoding="utf-8"))
+    assert verdict["snapshots"]["current"] == before["self_digest"]
+    assert verdict["snapshots"]["candidate"] != before["self_digest"]
+    assert verdict["config_diff"] == {
+        "phantom_import_allowlist": {"current": [], "candidate": ["foopkg"]}
+    }
+    digests = verdict["inputs"]["effective_config_sha256"]
+    assert set(digests) == {"current", "candidate"} and digests["current"] != digests["candidate"]
 
 
 def test_a_clone_with_the_same_bytes_is_compared_as_the_project(proj, tmp_path):
@@ -212,7 +235,14 @@ def test_a_dotted_allowlist_entry_holds(proj):
     verdict = _compare(
         proj, GOOD, candidate=ALLOW_FOOPKG.replace("[foopkg]", "[foopkg, foopkg.bar]")
     )
-    assert verdict["reasons"] == ["allowlist_entry_not_top_level"]
+    assert "allowlist_entry_not_top_level" in verdict["reasons"]
+
+
+def test_a_second_added_name_holds(proj):
+    verdict = _compare(proj, GOOD, candidate="phantom_import_allowlist: [foopkg, unused_pkg]\n")
+    assert verdict["acceptance"] == "HOLD"
+    assert verdict["reasons"] == ["more_than_one_added_name"]
+    assert verdict["gates"]["G0"] == "HOLD"
 
 
 def test_a_removed_allowlist_entry_holds(proj):
@@ -259,12 +289,12 @@ def test_a_record_for_another_snapshot_is_refused(proj):
 
 
 def test_an_undecided_import_record_lost_under_an_added_name_holds(proj):
-    verdict = _compare(proj, GOOD, candidate="phantom_import_allowlist: [foopkg, winonly_pkg]\n")
-    assert verdict["reasons"] == ["undecided_import_lost"]
+    verdict = _compare(proj, GOOD, candidate="phantom_import_allowlist: [winonly_pkg]\n")
+    assert verdict["reasons"] == ["no_effect", "undecided_import_lost"]
     assert verdict["gates"]["NC-18"] == "HOLD"
     lost = verdict["scope"]["winonly_pkg"]["undecided_lost"]
     assert [row[2] for row in lost] == ["winonly_pkg"]
-    assert verdict["scope"]["foopkg"]["undecided_lost"] == []
+    assert verdict["undecided_lost"] == lost
 
 
 def test_a_candidate_that_adds_no_name_holds(proj):
@@ -277,17 +307,20 @@ def test_a_candidate_that_adds_no_name_holds(proj):
 # -- the gates on tampered scans (one field each) ----------------------------------------
 
 
-def _parts(root: Path, decisions: List[tuple], candidate: str = ALLOW_FOOPKG):
+def _parts_for(root: Path, verify: Path, candidate: str = ALLOW_FOOPKG):
+    """judge's arguments: [before, review, (snap, rows, subjects) current, ... candidate,
+    configs, fingerprints]."""
     before = load_snapshot(root.parent / "before.json")
-    review = load_review_evidence(_decide(root, decisions), before)
+    review = load_review_evidence(verify, before)
     cand = _config(root, candidate)
     configs = [Config(None, read_environment=False), Config(str(cand), read_environment=False)]
     expected = tuple(measurement_provenance(c, root).measurement_fingerprint for c in configs)
     a, b = pc._scan(root, None), pc._scan(root, cand)
-    tops = {
-        r["id"]: pc._import_tops(root, r) for r in a[0]["items"] if r["rule"] in pc.IMPORT_RULES
-    }
-    return [before, review, a, b, (configs[0].config, configs[1].config), expected, tops]
+    return [before, review, a, b, (configs[0].config, configs[1].config), expected]
+
+
+def _parts(root: Path, decisions: List[tuple], candidate: str = ALLOW_FOOPKG):
+    return _parts_for(root, _decide(root, decisions), candidate)
 
 
 def _judge(parts: List[Any], change: Optional[Any] = None) -> Dict[str, Any]:
@@ -312,8 +345,15 @@ TAMPER = {
     "channels_changed": lambda p: _b(p)["measurement"].update(channels={"x": "PARTIAL"}),
     "config_not_applied": lambda p: _b(p)["measurement"].update(fingerprint="0" * 64),
     "source_or_environment_differs": lambda p: _b(p)["environment"].update(target_python="9.9"),
-    "removed_outside_added_names": lambda p: p[6].clear(),
+    "removed_outside_added_names": lambda p: p[2][2].clear(),
     "no_effect": lambda p: _b(p).update(items=copy.deepcopy(p[2][0]["items"])),
+    "file_state_changed": lambda p: _b(p)["inventory"]["app/other.py"].update(
+        semantic="UNMEASURED"
+    ),
+    "tests_differ": lambda p: _b(p)["tests"].update({"tests/test_use.py": "0" * 64}),
+    "suppressions_differ": lambda p: _b(p)["suppressions"].update(
+        {"app/use.py": {"ledger": [], "ignored": ["run"]}}
+    ),
 }
 
 
@@ -339,11 +379,12 @@ def test_an_undecided_import_record_lost_under_no_added_name_holds(parts):
     assert parts[2][1], "the project has an undecided import record"
 
     def change(p):
-        p[3] = (p[3][0], [])
+        p[3] = (p[3][0], [], p[3][2])
 
     verdict = _judge(parts, change)
     assert verdict["reasons"] == ["undecided_import_lost"]
     assert verdict["scope"]["foopkg"]["undecided_lost"] == []
+    assert verdict["undecided_lost"] == [tuple(r) for r in parts[2][1]]
 
 
 def test_changed_bytes_between_the_two_scans_hold(parts):
@@ -364,6 +405,9 @@ def test_an_ack_finding_that_loses_severity_holds(parts, proj):
     verdict = _judge(parts, change)
     assert verdict["reasons"] == ["ack_severity_lowered"]
     assert verdict["disclosed"]["changed"] == [member]
+    (pair,) = verdict["records"]["changed"]
+    assert pair["before"]["id"] == pair["after"]["id"] == member
+    assert pair["before"]["severity"] != "low" and pair["after"]["severity"] == "low"
 
 
 def test_a_new_finding_is_disclosed_not_held(parts):
@@ -375,3 +419,154 @@ def test_a_new_finding_is_disclosed_not_held(parts):
     verdict = _judge(parts, change)
     assert verdict["acceptance"] == "REVIEWABLE"
     assert verdict["disclosed"]["new"] == ["F" + "e" * 12]
+    (new,) = verdict["records"]["new"]
+    assert new["id"] == "F" + "e" * 12 and new["rule"] and new["severity"] and new["file"]
+
+
+# -- G5: file-level measurement state (Inspector T3-001) ---------------------------------
+
+
+def _both(change):
+    """Apply `change(snapshot)` to the current and the candidate scan alike."""
+
+    def apply(p):
+        change(p[2][0])
+        change(p[3][0])
+
+    return apply
+
+
+@pytest.mark.parametrize("digest", ["", "zz", "0" * 63])
+def test_a_missing_or_malformed_source_digest_holds(parts, digest):
+    verdict = _judge(parts, _both(lambda s: s["inventory"]["app/other.py"].update(sha256=digest)))
+    assert verdict["reasons"] == ["source_digest_invalid"]
+    assert verdict["gates"]["G1"] == "HOLD"
+
+
+def test_a_finding_removed_from_a_file_unmeasured_in_both_scans_holds(parts):
+    verdict = _judge(parts, _both(lambda s: s["inventory"]["app/use.py"].update(measured=False)))
+    assert verdict["reasons"] == ["removed_from_unmeasured_file"]
+    assert verdict["gates"]["G5"] == "HOLD"
+    assert verdict["unmeasured_files"] == ["app/use.py"]
+
+
+def test_a_semantic_failure_in_both_scans_counts_as_unmeasured(parts):
+    verdict = _judge(
+        parts, _both(lambda s: s["inventory"]["app/use.py"].update(semantic="UNMEASURED"))
+    )
+    assert verdict["reasons"] == ["removed_from_unmeasured_file"]
+
+
+def test_a_file_unmeasured_in_both_scans_without_a_removal_is_listed(parts):
+    verdict = _judge(parts, _both(lambda s: s["inventory"]["app/other.py"].update(measured=False)))
+    assert verdict["acceptance"] == "REVIEWABLE", verdict["reasons"]
+    assert verdict["unmeasured_files"] == ["app/other.py"]
+
+
+def test_a_skipped_channel_is_not_a_failure(parts):
+    verdict = _judge(
+        parts, _both(lambda s: s["inventory"]["app/use.py"].update(semantic="SKIPPED"))
+    )
+    assert verdict["acceptance"] == "REVIEWABLE", verdict["reasons"]
+    assert verdict["unmeasured_files"] == []
+
+
+def test_a_measured_file_gained_holds_too(parts):
+    def change(p):
+        p[2][0]["inventory"]["app/other.py"]["measured"] = False
+
+    assert _judge(parts, change)["reasons"] == ["file_state_changed"]
+
+
+# -- NC-18: undecided records keep their count and fields (Inspector T3-003) -------------
+
+
+def test_the_undecided_rows_keep_their_uncertainty_fields(parts):
+    (row,) = parts[2][1]
+    assert "verification_basis" in json.loads(row[5])
+
+
+def test_a_duplicate_undecided_record_reduced_to_one_holds(parts):
+    def change(p):
+        p[2] = (p[2][0], list(p[2][1]) * 2, p[2][2])
+
+    verdict = _judge(parts, change)
+    assert verdict["reasons"] == ["undecided_import_lost"]
+    assert verdict["undecided_lost"] == [tuple(r) for r in parts[2][1]]
+
+
+def test_a_changed_uncertainty_field_counts_as_lost(parts):
+    def change(p):
+        rows = [tuple(r[:5]) + (json.dumps({"verification_basis": "other"}),) for r in p[3][1]]
+        p[3] = (p[3][0], rows, p[3][2])
+
+    assert _judge(parts, change)["reasons"] == ["undecided_import_lost"]
+
+
+# -- NC-18: attribution by the finding's own subject (Inspector T3-002) ------------------
+
+SAME_LINE = "import foopkg, otherpkg\n\n\ndef run():\n    return foopkg.x + otherpkg.y\n"
+
+
+@pytest.fixture
+def same_line(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("SLOP_CONFIG", raising=False)
+    root = _make(tmp_path / "two", SAME_LINE)
+    snap = json.loads((root.parent / "before.json").read_text(encoding="utf-8"))
+    found = [r for r in snap["items"] if r["rule"] == "phantom_import"]
+    assert len(found) == 2 and found[0]["line"] == found[1]["line"] == 1
+    verify = root.parent / "verify.json"
+    verify.write_text(
+        json.dumps(
+            {
+                "schema": "ai-slop-verify-record/1",
+                "before_snapshot_sha256": snap["self_digest"],
+                "decisions": [
+                    {
+                        "id": r["id"],
+                        "decision": "REJECT",
+                        "reason": "fixture",
+                        "classification": FP,
+                        "decided_by": "human",
+                    }
+                    for r in found
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return _parts_for(root, verify)
+
+
+def test_two_imports_on_one_line_are_attributed_to_their_own_package(same_line):
+    subjects = same_line[2][2]
+    assert sorted(subjects.values()) == ["foopkg", "otherpkg"]
+    verdict = _judge(same_line)
+    assert verdict["acceptance"] == "REVIEWABLE", verdict["reasons"]
+    (foo,) = [i for i, s in subjects.items() if s == "foopkg"]
+    assert verdict["scope"]["foopkg"]["findings"] == [foo] == verdict["removed"]
+
+
+def test_a_loss_on_the_same_line_outside_the_added_name_holds(same_line):
+    subjects = same_line[2][2]
+    (other,) = [i for i, s in subjects.items() if s == "otherpkg"]
+
+    def change(p):
+        p[3][0]["items"] = [r for r in p[3][0]["items"] if r["id"] != other]
+
+    verdict = _judge(same_line, change)
+    assert verdict["acceptance"] == "HOLD"
+    assert verdict["reasons"] == ["removed_outside_added_names"]
+    assert other not in verdict["scope"]["foopkg"]["findings"]
+
+
+def test_a_finding_with_no_subject_is_not_attributed(same_line):
+    def change(p):
+        for item_id in p[2][2]:
+            p[2][2][item_id] = None
+
+    assert _judge(same_line, change)["reasons"] == ["removed_outside_added_names"]
