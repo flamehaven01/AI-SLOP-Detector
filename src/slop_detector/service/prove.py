@@ -19,7 +19,7 @@ import importlib.util
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
@@ -186,6 +186,13 @@ def take_snapshot(
     """The full, read-only state a later `prove` compares with. `config_path` is the
     scan's (ScanRequest): SLOP_CONFIG beats it, it beats the project's .slopconfig.yaml;
     config_resolved: the caller already chose it (ScanRequest.config_resolved)."""
+    return scan_snapshot(target, config_path, config_resolved)[0]
+
+
+def scan_snapshot(
+    target: Path, config_path: Optional[Path] = None, config_resolved: bool = False
+) -> Tuple[Dict[str, Any], Any]:
+    """take_snapshot, with the project scan result it was built from."""
     from slop_detector.ai_report import build_records, validate
     from slop_detector.core_project import is_parse_error
     from slop_detector.history import measurement_provenance
@@ -237,7 +244,7 @@ def take_snapshot(
         "suppressions": suppressions,
     }
     snapshot["self_digest"] = _digest(snapshot)
-    return snapshot
+    return snapshot, result
 
 
 def _check_shape(snap: Any) -> None:
@@ -338,6 +345,11 @@ def load_decisions(path: Path, before: Dict[str, Any]) -> Dict[str, Dict[str, st
         record = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ProveInputError(f"verify record not readable: {exc}") from exc
+    return bind_decisions(record, before)
+
+
+def bind_decisions(record: Any, before: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
+    """id -> decision of a parsed verify record bound to `before`, or ProveInputError."""
     if not isinstance(record, dict) or record.get("schema") != VERIFY_SCHEMA:
         raise ProveInputError(f"not an {VERIFY_SCHEMA} record")
     if record.get("before_snapshot_sha256") != before["self_digest"]:

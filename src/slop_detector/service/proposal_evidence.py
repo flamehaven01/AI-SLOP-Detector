@@ -1,36 +1,56 @@
 """Which decisions of a verify record a configuration proposal may count as reviewed.
 
-The record is read by the loader `prove` uses (bound to the snapshot, known item
-ids, one decision per item, ACK / REJECT / UNSURE with a reason); `prove` itself
-does not read the keys below. On top of it, a decision is reviewed evidence only
-when it is REJECT, its `classification` is FALSE_POSITIVE, its reason is text
-and its `decided_by` is `human`. `decided_by` is what the record says about its
-author, not proof of it. Decisions marked `agent_dev` or `synthetic` are kept
-apart as controls. Anything else is not evidence, with the reason why.
+The record is bound by the rules `prove` uses (a checked snapshot, known item ids,
+one decision per item, ACK / REJECT / UNSURE with a reason); `prove` itself does
+not read the keys below. On top of it, a decision is reviewed evidence only when
+it is REJECT, its `classification` is FALSE_POSITIVE, its reason is text and its
+`decided_by` is `human`. `decided_by` is what the record says about its author,
+not proof of it. Decisions marked `agent_dev` or `synthetic` are kept apart as
+controls. Anything else is not evidence, with the reason why.
+
+The file is read once: the digest names the bytes that were judged. Stricter than
+`prove`: a repeated key or text that is not valid UTF-8 refuses the record.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from slop_detector.service.prove import load_decisions
+from slop_detector.service.prove import ProveInputError, _check_shape, bind_decisions
 
 CLASSIFICATIONS = frozenset({"FALSE_POSITIVE", "ACCEPTED_RISK", "NOT_ACTIONABLE", "DEFERRED"})
 AUTHORS = frozenset({"human", "agent_dev", "synthetic"})
 
 
-def load_review_evidence(path: Path, before: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    """{evidence, control, not_evidence} of the verify record at `path` for the
-    snapshot `before`; ProveInputError when the record is refused."""
-    return review_evidence(load_decisions(path, before))
+class ProposalInputError(ProveInputError):
+    """An input a configuration proposal refuses."""
 
 
-def review_evidence(decisions: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """Split loaded decisions: reviewed evidence (`human`), controls (`agent_dev`,
-    `synthetic`) and the rest by item id with the reason it is not evidence."""
-    result: Dict[str, Dict[str, Any]] = {"evidence": {}, "control": {}, "not_evidence": {}}
+def load_review_evidence(path: Path, before: Dict[str, Any]) -> Dict[str, Any]:
+    """{sha256, decisions, evidence, control, not_evidence} of the verify record at
+    `path` for the snapshot `before` (checked here); ProveInputError when refused.
+    `decisions` are the bound decisions as written, ACK and UNSURE included."""
+    _check_shape(before)
+    try:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        raise ProposalInputError(f"verify record not readable: {exc}") from exc
+    try:
+        record = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ProposalInputError(f"verify record not readable: {exc}") from exc
+    _check_text(record)
+    decisions = bind_decisions(record, before)
+    result: Dict[str, Any] = {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "decisions": decisions,
+        "evidence": {},
+        "control": {},
+        "not_evidence": {},
+    }
     for item_id, entry in decisions.items():
         why = _not_evidence(entry)
         if why is not None:
@@ -44,6 +64,29 @@ def review_evidence(decisions: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str,
             "reason_sha256": hashlib.sha256(entry["reason"].encode("utf-8")).hexdigest(),
         }
     return result
+
+
+def _unique_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ProposalInputError("the verify record repeats a key in one object")
+    return dict(pairs)
+
+
+def _check_text(value: Any) -> None:
+    """Every string encodes as UTF-8 (a lone surrogate escape does not)."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _check_text(key)
+            _check_text(item)
+    elif isinstance(value, list):
+        for item in value:
+            _check_text(item)
+    elif isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ProposalInputError("the verify record holds text that is not UTF-8") from exc
 
 
 def _not_evidence(entry: Dict[str, Any]) -> Optional[str]:

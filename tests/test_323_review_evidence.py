@@ -19,11 +19,29 @@ from typing import Any, Dict, List
 
 import pytest
 
-from slop_detector.service.proposal_evidence import load_review_evidence
-from slop_detector.service.prove import ProveInputError, load_decisions, prove, take_snapshot
+from slop_detector.service.proposal_evidence import ProposalInputError, load_review_evidence
+from slop_detector.service.prove import (
+    SNAPSHOT_SCHEMA,
+    ProveInputError,
+    _digest,
+    load_decisions,
+    prove,
+    take_snapshot,
+)
 
 ITEMS = ["F" + "a" * 12, "F" + "b" * 12, "F" + "c" * 12]
-BEFORE = {"self_digest": "d" * 64, "items": [{"id": i} for i in ITEMS]}
+BEFORE: Dict[str, Any] = {
+    "schema": SNAPSHOT_SCHEMA,
+    "truncated": False,
+    "items": [{"id": i} for i in ITEMS],
+    "inventory": {},
+    "excluded": [],
+    "measurement": {"fingerprint": "f" * 64},
+    "environment": {},
+    "tests": {},
+    "suppressions": {},
+}
+BEFORE["self_digest"] = _digest(BEFORE)
 
 
 def _record(entries: List[Dict[str, Any]], digest: str = BEFORE["self_digest"]) -> Dict:
@@ -227,3 +245,65 @@ def test_prove_gives_the_same_receipt_with_or_without_the_new_keys(tmp_path, mon
     states = {i["rule"]: i["state"] for i in receipts[0]["items"]}
     assert states["bare_except"] == "FIXED_CANDIDATE"
     assert states["pass_placeholder"] == "PERSISTS"
+
+
+# -- the proposal input boundary (stricter than prove) ---------------------------------
+
+
+def test_the_digest_names_the_bytes_that_were_judged(tmp_path):
+    path = tmp_path / "verify.json"
+    data = json.dumps(_record([_entry()]), indent=2).encode("utf-8")
+    path.write_bytes(data)
+    assert load_review_evidence(path, BEFORE)["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+def test_the_bound_decisions_are_kept_as_written(tmp_path):
+    entries = [
+        _entry(ITEMS[0]),
+        _entry(ITEMS[1], decision="ACK"),
+        _entry(ITEMS[2], decision="UNSURE"),
+    ]
+    result = _load(tmp_path, entries)
+    assert {k: v["decision"] for k, v in result["decisions"].items()} == {
+        ITEMS[0]: "REJECT",
+        ITEMS[1]: "ACK",
+        ITEMS[2]: "UNSURE",
+    }
+
+
+def test_a_repeated_key_is_refused(tmp_path):
+    text = json.dumps(_record([_entry()])).replace(
+        '"classification": "FALSE_POSITIVE"',
+        '"classification": "ACCEPTED_RISK", "classification": "FALSE_POSITIVE"',
+    )
+    path = tmp_path / "verify.json"
+    path.write_text(text, encoding="utf-8")
+    assert ITEMS[0] in load_decisions(path, BEFORE)  # prove reads the last value, as before
+    with pytest.raises(ProposalInputError, match="repeats a key"):
+        load_review_evidence(path, BEFORE)
+
+
+def test_bytes_that_are_not_utf8_are_refused(tmp_path):
+    path = tmp_path / "verify.json"
+    data = json.dumps(_record([_entry(reason="r\u00e9")]), ensure_ascii=False).encode("latin-1")
+    path.write_bytes(data)
+    with pytest.raises(ProposalInputError, match="not readable"):
+        load_review_evidence(path, BEFORE)
+
+
+def test_a_lone_surrogate_is_refused(tmp_path):
+    path = tmp_path / "verify.json"
+    text = json.dumps(_record([_entry(reason="REASON")])).replace(
+        "REASON", "bad " + chr(92) + "ud800"
+    )
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ProposalInputError, match="not UTF-8"):
+        load_review_evidence(path, BEFORE)
+
+
+def test_a_snapshot_that_fails_its_digest_is_refused(tmp_path):
+    path = tmp_path / "verify.json"
+    path.write_text(json.dumps(_record([_entry()])), encoding="utf-8")
+    forged = dict(BEFORE, items=BEFORE["items"] + [{"id": "F" + "f" * 12}])
+    with pytest.raises(ProveInputError, match="self_digest"):
+        load_review_evidence(path, forged)
