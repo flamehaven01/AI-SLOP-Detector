@@ -1,10 +1,10 @@
-# Legacy LEDA Calibration Notes
+# Legacy Self-Calibration Notes
 
 **Status:** archived maintainer notes, not a supported product workflow
-**Last reviewed:** 2026-08-22
+**Last reviewed:** 2026-12-07
 
 Earlier revisions described multi-repository dogfooding, global weight
-injection, and automation scripts under the LEDA name. Those materials are not
+injection, and automation scripts under an earlier internal name. Those materials are not
 the current user-facing calibration model and must not be read as evidence of
 external validation, team consensus, or a production governance control.
 

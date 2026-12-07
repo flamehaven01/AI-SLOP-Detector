@@ -1970,7 +1970,7 @@ Layer 3 — History DB insertion (`history.py`):
   `inflation_score ≥ 0`, `n_critical_patterns / pattern_count ≥ 0`.
 - `fired_rules` validated as parseable JSON at write time — malformed strings
   raised `ValueError` immediately instead of silently returning `None` on the
-  next LEDA calibration read (which would drop all FP candidate events for
+  next self-calibration read (which would drop all FP candidate events for
   that file).
 
 **VS Code Extension v3.7.2**
@@ -1987,8 +1987,8 @@ Layer 3 — History DB insertion (`history.py`):
 **Docs**
 - `docs/SCHEMA_VALIDATION.md` (new): four-layer validation reference —
   Layer 1 config, Layer 2 metric results, Layer 3 history DB, Layer 4 VS Code
-  boundary — with tables, rationale, LEDA interaction pipeline, and extension guide.
-- `docs/LEDA_CALIBRATION.md §5`: "Three Runtime Schema Guards" section added.
+  boundary — with tables, rationale, self-calibration interaction pipeline, and extension guide.
+- `docs/SELF_CALIBRATION_LEGACY_NOTES.md §5`: "Three Runtime Schema Guards" section added.
 - `docs/ARCHITECTURE.md`: Data Boundary Validation section added.
 
 ---
@@ -2012,9 +2012,9 @@ Layer 3 — History DB insertion (`history.py`):
   removed — dogfooding values belong only in `DOMAIN_PROFILES["general"]`.
 
 **Documentation accuracy**
-- `docs/LEDA_CALIBRATION.md §3.1`: GQG formula updated with `max(1e-4, ...)`
+- `docs/SELF_CALIBRATION_LEGACY_NOTES.md §3.1`: GQG formula updated with `max(1e-4, ...)`
   clamp guards (matching `core.py` implementation).
-- `docs/LEDA_CALIBRATION.md §4.3`: `ddc` "Before" corrected to `0.20²` with
+- `docs/SELF_CALIBRATION_LEGACY_NOTES.md §4.3`: `ddc` "Before" corrected to `0.20²` with
   footnote (pre-3.7.0 historical value was `0.30`).
 - `docs/CLAUDE_CODE_SKILL.md`: loop label corrected in 4 locations; Quality
   Loop updated to 7 numbered steps.
@@ -2160,7 +2160,7 @@ P2 count logic (6), P1 project_id isolation (3), P3 grid bounds (3), P4 warnings
 - Prints a per-weight diff (`ldr: 0.40 -> 0.45`) for full auditability.
 - Safety gates: only applies when `status == "ok"` — `CONFIDENCE_GAP < 0.10` and
   `no_change` both suppress the write correctly.
-- Closes the full LEDA loop end-to-end: **"the more you use it, the smarter it gets"** —
+- Closes the full self-calibration loop end-to-end: **"the more you use it, the smarter it gets"** —
   no manual `--self-calibrate` / `--apply-calibration` required.
 
 **P2 — Git commit context as noise filter**
@@ -2218,7 +2218,7 @@ P2 count logic (6), P1 project_id isolation (3), P3 grid bounds (3), P4 warnings
 **Auto-trigger calibration hints**
 - After each scan, if total history records cross a 20-record milestone, prints:
   `[*] Calibration milestone: N history records. Run --self-calibrate to optimize weights.`
-- Closes the full LEDA loop: `--init` → scan (auto-log) → hint → `--self-calibrate` → `--apply-calibration`.
+- Closes the full self-calibration loop: `--init` → scan (auto-log) → hint → `--self-calibrate` → `--apply-calibration`.
 
 **`_extract_events` refactored (no behaviour change)**
 - Split into `_group_runs_by_file`, `_classify_consecutive_runs`, `_classify_run_pair`.

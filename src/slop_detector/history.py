@@ -14,7 +14,7 @@ Schema v3 (v3.2.0):
 
 Schema v4 (v3.4.0):
   - fired_rules added (JSON: {"pattern_id": count, ...})
-    Required for per-rule FP rate tracking in LEDA self-calibration.
+    Required for per-rule FP rate tracking in self-calibration.
 
 Schema v5 (v3.5.0):
   - project_id added (sha256[:12] of resolved cwd at scan time)
