@@ -1,6 +1,6 @@
 # CLI Usage
 
-**Current contract:** v3.18.0. Run `slop-detector --help` in the installed environment for the authoritative option list.
+**Current contract:** v3.22.1. Run `slop-detector --help` in the installed environment for the authoritative option list.
 
 ## Canonical Commands
 
@@ -131,11 +131,17 @@ Check a fix before and after (read-only; details in [AI_WORK_ORDER.md](AI_WORK_O
 ```bash
 slop-detector snapshot . -o before.json
 slop-detector prove . --before before.json --format md   # exit 0 REVIEWABLE, 1 HOLD, 2 input refused
+
+# What a rule's finding asks you to check, and what a fix may not do.
+slop-detector explain ignored_parameter
 ```
+
+`snapshot` and `prove` take `--config` (since 3.20); `SLOP_CONFIG` wins over it,
+and it wins over the project's `.slopconfig.yaml`. Use the same config for both.
 
 A finding that disappears because of a suppression, a disabled rule, an excluded or unparsable file or a deleted function is held, not counted as fixed.
 
-Only selected line-oriented patterns have patchers. Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
+`--fix` is deprecated (3.19): its line edits are never verified, and since 3.20 only the `js_push` and `csharp_length` patchers remain. `--gate` (use `--ci-mode`), `--governance` and `--emit-leda-yaml` are deprecated too (3.20); they still run and print a notice to stderr. Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
 
 ## History And Calibration
 
@@ -172,6 +178,6 @@ slop-detector impact enable
 slop-detector telemetry inspect --example
 ```
 
-The npm wrapper (`ai-slop-detector` on npm) has the same version as the PyPI release. It delegates to an installed Python CLI, or, when none is installed, runs that PyPI release through uvx or pipx. It does not implement a second analyzer. `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK; it needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`) and exits with an error without it. Every path a tool reads or writes stays inside `--root` (default: the working directory); the tools give the AI report, the work order and the snapshot / prove loop. Impact tracking is opt-in and local; telemetry is off by default. Inspect telemetry payloads before enabling it.
+The npm wrapper (`ai-slop-detector` on npm) has the same version as the PyPI release. It delegates to an installed Python CLI, or, when none is installed, runs that PyPI release through uvx or pipx. It does not implement a second analyzer. `slop-detector mcp` (or `slop-mcp`) is an MCP stdio server on the official MCP SDK; it needs the `[mcp]` extra on Python 3.10+ (`pip install 'ai-slop-detector[mcp]'`) and exits with an error without it. Every path a tool reads or writes stays inside `--root` (default: the working directory); the tools give the AI report, the work order and the snapshot / prove loop. Since 3.22 every scanning tool reads one config per request, in the CLI's order: `SLOP_CONFIG`, then `config_path`, then the project's `.slopconfig.yaml`. Impact tracking is opt-in and local; telemetry is off by default. Inspect telemetry payloads before enabling it.
 
 For agent-specific guidance, see [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md) and [CLAUDE_CODE_SKILL.md](CLAUDE_CODE_SKILL.md).

@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install
-        run: pip install "ai-slop-detector>=3.8.9"
+        run: pip install ai-slop-detector
       - name: Report
         run: slop-detector scan . --ci-mode soft --ci-report --output slop-report.md
       - name: Upload report

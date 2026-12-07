@@ -1,6 +1,6 @@
 # AI-SLOP Detector - Pattern Catalog
 
-**Last updated:** 2026-11-15 (for 3.16.1). The Quick Reference table below is checked
+**Last updated:** 2026-12-07 (for 3.22.1). The Quick Reference table below is checked
 against the analyzers by a test, so it is current for the code it ships with.
 
 Complete reference of all anti-patterns detected by AI-SLOP Detector.
@@ -759,6 +759,9 @@ finding adds no penalty: `nested_complexity` is that deep nesting plus a
 complexity condition, so the construct is charged once (10, not 15). Both
 findings are reported, and `nested_complexity` still counts as CRITICAL for
 purity. `god_function` (length or its own complexity limit) keeps its penalty.
+Two more findings are reported but do not all add: `provider_conflict` seen only
+in the analyzer's own environment adds nothing, and `undeclared_dependency`
+adds once per file and provider, however many lines import it.
 
 ---
 
@@ -820,13 +823,17 @@ Patterns added in v2.8.0, using Python `ast` module for structural analysis.
 
 ### god_function
 
-**Severity:** HIGH | **Axis:** STYLE
+**Severity:** HIGH when too complex; a long function that is not: LOW (complexity 4-5) or MEDIUM (6-10) | **Axis:** STYLE
 
-Function exceeds `logic_lines > 50` OR `cyclomatic_complexity > 10`.
+Reported when `cyclomatic_complexity > 10`, or when `logic_lines > 50` and
+`cyclomatic_complexity >= 4`: a long function with complexity 1-3 (argparse
+tables, config blocks) is declarative setup and is not reported. Both limits can
+be changed per function with `patterns.god_function.domain_overrides`.
 Logic lines are Python logical lines: one per statement (and `except` clause),
 so a dict literal, SQL string or call spread over many physical lines counts
 once; docstrings are excluded. 50 is pylint's too-many-statements default.
-Cyclomatic complexity = `1 + count(If, For, While, ExceptHandler, With, BoolOp)`.
+Cyclomatic complexity = `1 + count(If, For, While, AsyncFor, ExceptHandler, With, AsyncWith)`
+plus one for each extra operand of an `and` / `or`.
 God functions are primary carriers of slop: they combine unrelated responsibilities
 and resist meaningful testing.
 
@@ -925,6 +932,11 @@ whose distribution was not identified (3.18.2), is `undeclared_dependency`, a de
 installed `runtime_unavailable_dependency` (or `declared_outside_primary_metadata`
 when declared only outside `pyproject.toml`), and an installed module from a
 different distribution than the declared one `provider_conflict`.
+A well-known top-level name says nothing about a dotted submodule (3.19): a
+missing submodule under a namespace marked in `known_deps.yaml` (`google`,
+`azure`) is `phantom_import` HIGH again, other dotted imports of a well-known
+name stay `undeclared_dependency`. An import whose provider could not be
+identified says so ("Provider not identified ..."), not that it is absent (3.20).
 
 Relative imports (`from . import x`) are not checked by this rule, and neither
 are the names they ask for (`from .x import f` with no `f` in `x`).
@@ -1091,7 +1103,10 @@ an option (a parameter with a default) that is never read, and any unused
 parameter of a top-level function whose returned values are literals reading
 no name (`return True`, `return {...}`). A log line, a nested function reading
 the outer parameter, and `del name` count as uses; a nested scope that binds the
-same name does not.
+same name does not. A `locals()` / `vars()` snapshot that reaches the result, a
+call or a stored value counts as a use of every parameter (3.18.2); a dropped
+snapshot does not, and `eval` / `exec` leave every input undecided, so the
+function is not reported.
 
 Not reported: `self`/`cls`,
 `_`-prefixed names, `*args`/`**kwargs`, dunder methods, stub bodies (reported

@@ -25,6 +25,9 @@ src/slop_detector/
   core_project.py         discovery, coverage, aggregation
   language_registry.py    the analyzed languages other than Python (see ADDING_A_LANGUAGE.md)
   cli*.py                 parsers, routing, analysis, output, history, init
+  service/                ScanService (one scan for every surface), exports, snapshot / prove
+  report_view.py, renderer_*.py, ai_report*.py
+                          one report view; human renderers; AI report and work order
   operations*.py          audit, health, cleanup, architecture helpers
   metrics/                LDR, inflation, dependency and related signals
   patterns/               registry and advanced pattern detectors
@@ -33,9 +36,9 @@ src/slop_detector/
   gate/                   legacy SlopGate (`--gate`, deprecated in 3.20)
   governance/             governance session and `verify-governance`
   ml/                     optional ML scoring and self-calibration
-  config/                 bundled data (known dependency names)
+  config/                 bundled data (known dependency names, import providers, work order rules)
   languages/              JS/TS, Go and Rust adapters
-  mcp/                    stdio tool surface
+  mcp/                    MCP stdio server (official SDK, `[mcp]` extra)
   api/                    optional local FastAPI surface
 tests/                    regression and contract tests
 npm-wrapper/              Node transport over the Python CLI
