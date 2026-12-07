@@ -21,7 +21,7 @@ class FileRole(Enum):
     RE_EXPORT = "re_export"  # module whose body is only imports + __all__ — skip DDC
     TEST = "test"  # test file — already excluded by .slopconfig; kept for API
     MODEL = "model"  # has a @dataclass; descriptive only, skips no metric
-    CORPUS = "corpus"  # intentional slop corpus (tests/corpus/**) — skip all
+    CORPUS = "corpus"  # intentional slop corpus (tests/corpus/**); skips no metric
     STUB = "stub"  # Protocol/ABC interface stubs — skip LDR (bodies are `...`)
 
 
@@ -35,8 +35,8 @@ ROLE_SKIP: dict[FileRole, frozenset[str]] = {
     # MODEL skips nothing: jargon counts only in prose and is justified only by
     # structure, so a dataclass is no reason to drop the inflation metric.
     FileRole.MODEL: frozenset(),
-    # CORPUS: analyzed normally — intentional slop fixtures are excluded during
-    # self-scan via exclude_paths in .slopconfig.yaml ("tests/**").
+    # CORPUS: analyzed normally. Project scans leave the fixtures out through
+    # the `ignore` list ("tests/**" is in the default and in .slopconfig.yaml).
     FileRole.CORPUS: frozenset(),
     FileRole.STUB: frozenset({"ldr", "patterns"}),
 }
