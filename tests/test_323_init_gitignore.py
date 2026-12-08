@@ -10,8 +10,6 @@ can name internal modules and paths.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from slop_detector.cli import main
