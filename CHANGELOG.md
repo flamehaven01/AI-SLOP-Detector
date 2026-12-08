@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Reviewed configuration proposals: `config propose` turns review decisions that
 a phantom import is a false positive into one allowlist entry per module name,
 checks each entry with two scans, and writes nothing. `--init` no longer edits
-`.gitignore`. Scores, findings and finding ids do not change.
+`.gitignore`. A catch-all handler that answers a bare `True` can now be a review
+candidate (see Fixed); scores and finding ids do not change.
 
 ### Added
 
@@ -56,6 +57,19 @@ checks each entry with two scans, and writes nothing. `--init` no longer edits
   is `slop_detector.calibration_injection` (`build_calibration_injection`,
   `write_calibration_injection`, `redact_calibration_injection`); code that
   imported the 3.22 module must follow the new names.
+
+### Fixed
+
+- `failure_reported_as_success` (Python): a catch-all handler around work that
+  answers a bare `True` is a success claim when every other value the function
+  returns is `True` too, the boundary the JS rule has had since 3.21. Up to 3.22
+  a bare `True` was always left out, so changing `return {"status": "ok"}` to
+  `return True` in the handler made the review candidate disappear and `prove`
+  named it a fix candidate while the failure was still swallowed. A predicate
+  whose other path answers a computed boolean or `False` keeps `True` as a
+  default answer and is not reported. Review candidates are not scored. On 14
+  real repositories (2,125 non-test Python files, 1,176 catch-all handlers
+  around work) no handler answers a bare `True`, and their scans are unchanged.
 
 ### Documentation
 

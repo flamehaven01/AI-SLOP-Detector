@@ -1474,24 +1474,42 @@ def _success_handlers(function: FunctionNode, local: frozenset) -> List[ast.Exce
     """Catch-all handlers around work (a call that can fail) whose own answer
     is a constructed success report: log lines, then `return {"status": "ok"}`
     or `return SendResult(ok=True)`. The caller cannot tell the failure from
-    a success, whatever the function's other returns say. A bare `True` is
-    left out: in a predicate (`is_enabled`, `pid_alive`) it is a deliberate
-    fail-open default far more often than a disguised failure."""
+    a success, whatever the function's other returns say. A bare `True` counts
+    only when every other value the function returns is `True` too (as the JS
+    rule since 3.21): in a predicate whose other path answers a computed
+    boolean or `False` (`is_enabled`, `pid_alive`) it is a default answer."""
     found = []
     for node in _block_nodes(function.body):
         if not isinstance(node, _TRY_NODES) or not _does_work(node.body):
             continue
         for handler in node.handlers:
             body = [s for s in handler.body if not _is_log_statement(s)]
-            if (
-                _catches_all(handler)
-                and len(body) == 1
-                and isinstance(body[0], ast.Return)
-                and not isinstance(body[0].value, ast.Constant)
-                and _is_success(body[0].value, local)
-            ):
+            if not (_catches_all(handler) and len(body) == 1 and isinstance(body[0], ast.Return)):
+                continue
+            value = body[0].value
+            if _is_true(value):
+                if not _true_is_an_answer(function, body[0]):
+                    found.append(handler)
+            elif not isinstance(value, ast.Constant) and _is_success(value, local):
                 found.append(handler)
     return found
+
+
+def _is_true(value: Optional[ast.expr]) -> bool:
+    return isinstance(value, ast.Constant) and value.value is True
+
+
+def _true_is_an_answer(function: FunctionNode, own: ast.Return) -> bool:
+    """Another return of the function gives a value other than `True` (a computed
+    boolean, `False`, data): then `True` from the handler may be a default answer.
+    A bare `return` gives no value and is not counted."""
+    return any(
+        isinstance(node, ast.Return)
+        and node is not own
+        and node.value is not None
+        and not _is_true(node.value)
+        for node in _own_nodes(function)
+    )
 
 
 def _is_docstring(statement: ast.stmt) -> bool:
