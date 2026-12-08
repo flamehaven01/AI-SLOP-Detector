@@ -1488,7 +1488,7 @@ def _success_handlers(function: FunctionNode, local: frozenset) -> List[ast.Exce
                 continue
             value = body[0].value
             if _is_true(value):
-                if not _true_is_an_answer(function, body[0]):
+                if not _true_is_an_answer(function):
                     found.append(handler)
             elif not isinstance(value, ast.Constant) and _is_success(value, local):
                 found.append(handler)
@@ -1499,15 +1499,12 @@ def _is_true(value: Optional[ast.expr]) -> bool:
     return isinstance(value, ast.Constant) and value.value is True
 
 
-def _true_is_an_answer(function: FunctionNode, own: ast.Return) -> bool:
-    """Another return of the function gives a value other than `True` (a computed
-    boolean, `False`, data): then `True` from the handler may be a default answer.
+def _true_is_an_answer(function: FunctionNode) -> bool:
+    """A return of the function gives a value other than `True` (a computed
+    boolean, `False`, data): then `True` from a handler may be a default answer.
     A bare `return` gives no value and is not counted."""
     return any(
-        isinstance(node, ast.Return)
-        and node is not own
-        and node.value is not None
-        and not _is_true(node.value)
+        isinstance(node, ast.Return) and node.value is not None and not _is_true(node.value)
         for node in _own_nodes(function)
     )
 
