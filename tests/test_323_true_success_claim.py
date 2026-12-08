@@ -95,6 +95,14 @@ def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path)
             except Exception:
                 return 1  # a number, not True
             return 1
+
+        def unequal_to_itself(obj):
+            try:
+                if not (obj == obj):  # no call: nothing that can fail is hidden
+                    return True
+            except Exception:
+                return True
+            return True
         """,
     )
     assert found == []
