@@ -257,6 +257,62 @@ For each item, `prove_state` compares the item before and after:
   left. `prove` then holds it for the reasons above; a fix still needs the
   project's tests to pass.
 
+## Proposing a configuration change
+
+When review finds that `phantom_import` or `phantom_member` findings are wrong
+(the module does exist where the code runs), `config propose` turns those
+decisions into a `phantom_import_allowlist` entry and checks what that entry
+would change. It writes nothing; you apply the diff yourself.
+
+```bash
+slop-detector snapshot . -o before.json
+# review the items; record the decisions in verify.json
+slop-detector config propose . --before before.json --decisions verify.json --format md
+```
+
+A decision is evidence only when it is a `REJECT` with a text `reason`,
+`"classification": "FALSE_POSITIVE"` and `decided_by`:
+
+```json
+{"id": "<item id>", "decision": "REJECT", "reason": "installed by the deploy image", "classification": "FALSE_POSITIVE", "decided_by": "human"}
+```
+
+`classification` is one of `FALSE_POSITIVE`, `ACCEPTED_RISK`,
+`NOT_ACTIONABLE`, `DEFERRED`; `decided_by` is `human`, `agent_dev` or
+`synthetic`. `prove` ignores both keys. `decided_by` is what the record says,
+not a checked identity; a decision marked `agent_dev` or `synthetic` counts as
+a control, never as review.
+
+For each top-level module name of those findings, the command scans the project
+with the current configuration and with a candidate (the current one plus that
+name in the allowlist) and compares the two scans:
+
+- `REVIEWABLE`: the only findings that go away are rejected false positives
+  under the added name, and the project and the measurement are the same in
+  both scans. A candidate for a person to review, never an approval.
+- `CONTROL_ONLY`: the same, but some of that evidence is `agent_dev` or
+  `synthetic`.
+- `HOLD`, with the reasons: for example `unreviewed_removed` (the name also
+  removes findings nobody decided), `ack_removed` (it removes a finding someone
+  accepted as real), `undecided_import_lost`, `no_effect`, or a project or
+  measurement that changed between the scans.
+
+A name is not proposed when one of its findings was accepted as real or
+rejected for another reason (`conflicting_decision`), or when it is not a plain
+module name (`not_top_level`). With no qualifying decision the result is
+`ABSTAIN` with `no_reviewed_false_positive`.
+
+The output (`ai-slop-config-proposal/1`) names the snapshot, the verify record
+and the current configuration by sha256, and gives for each name the evidence
+ids, the gates, the findings it removes per rule, and a unified diff between the
+normalized current and candidate YAML (the comments and layout of your file are
+not shown). It exits 0 when every proposal is `REVIEWABLE` or nothing is
+proposed, 1 when a proposal is `HOLD` or `CONTROL_ONLY`, and 2 when it refuses
+an input (`SLOP_CONFIG` set, a verify record for another snapshot, an unusable
+configuration, a target that is not a directory, an `-o` file of another kind).
+It reads the project's `.slopconfig.yaml` unless `--config` names another file.
+It does not run tests and does not measure detection accuracy.
+
 ## The ruleset
 
 Every rule text of the work order (contract, hard stops, forbid list,

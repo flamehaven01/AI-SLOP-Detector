@@ -226,6 +226,11 @@ fresh project, or a project right after an upgrade, reports
 - It does not learn the purity weight: purity measures pattern findings, which
   the metric-only deficit leaves out by design.
 - It does not prove external validity. Weights fit to *your* history.
+- It does not change the allowlist. A configuration change backed by reviewed
+  decisions is `config propose` (3.23): one `phantom_import_allowlist` entry per
+  module name, checked by two scans, and the diff is yours to apply
+  ([AI_WORK_ORDER.md](AI_WORK_ORDER.md#proposing-a-configuration-change)).
+  Weights stay advisory in 3.23.
 
 ---
 

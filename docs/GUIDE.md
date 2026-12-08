@@ -87,7 +87,7 @@ slop-detector pulse . --json               # canonical repo health view
 slop-detector sweep dead-code . --json     # canonical cleanup family
 
 # legacy / compatible surface
-slop-detector --init                       # bootstrap baseline .slopconfig.yaml + .gitignore
+slop-detector --init                       # bootstrap baseline .slopconfig.yaml
 slop-detector --init --adaptive-init --init-preview
 slop-detector --init --adaptive-init --apply-init-suggestions
 slop-detector mycode.py                    # single file
@@ -437,7 +437,7 @@ Python files (8 built-in profiles: `general`, `scientific/ml`,
 `finance`). Common stacks (numpy, scipy, matplotlib, argparse) do not decide
 the domain, and a tie is `general`. The profile sets pattern thresholds and
 `--init` prints each threshold it changes; every profile keeps the default
-weights. Also secures `.slopconfig.yaml` in `.gitignore` by default.
+weights. It does not touch `.gitignore`.
 
 Adaptive init is now a separate safety layer:
 
@@ -590,14 +590,19 @@ it never writes weights. Review a recommendation before changing
 
 ### `.slopconfig.yaml` sensitivity
 
-Your `.slopconfig.yaml` contains `domain_overrides` — a precise map of which functions
-are exempt from complexity rules. This is effectively a **codebase weakness surface**:
-it reveals which areas are too complex to refactor right now.
+`.slopconfig.yaml` is meant to be committed: CI, teammates and other checkouts
+read it, and without it they scan with defaults. What it can reveal:
 
-**Best practice:**
-- Run `slop-detector --init` to generate `.slopconfig.yaml` and auto-add it to `.gitignore`
-- To share governance config with your team, explicitly remove `.slopconfig.yaml` from `.gitignore`
-- Open-source repos committing it is fine (transparency over obscurity — see this project's own `.slopconfig.yaml`)
+- `ignore` globs and `phantom_import_allowlist` entries name internal paths and
+  modules.
+- `domain_overrides` (`--init` leaves it empty) names functions that get higher
+  complexity limits, which points at the parts of the code that are hard to
+  refactor.
+
+Review it before publishing a repository. `slop-detector --init` does not touch
+`.gitignore`; when `.gitignore` already ignores the file, `--init` says so.
+Up to 3.22 `--init` added the file to `.gitignore`: if you want CI to use your
+settings, remove that line.
 
 ### `history.db`
 

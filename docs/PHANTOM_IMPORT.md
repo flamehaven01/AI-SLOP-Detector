@@ -385,6 +385,10 @@ phantom_import_allowlist:
   - platform_specific_pkg
 ```
 
+`slop-detector config propose` suggests such an entry from reviewed
+false-positive decisions and holds it when the name would also hide findings
+nobody reviewed ([AI_WORK_ORDER.md](AI_WORK_ORDER.md#proposing-a-configuration-change)).
+
 To suppress one line, with a reviewable comment (a `# noqa` comment does not
 suppress it, and is itself reported by `lint_escape`):
 

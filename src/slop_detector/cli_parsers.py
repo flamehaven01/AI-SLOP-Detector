@@ -20,11 +20,15 @@ Examples:
   slop-detector pulse .                    # Canonical repo health entry
   slop-detector sweep dead-code .          # Canonical cleanup entry
   slop-detector verify-governance ./.cr-ep  # Verify governance artifact integrity
-  slop-detector --init                       # Bootstrap .slopconfig.yaml + .gitignore
+  slop-detector --init                       # Bootstrap .slopconfig.yaml
   slop-detector file.py                      # Analyze single file
   slop-detector --project src/               # Analyze project
   slop-detector --project . --json           # JSON output
   slop-detector --project . -o report.html   # HTML report
+  slop-detector snapshot . -o before.json    # Before a fix
+  slop-detector prove . --before before.json # After it: REVIEWABLE or HOLD
+  slop-detector config propose . --before before.json --decisions verify.json
+                                             # Allowlist diff from reviewed decisions
   slop-detector file.py --fix --dry-run      # Preview auto-fixes
   slop-detector file.py --fix                # Apply auto-fixes
   slop-detector file.py --gate               # Deprecated: SNP gate decision
@@ -283,8 +287,8 @@ Examples:
         "--init",
         action="store_true",
         help=(
-            "Bootstrap .slopconfig.yaml in PATH (default: current directory) "
-            "and add it to that directory's .gitignore"
+            "Bootstrap .slopconfig.yaml in PATH (default: current directory); "
+            ".gitignore is not changed"
         ),
     )
     parser.add_argument(

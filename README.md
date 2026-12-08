@@ -424,9 +424,10 @@ pattern thresholds, printing every change.
   socket connection refused and requires that none was attempted.
 - **`--read-only`** writes nothing to the project or the home directory.
 - **`history.db`** lives in your home directory, outside every repository.
-- **`.slopconfig.yaml`** lists which functions are exempt from complexity
-  rules, so it maps the weak spots of a codebase; `--init` adds it to
-  `.gitignore` (remove that line to share it with your team).
+- **`.slopconfig.yaml`** is meant to be committed, so CI and teammates scan
+  with the same settings. It can name internal modules, paths and functions
+  (ignore globs, allowlists, `domain_overrides`): review it before publishing
+  a repository. `--init` does not touch `.gitignore`.
 - **Reports describe your code.** Every report names file paths, function
   names and docstring text, and the AI work order (auditor mode) quotes code
   lines: share them as you would the code.

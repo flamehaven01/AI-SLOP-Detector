@@ -224,8 +224,9 @@ advanced:
   use_radon: true
 ```
 
-`--init` also adds `.slopconfig.yaml` to `.gitignore` (remove that line to
-share the config with your team).
+`--init` does not touch `.gitignore`. Commit `.slopconfig.yaml` so CI and
+teammates scan with the same settings; when `.gitignore` already ignores it,
+`--init` says so, because other checkouts would then scan with defaults.
 
 ---
 

@@ -106,7 +106,14 @@ slop-detector --init --adaptive-init --apply-init-suggestions
 
 # Use a chosen config.
 slop-detector scan . --config .slopconfig.yaml
+
+# An allowlist entry backed by reviewed false-positive decisions (writes nothing).
+slop-detector config propose . --before before.json --decisions verify.json --format md
 ```
+
+`config propose` exits 0 when every proposal is `REVIEWABLE` or nothing is
+proposed, 1 when one is `HOLD` or `CONTROL_ONLY`, 2 when it refuses an input.
+The decision format and the gates: [AI_WORK_ORDER.md](AI_WORK_ORDER.md#proposing-a-configuration-change).
 
 `--include-tests` removes only the built-in test-file exclusions. It does not override user-configured ignores or artifact exclusions.
 
