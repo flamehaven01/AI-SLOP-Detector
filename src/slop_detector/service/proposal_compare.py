@@ -103,6 +103,19 @@ def compare_candidate(
 ) -> Dict[str, Any]:
     """Scan `target` with the current and the candidate configuration (read-only) and
     judge the candidate against the reviewed snapshot and its verify record."""
+    return judge_candidate(
+        prepare(target, before_path, decisions_path, current_config), candidate_config
+    )
+
+
+def prepare(
+    target: Path,
+    before_path: Path,
+    decisions_path: Path,
+    current_config: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """The checked inputs and one read-only scan with the current configuration, for
+    judging any number of candidates (`judge_candidate`)."""
     from slop_detector.config import Config, ConfigError
     from slop_detector.history import measurement_provenance
     from slop_detector.service.policy import resolve_config_path
@@ -115,26 +128,52 @@ def compare_candidate(
     found = resolve_config_path(root, True, None)
     current = current_config or (Path(found) if found else None)
     try:
-        configs = [
-            Config(str(p) if p else None, read_environment=False)
-            for p in (current, candidate_config)
-        ]
+        config = Config(str(current) if current else None, read_environment=False)
     except ConfigError as exc:
         raise ProposalInputError(f"configuration not usable: {exc}") from exc
-    expected = tuple(measurement_provenance(c, root).measurement_fingerprint for c in configs)
-    scans = [_scan(root, p) for p in (current, candidate_config)]
+    return {
+        "root": root,
+        "before": before,
+        "review": review,
+        "current": current,
+        "config": config.config,
+        "expected": measurement_provenance(config, root).measurement_fingerprint,
+        "scan": _scan(root, current),
+    }
+
+
+def judge_candidate(prepared: Dict[str, Any], candidate_config: Path) -> Dict[str, Any]:
+    """Scan with `candidate_config` and judge it against the prepared current scan."""
+    from slop_detector.config import Config, ConfigError
+    from slop_detector.history import measurement_provenance
+
+    root, current = prepared["root"], prepared["current"]
+    try:
+        candidate = Config(str(candidate_config), read_environment=False)
+    except ConfigError as exc:
+        raise ProposalInputError(f"configuration not usable: {exc}") from exc
+    expected = (
+        prepared["expected"],
+        measurement_provenance(candidate, root).measurement_fingerprint,
+    )
+    configs = (prepared["config"], candidate.config)
     verdict = judge(
-        before, review, scans[0], scans[1], (configs[0].config, configs[1].config), expected
+        prepared["before"],
+        prepared["review"],
+        prepared["scan"],
+        _scan(root, candidate_config),
+        configs,
+        expected,
     )
     verdict["inputs"] = {
         "project": str(root),
-        "before_snapshot_sha256": before["self_digest"],
-        "decisions_sha256": review["sha256"],
+        "before_snapshot_sha256": prepared["before"]["self_digest"],
+        "decisions_sha256": prepared["review"]["sha256"],
         "current_config": str(current) if current else None,
         "candidate_config": str(candidate_config),
         "effective_config_sha256": {
-            "current": _config_digest(configs[0].config),
-            "candidate": _config_digest(configs[1].config),
+            "current": _config_digest(configs[0]),
+            "candidate": _config_digest(configs[1]),
         },
         "fingerprints": {"current": expected[0], "candidate": expected[1]},
     }
