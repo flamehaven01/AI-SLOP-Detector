@@ -199,3 +199,11 @@ def test_a_json_file_that_is_not_a_receipt_is_not_overwritten(proj):
     args = ["config", "propose", str(proj), "--before", str(proj.parent / "before.json")]
     assert main(args + ["--decisions", str(verify), "-o", str(target)]) == 2
     assert target.read_text(encoding="utf-8") == '{"name": "demo"}\n'
+
+
+def test_a_target_that_is_not_a_directory_is_refused(proj, capsys):
+    verify = _decide(proj, GOOD)
+    args = ["config", "propose", str(proj / "app/use.py")]
+    args += ["--before", str(proj.parent / "before.json"), "--decisions", str(verify)]
+    assert main(args) == 2
+    assert "not a project directory" in capsys.readouterr().err
