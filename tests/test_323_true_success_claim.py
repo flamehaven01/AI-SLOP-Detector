@@ -51,9 +51,18 @@ def test_true_is_a_success_claim_when_the_function_only_answers_true(tmp_path):
                 return True
             except Exception:
                 return True
+
+        def flush(buffer):
+            if not buffer:
+                return  # gives no value: not an answer
+            try:
+                buffer.write()
+            except Exception:
+                return True
+            return True
         """,
     )
-    assert found == [("send_alert", RULE), ("sync", RULE)]
+    assert found == [("flush", RULE), ("send_alert", RULE), ("sync", RULE)]
 
 
 def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path):
@@ -79,6 +88,13 @@ def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path)
             except ValueError:
                 return True
             return True
+
+        def attempts(client):
+            try:
+                client.ping()
+            except Exception:
+                return 1  # a number, not True
+            return 1
         """,
     )
     assert found == []
