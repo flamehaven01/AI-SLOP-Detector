@@ -1478,21 +1478,22 @@ def _success_handlers(function: FunctionNode, local: frozenset) -> List[ast.Exce
     only when every other value the function returns is `True` too (as the JS
     rule since 3.21): in a predicate whose other path answers a computed
     boolean or `False` (`is_enabled`, `pid_alive`) it is a default answer."""
-    found = []
+    found: List[ast.ExceptHandler] = []
     for node in _block_nodes(function.body):
-        if not isinstance(node, _TRY_NODES) or not _does_work(node.body):
-            continue
-        for handler in node.handlers:
-            body = [s for s in handler.body if not _is_log_statement(s)]
-            if not (_catches_all(handler) and len(body) == 1 and isinstance(body[0], ast.Return)):
-                continue
-            value = body[0].value
-            if _is_true(value):
-                if not _true_is_an_answer(function):
-                    found.append(handler)
-            elif not isinstance(value, ast.Constant) and _is_success(value, local):
-                found.append(handler)
+        if isinstance(node, _TRY_NODES) and _does_work(node.body):
+            found += [h for h in node.handlers if _answers_success(function, h, local)]
     return found
+
+
+def _answers_success(function: FunctionNode, handler: ast.ExceptHandler, local: frozenset) -> bool:
+    """A catch-all handler whose only statement besides log lines returns a success."""
+    body = [s for s in handler.body if not _is_log_statement(s)]
+    if not (_catches_all(handler) and len(body) == 1 and isinstance(body[0], ast.Return)):
+        return False
+    value = body[0].value
+    if _is_true(value):
+        return not _true_is_an_answer(function)
+    return not isinstance(value, ast.Constant) and _is_success(value, local)
 
 
 def _is_true(value: Optional[ast.expr]) -> bool:
