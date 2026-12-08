@@ -18,6 +18,7 @@ current scan (`proposal_compare`). Nothing in the project is written.
 from __future__ import annotations
 
 import copy
+import difflib
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,11 +28,18 @@ import yaml
 from slop_detector.service.proposal_compare import (
     ALLOWLIST,
     IMPORT_RULES,
+    LIMITS,
+    _config_digest,
     judge_candidate,
     prepare,
 )
 
+SCHEMA = "ai-slop-config-proposal/1"
 BASIS_RULES = frozenset({"phantom_import", "phantom_member"})
+PROPOSAL_LIMITS = LIMITS + [
+    "Nothing is written: apply the diff to your configuration yourself.",
+    "The diff is between normalized YAML; comments and layout of your file are not shown.",
+]
 
 
 def names(
@@ -68,13 +76,15 @@ def propose(
     decisions_path: Path,
     current_config: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """{status PROPOSED | ABSTAIN, reasons, abstain, proposals, inputs}; each proposal is
-    {name, basis, ids, candidate_yaml, verdict}."""
+    """The receipt `ai-slop-config-proposal/1`: {schema, status PROPOSED | ABSTAIN,
+    reasons, abstain, inputs, proposals, limits}; each proposal is {name, basis, ids,
+    candidate_yaml, yaml_diff, verdict}."""
     prepared = prepare(target, before_path, decisions_path, current_config)
     snap, _, subjects = prepared["scan"]
     items = {r["id"]: r for r in snap["items"] if r["rule"] in IMPORT_RULES}
     proposed, abstain = names(prepared["review"], items, subjects)
     result: Dict[str, Any] = {
+        "schema": SCHEMA,
         "status": "PROPOSED" if proposed else "ABSTAIN",
         "reasons": [] if proposed else _abstain_reasons(abstain),
         "abstain": abstain,
@@ -84,6 +94,7 @@ def propose(
             "before_snapshot_sha256": prepared["before"]["self_digest"],
             "decisions_sha256": prepared["review"]["sha256"],
             "current_config": str(prepared["current"]) if prepared["current"] else None,
+            "current_config_sha256": _config_digest(prepared["config"]),
         },
     }
     raw = _raw(prepared["current"])
@@ -94,7 +105,16 @@ def propose(
             path.write_text(text, encoding="utf-8")
             verdict = judge_candidate(prepared, path)
             verdict["inputs"]["candidate_config"] = None
-            result["proposals"].append(dict(found, name=name, candidate_yaml=text, verdict=verdict))
+            result["proposals"].append(
+                dict(
+                    found,
+                    name=name,
+                    candidate_yaml=text,
+                    yaml_diff=_diff(raw, text),
+                    verdict=verdict,
+                )
+            )
+    result["limits"] = list(PROPOSAL_LIMITS)
     return result
 
 
@@ -118,6 +138,17 @@ def _raw(current: Optional[Path]) -> Dict[str, Any]:
     if current is None:
         return {}
     return _load_yaml(Path(current)) or {}
+
+
+def _diff(raw: Dict[str, Any], candidate: str) -> str:
+    current = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True) if raw else ""
+    lines = difflib.unified_diff(
+        current.splitlines(keepends=True),
+        candidate.splitlines(keepends=True),
+        "current (normalized)",
+        "candidate (normalized)",
+    )
+    return "".join(lines)
 
 
 def _candidate_yaml(raw: Dict[str, Any], name: str) -> str:

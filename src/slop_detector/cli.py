@@ -365,6 +365,10 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         from slop_detector.cli_prove import run as run_prove_command
 
         return run_prove_command(argv_list[0], argv_list[1:])
+    if argv_list[:2] == ["config", "propose"]:  # a directory named config still scans
+        from slop_detector.cli_config import run as run_config_propose
+
+        return run_config_propose(argv_list[2:])
     if argv_list and argv_list[0] == "telemetry":
         return _run_telemetry_command(argv_list[1:])
     if argv_list and argv_list[0] == "mcp":
