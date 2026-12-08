@@ -423,7 +423,7 @@ def test_a_new_finding_is_disclosed_not_held(parts):
     assert new["id"] == "F" + "e" * 12 and new["rule"] and new["severity"] and new["file"]
 
 
-# -- G5: file-level measurement state (Inspector T3-001) ---------------------------------
+# -- G5: file-level measurement state (review T3-001) ------------------------------------
 
 
 def _both(change):
@@ -478,7 +478,7 @@ def test_a_measured_file_gained_holds_too(parts):
     assert _judge(parts, change)["reasons"] == ["file_state_changed"]
 
 
-# -- NC-18: undecided records keep their count and fields (Inspector T3-003) -------------
+# -- NC-18: undecided records keep their count and fields (review T3-003) ----------------
 
 
 def test_the_undecided_rows_keep_their_uncertainty_fields(parts):
@@ -503,7 +503,7 @@ def test_a_changed_uncertainty_field_counts_as_lost(parts):
     assert _judge(parts, change)["reasons"] == ["undecided_import_lost"]
 
 
-# -- NC-18: attribution by the finding's own subject (Inspector T3-002) ------------------
+# -- NC-18: attribution by the finding's own subject (review T3-002) ---------------------
 
 SAME_LINE = "import foopkg, otherpkg\n\n\ndef run():\n    return foopkg.x + otherpkg.y\n"
 

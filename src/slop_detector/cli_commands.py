@@ -308,7 +308,7 @@ def _print_no_issue_verdict(coverage) -> None:
 
 
 def _run_governance(path: str, result) -> None:
-    """Emit CR-EP v2.7.2 session artifacts."""
+    """Emit governance session artifacts (deprecated --governance)."""
     from slop_detector.governance.session import AnalysisSession
 
     deprecated_option("--governance")
@@ -348,7 +348,7 @@ def _run_governance(path: str, result) -> None:
 
     session.record_enforcement("SD-0", "CONFIRMED", f"Analyzing {len(planned)} files")
     cr_ep_dir = session.finalize(planned, actual, total_issues, halt_count)
-    print(f"\n[Governance] CR-EP v2.7.2 artifacts written to: {cr_ep_dir}")
+    print(f"\n[Governance] artifacts written to: {cr_ep_dir}")
     print("  session.json, why_gate.json, scope_declaration.json")
     print("  enforcement_log.jsonl, change_events.jsonl, review_contract.json")
 

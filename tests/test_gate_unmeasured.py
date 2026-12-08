@@ -79,7 +79,7 @@ def test_a_decision_on_measured_values_keeps_its_hash():
     assert decision.to_dict()["not_measured"] == []
 
 
-# --- Inspector INS-3161-01..03: nothing measured, an incomplete scan, inflation ---
+# --- review INS-3161-01..03: nothing measured, an incomplete scan, inflation ---
 
 PY_CLEAN = "def total(values):\n    result = 0\n    for value in values:\n        result += value\n    return result\n"
 

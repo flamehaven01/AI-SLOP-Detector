@@ -1,5 +1,5 @@
 """
-CR-EP v2.7.2 compatible analysis session.
+Governance analysis session (deprecated --governance).
 
 Generates .cr-ep/ evidence artifacts for each analysis run.
 Artifacts: session.json, why_gate.json, scope_declaration.json,
@@ -23,10 +23,10 @@ _SEVERITY_RISK = {"critical": 0.9, "high": 0.6, "medium": 0.3, "low": 0.1}
 @dataclass
 class AnalysisSession:
     """
-    CR-EP-compatible session for a slop analysis run.
+    Governance session for a slop analysis run.
 
     Writes evidence artifacts to <project_root>/.cr-ep/ so the analysis
-    session is auditable and replayable under CR-EP governance.
+    session can be audited and replayed.
     """
 
     project_path: Path

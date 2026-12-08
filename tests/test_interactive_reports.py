@@ -1,6 +1,6 @@
 """`--interactive`: choose which report files to save after the summary.
 
-The contract (Inspector TUI_OPT_IN_REQUIRED):
+The contract (TUI_OPT_IN_REQUIRED):
 
 - the chooser appears only when `--interactive` is given AND stdin and stdout
   are both terminals; without the flag nothing ever waits for input;
@@ -171,7 +171,7 @@ def test_the_cli_without_a_terminal_scans_and_does_not_wait(tmp_path):
 
 
 def test_ci_and_write_capable_options_conflict_too():
-    """Inspector INS-317-01/02: a CI option must never reach a prompt, and an
+    """Review INS-317-01/02: a CI option must never reach a prompt, and an
     option that writes or runs something of its own would act although no
     report was chosen: every option --read-only refuses is refused here too."""
     from slop_detector.cli import write_capable_options

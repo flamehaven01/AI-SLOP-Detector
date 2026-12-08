@@ -1,6 +1,6 @@
 """3.21 B1.2: shared facts of a JS/TS module (languages/js_facts), binding-aware.
 
-The three cases the Inspector named are the core: a parameter that shares a module
+The three review cases are the core: a parameter that shares a module
 function's name is a different binding, a closure's use of an outer input is a use,
 and a nested function's return is not the outer function's.
 """
@@ -32,7 +32,7 @@ def _param(fn, name):
     return next(p for p in fn.params if p.name == name)
 
 
-# --- the three Inspector cases -----------------------------------------------
+# --- the three review cases ---------------------------------------------------
 
 
 def test_a_parameter_named_like_a_module_function_is_a_different_binding():

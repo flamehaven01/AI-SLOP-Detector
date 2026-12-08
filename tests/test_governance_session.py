@@ -1,4 +1,4 @@
-"""Tests for CR-EP governance session artifacts."""
+"""Tests for governance session artifacts."""
 
 import json
 

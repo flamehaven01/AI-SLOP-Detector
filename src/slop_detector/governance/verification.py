@@ -1,4 +1,4 @@
-"""Verification helpers for CR-EP governance artifacts."""
+"""Verification helpers for governance artifacts."""
 
 from __future__ import annotations
 

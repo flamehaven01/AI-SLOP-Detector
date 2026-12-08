@@ -1262,7 +1262,7 @@ def test_r25h_fallback_without_a_sibling_is_still_judged(project):
 def test_r25g_package_module_without_main_block_is_an_absolute_import(project):
     """R25g. No `__main__` block and no fallback: package membership sets the default reading
     (absolute import), so a same-named sibling does not make it local: phantom_import. Holds after
-    R13; kept as a control (Inspector: the default is not proof of how it runs)."""
+    R13; kept as a control (review: the default is not proof of how it runs)."""
     _write_pyproject(project, "")
     _write(project, "pkg/__init__.py", "")
     _write(project, "pkg/zz_helper_r25g.py", "")

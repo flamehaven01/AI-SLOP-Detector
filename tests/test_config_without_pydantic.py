@@ -3,7 +3,7 @@
 Validation used pydantic, and a named config that could not be validated was
 refused. In an environment without pydantic (a stripped or engine-local
 install) every project with a .slopconfig.yaml then failed to start, which a
-CI or Inspector run reports as a process failure. The validator now uses the
+CI or read-only run reports as a process failure. The validator now uses the
 standard library only: same strictness, same messages, any environment.
 """
 

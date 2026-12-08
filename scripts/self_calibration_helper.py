@@ -16,9 +16,8 @@ import yaml
 from pathlib import Path
 
 UNFIXABLE = {"god_function", "function_clone_cluster", "nested_complexity"}
-AUTOFIX   = {"bare_except", "pass_placeholder", "ellipsis_placeholder",
-             "mutable_default_arg", "js_push", "js_length", "js_to_lower",
-             "js_to_upper", "csharp_length", "csharp_to_lower"}
+# The patchers left in src/slop_detector/autofix/engine.py (3.20); --fix is deprecated.
+AUTOFIX   = {"js_push", "csharp_length"}
 
 
 def _load_scan(scan_json: str) -> dict:

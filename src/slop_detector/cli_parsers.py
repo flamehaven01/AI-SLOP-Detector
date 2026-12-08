@@ -237,7 +237,7 @@ Examples:
     )
     parser.add_argument(
         "--read-only",
-        # Same option under the name the Flamehaven Inspector manifest uses.
+        # Same option under an older name, kept for existing scripts.
         "--inspector-read-only",
         dest="read_only",
         action="store_true",

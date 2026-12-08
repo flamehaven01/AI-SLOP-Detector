@@ -233,7 +233,7 @@ class FileAnalysis:
     ml_score: Any = None  # v2.8.0: Optional ML secondary signal (MLScore | None)
     ml_scoring: Dict[str, Any] = field(default_factory=dict)
     # v3.0: Distributional Code Fingerprint — P(node_type | file) over AST node types.
-    # Genuine probability distribution. Used for information-theoretic slop distance (CQMS Level 2).
+    # Genuine probability distribution. Used for information-theoretic slop distance.
     dcf: Dict[str, float] = field(default_factory=dict)
     # v3.7.6 (SLOP-003): per-dimension attribution of deficit_score so users
     # can answer "why is my clean-status file not 0?" without reading findings.
@@ -382,7 +382,7 @@ class ProjectAnalysis:
     go_file_results: List[Any] = field(default_factory=list)
     # Rust analysis results (RustFileAnalysis objects)
     rust_file_results: List[Any] = field(default_factory=list)
-    # v3.0: CQMS structural coherence — max H0 persistence (MST-based) over file DCFs.
+    # v3.0: structural coherence — max H0 persistence (MST-based) over file DCFs.
     # 1.0 = all files structurally uniform. Low = distinct structural clusters (AI/human mix signal).
     structural_coherence: float = 1.0
     coherence_level: str = "none"  # "vr_structural" | "vr_structural_approx" | "none"

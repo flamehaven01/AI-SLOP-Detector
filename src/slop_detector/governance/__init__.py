@@ -1,4 +1,4 @@
-"""CR-EP governance session integration."""
+"""Governance session artifacts (deprecated --governance)."""
 
 from slop_detector.governance.session import AnalysisSession
 

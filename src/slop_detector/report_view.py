@@ -18,8 +18,8 @@ from slop_detector.finding_summary import _SEVERITIES, _issue_severity
 FINDING = "FINDING"
 REVIEW_CANDIDATE = "REVIEW_CANDIDATE"
 NOT_APPLICABLE = "NOT_APPLICABLE"
-# How many items the terminal lists before "+N more" (Inspector decision
-# FH-A0-A2-OUTPUT-CONTRACT: 5 pattern findings, 3 hollow candidates).
+# How many items the terminal lists before "+N more" (output contract:
+# 5 pattern findings, 3 hollow candidates).
 TERMINAL_LIMITS = {"findings": 5, "candidates": 3}
 # PDF page 1: the top 5 items by priority, at most 3 of them hollow candidates.
 BRIEF_LIMITS = {"items": 5, "candidates": 3}

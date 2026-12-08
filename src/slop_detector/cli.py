@@ -378,7 +378,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     if argv_list and argv_list[0] == "verify-governance":
         verify_parser = argparse.ArgumentParser(
             prog="slop-detector verify-governance",
-            description="Verify CR-EP governance artifacts",
+            description="Verify governance artifacts",
         )
         verify_parser.add_argument(
             "target",
