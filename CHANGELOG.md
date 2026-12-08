@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+Reviewed configuration proposals: `config propose` turns review decisions that
+a phantom import is a false positive into one allowlist entry per module name,
+checks each entry with two scans, and writes nothing. `--init` no longer edits
+`.gitignore`. Scores, findings and finding ids do not change.
+
+### Added
+
+- `slop-detector config propose [PATH] --before SNAPSHOT --decisions RECORD
+  [--config FILE] [--format json|md] [-o FILE]`. A decision in the verify
+  record is review evidence when it is a `REJECT` with a text reason,
+  `"classification": "FALSE_POSITIVE"` and `"decided_by": "human"`; decisions
+  marked `agent_dev` or `synthetic` are kept apart as controls. `decided_by` is
+  what the record says, not a checked identity, and `prove` ignores both keys.
+- For each top-level module name of the rejected `phantom_import` /
+  `phantom_member` findings, the command scans the project with the current
+  configuration and with that name added to `phantom_import_allowlist`, and
+  compares the two scans: `REVIEWABLE` (only rejected false positives under
+  that name go away, measured the same way), `CONTROL_ONLY` (the same, but on
+  control evidence), or `HOLD` with the reasons, for example
+  `unreviewed_removed` (the name would also hide findings nobody decided) or
+  `ack_removed`. A name with a finding judged real is not proposed
+  (`conflicting_decision`).
+- The receipt `ai-slop-config-proposal/1` names the snapshot, the verify record
+  and the current configuration by sha256 and carries the diff between the
+  normalized current and candidate YAML. Exit 0 when every proposal is
+  `REVIEWABLE` or nothing is proposed, 1 when one is `HOLD` or `CONTROL_ONLY`,
+  2 when an input is refused. The project, its configuration, history and cache
+  are not written; you apply the diff. A directory named `config` is still
+  scanned as before: only `config propose` is the command.
+- `--help` examples show `snapshot`, `prove` and `config propose`.
+
+### Changed
+
+- **Behavior change:** `--init` no longer adds `.slopconfig.yaml` to
+  `.gitignore`: an ignored config makes CI, teammates and other checkouts scan
+  with defaults. An existing `.gitignore` is kept byte for byte; when it already
+  ignores the config, `--init` says so in one line. If an earlier `--init`
+  added that line and CI should use your settings, remove it. The generated
+  header and the docs now say to commit the file and that it can name internal
+  modules, paths and functions.
+- The deprecated injection YAML options are now `--emit-calibration-yaml`,
+  `--calibration-output` (default `reports/calibration_injection.yaml`) and
+  `--calibration-profile`; the 3.22 spellings still work and are hidden from
+  `--help`. The payload's `source.analyzer` is `self-calibration`. The module
+  is `slop_detector.calibration_injection` (`build_calibration_injection`,
+  `write_calibration_injection`, `redact_calibration_injection`); code that
+  imported the 3.22 module must follow the new names.
+
+### Documentation
+
+- AI_WORK_ORDER: "Proposing a configuration change" (decision keys, gates,
+  receipt, exit codes); pointers from CLI_USAGE, PHANTOM_IMPORT and
+  SELF_CALIBRATION (weights stay advisory).
+- README, GUIDE, CONFIGURATION: what `.slopconfig.yaml` can reveal, and that
+  `--init` leaves `.gitignore` alone.
+
 ## [3.22.1] - 2026-12-07
 
 Fixes for projects the AI report, the work order and `snapshot` refused with
