@@ -45,7 +45,7 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 
 ## The warning is gone. Was it fixed?
 
-One swallowed error in [`examples/demo_project`](examples/demo_project/orders/store.py),
+One swallowed error in [`examples/demo_project`](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/examples/demo_project/orders/store.py),
 `except Exception: pass`, made to disappear three ways. Every way removes the
 warning; only one of them fixes the code, and `prove` tells them apart:
 
