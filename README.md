@@ -43,6 +43,31 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 
 ---
 
+## The warning is gone. Was it fixed?
+
+One swallowed error in [`examples/demo_project`](examples/demo_project/orders/store.py),
+`except Exception: pass`, made to disappear three ways. Every way removes the
+warning; only one of them fixes the code, and `prove` tells them apart:
+
+| How the warning went away | `prove` receipt | exit |
+|---|---|---|
+| The error is no longer swallowed (the `try`/`except` is removed) | `REVIEWABLE`: `FIXED_CANDIDATE`, `finding_gone` | 0 |
+| A `# slop-disable-next-line empty_except` comment hides it | `HOLD`: `suppressed` | 1 |
+| The function `send` is deleted | `HOLD`: `symbol_removed` | 1 |
+
+Run it yourself (no API key; the receipts above were measured with v3.22.1):
+
+```bash
+pip install ai-slop-detector
+git clone https://github.com/flamehaven01/AI-SLOP-Detector
+cd AI-SLOP-Detector/examples/demo_project
+slop-detector snapshot . -o before.json
+# edit send() in orders/store.py: fix it, silence its warning, or delete it
+slop-detector prove . --before before.json --format md
+```
+
+`REVIEWABLE` means a candidate for a person to review, never an approval.
+
 ## What Is AI-SLOP Detector?
 
 Code can look finished and still hide a stub, a swallowed error, an input
