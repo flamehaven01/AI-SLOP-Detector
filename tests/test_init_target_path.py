@@ -39,7 +39,7 @@ def test_init_writes_into_the_target(dirs, order):
     argv = [str(target), "--init"] if order == "path_first" else ["--init", str(target)]
     assert main(argv) == 0
     assert (target / ".slopconfig.yaml").exists()
-    assert ".slopconfig.yaml" in (target / ".gitignore").read_text(encoding="utf-8")
+    assert not (target / ".gitignore").exists()  # 3.23: init leaves .gitignore alone
     assert _files(cwd) == {}
 
 

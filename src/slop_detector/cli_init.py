@@ -654,22 +654,17 @@ def _write_init_config(
     config_path.write_text(header + yaml_body, encoding="utf-8")
 
 
-def _inject_gitignore_entry(gitignore_path: Path, entry: str, comment: str) -> None:
-    """Append entry to .gitignore if not already present."""
-    if gitignore_path.exists():
-        text = gitignore_path.read_text(encoding="utf-8")
-        if entry in text:
-            return
-        with open(gitignore_path, "a", encoding="utf-8") as handle:
-            handle.write(f"\n{comment}\n{entry}\n")
-    else:
-        with open(gitignore_path, "w", encoding="utf-8") as handle:
-            handle.write(f"{comment}\n{entry}\n")
-    print(f"[+] {entry} added to {gitignore_path}")
+def _ignores_config(gitignore_path: Path) -> bool:
+    """True when .gitignore has a line for .slopconfig.yaml (read only, never written)."""
+    try:
+        lines = gitignore_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return any(line.strip() in (".slopconfig.yaml", "/.slopconfig.yaml") for line in lines)
 
 
 def _run_init(args: argparse.Namespace) -> int:
-    """Bootstrap .slopconfig.yaml and secure it in .gitignore."""
+    """Bootstrap .slopconfig.yaml (`.gitignore` is not touched)."""
     from slop_detector.config import DOMAIN_PROFILES, generate_slopconfig_template
 
     # Every read and write of an init uses the given path (default: cwd).
@@ -722,12 +717,6 @@ def _run_init(args: argparse.Namespace) -> int:
     else:
         config_path.write_text(template, encoding="utf-8")
         print(f"[+] {config_path} generated (project_type={project_type}, domain={domain_path})")
-
-        _inject_gitignore_entry(
-            repo_path / ".gitignore",
-            entry=".slopconfig.yaml",
-            comment="# slop-detector: governance config (contains codebase complexity surface — keep private)",
-        )
     _print_profile_threshold_changes(profile)
 
     if init_options["apply_init_suggestions"] and _apply_init_suggestions(config_path, suggestions):
@@ -742,8 +731,11 @@ def _run_init(args: argparse.Namespace) -> int:
     print(f"    slop-detector --project {getattr(args, 'path', '.') or '.'}")
     print(f"    # domain profile: {profile.get('description', '')}")
     print()
-    print("[!] Security: .slopconfig.yaml is in .gitignore (maps acceptable-complexity surface).")
-    print("    To share governance config with your team, remove it from .gitignore.")
+    print("[i] Commit .slopconfig.yaml so CI and teammates scan with the same settings.")
+    print("    It can name internal modules and paths (ignore globs, allowlists);")
+    print("    review it before publishing the repository.")
+    if _ignores_config(repo_path / ".gitignore"):
+        print("[!] .gitignore ignores .slopconfig.yaml: other checkouts and CI scan with defaults.")
     return 0
 
 

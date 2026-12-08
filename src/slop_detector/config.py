@@ -725,9 +725,9 @@ def generate_slopconfig_template(
     """
     Return a domain-aware .slopconfig.yaml template string.
 
-    SECURITY NOTE: This file maps your acceptable-complexity surface (domain_overrides).
-    It is added to .gitignore by default when generated via --init. To share governance
-    config with your team, explicitly remove .slopconfig.yaml from .gitignore.
+    The file is meant to be committed so CI and teammates scan with the same
+    settings; it can name internal modules and paths (ignore globs, allowlists).
+    --init does not touch .gitignore (3.23).
     """
     profile = domain_profile or DOMAIN_PROFILES["general"]
     domain_path = profile.get("domain_path", "general")
@@ -754,8 +754,9 @@ def generate_slopconfig_template(
 # Project type: {project_type}
 # Domain:       {domain_path}  ({description})
 {detected_line}#
-# SECURITY: This file contains domain_overrides (your acceptable-complexity surface).
-# It is in .gitignore by default. Remove that entry to share with your team.
+# Commit this file so CI and teammates scan with the same settings. It can name
+# internal modules and paths (ignore globs, allowlists); review it before
+# publishing the repository.
 # See: https://github.com/flamehaven01/AI-SLOP-Detector#security-considerations
 
 version: "2.0"
