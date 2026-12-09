@@ -1,6 +1,6 @@
 # Mathematical Models Reference — AI-SLOP Detector
 
-**Current contract:** v3.22.1 (score contract `3.18`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`;
+**Current contract:** v3.23.0 (score contract `3.18`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`;
 the formulas have not changed since v3.18.0; findings that feed them changed in 3.18.2 and 3.22.1,
 see Appendix A). Historical rows below describe prior releases; current defaults and formulas are
 identified explicitly.
@@ -694,7 +694,7 @@ for the complete configuration surface.
 ---
 
 *This document reflects the implementation in `src/slop_detector/` at
-v3.22.1. It documents deterministic mechanics, not independent validation
+v3.23.0. It documents deterministic mechanics, not independent validation
 of the composite score.
 For source-level detail see `metrics/ldr.py`, `metrics/inflation.py`,
 `metrics/ddc.py`, `core_scoring.py`, `core_project.py`, `file_role.py`,

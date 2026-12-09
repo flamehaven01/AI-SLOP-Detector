@@ -409,7 +409,7 @@ graph TB
     end
 ```
 
-Measured with 3.22.1 (`slop-detector tests/corpus/test_case_1_ai_slop.py`).
+Measured with 3.23.0 (`slop-detector tests/corpus/test_case_1_ai_slop.py`).
 The `typing` imports are used only in annotations, so DDC does not count
 them; `ast` is the one import it counts, and it is unused.
 
@@ -641,4 +641,4 @@ that channel `UNMEASURED` for the file.
 
 ---
 
-**Last reviewed:** 2026-12-07 (v3.22.1), checked against the code
+**Last reviewed:** 2026-12-09 (v3.23.0), checked against the code

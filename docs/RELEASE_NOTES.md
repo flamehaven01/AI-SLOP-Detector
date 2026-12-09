@@ -5,6 +5,55 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.23.0 — 2026-12-14
+
+### Summary
+
+Reviewed configuration proposals. When a person has reviewed `phantom_import`
+findings as false positives, `config propose` turns those decisions into one
+`phantom_import_allowlist` entry per top-level module name and shows, with two
+scans of the same bytes, everything the entry would remove. It writes nothing.
+`--init` no longer edits `.gitignore`. A Python fix closes a way to hide a
+swallowed failure from `prove`. Details in the [Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **`config propose PATH --before SNAPSHOT --decisions RECORD`**: a decision is
+  review evidence when it is a `REJECT` with a reason,
+  `"classification": "FALSE_POSITIVE"` and `"decided_by": "human"`; decisions
+  marked `agent_dev` or `synthetic` are kept apart as controls. Each proposal
+  is `REVIEWABLE`, `CONTROL_ONLY` or `HOLD` with reasons (for example
+  `unreviewed_removed` when the name would also hide findings nobody decided).
+  The receipt `ai-slop-config-proposal/1` carries the YAML diff; you apply it.
+  Exit 0 / 1 / 2. `decided_by` is recorded, not authenticated.
+- **`--init` and `.gitignore`** (behavior change): the config is no longer
+  added to `.gitignore`, so CI and teammates scan with the same settings. If an
+  earlier `--init` added that line, remove it. The file can name internal
+  modules, paths and functions; the docs say so.
+- **Bare `True` from a catch-all handler**: a handler around work that answers
+  `True` is now a `failure_reported_as_success` review candidate when every
+  other value the function returns is a success claim too (`True`,
+  `{"status": "ok"}`). Before, changing the handler's `return {"status": "ok"}`
+  to `return True` made the candidate disappear and `prove` called it a fix. A
+  predicate whose other path returns a computed boolean or `False` is not
+  reported. Review candidates are not scored.
+- **Self-calibration YAML options** renamed to `--emit-calibration-yaml`,
+  `--calibration-output` and `--calibration-profile`; the 3.22 spellings still
+  work.
+- **Cache**: the analysis cache key is `analysis-cache-v60`.
+
+**Upgrading:** `prove` against a snapshot taken with 3.22.1 reports
+`measurement_changed` and holds; take a new snapshot after upgrading. The JS/TS
+review rule (opt-in) still counts only a literal `true` on the other paths; it
+gets the same boundary in 3.24. Real-world usefulness of the proposals is not
+established yet: no review labels written by people exist so far.
+
+**Measured:** on a locked corpus of 14 real Python repositories (8,771 items),
+every finding, id and score is the same as in 3.22.1; only the analysis engine
+version and the measurement fingerprint differ.
+
+---
+
 ## v3.22.1 — 2026-12-07
 
 ### Summary

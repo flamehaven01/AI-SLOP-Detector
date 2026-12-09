@@ -1,6 +1,6 @@
 # Usage Guide
 
-**Last reviewed:** 2026-12-07 (for 3.22.1)
+**Last reviewed:** 2026-12-09 (for 3.23.0)
 
 This page is the short entry point. The canonical command reference is
 [CLI_USAGE.md](CLI_USAGE.md); it supersedes older examples that mentioned
@@ -36,6 +36,11 @@ slop-detector prove . --before before.json --format md   # REVIEWABLE or HOLD, w
 ```
 
 See [Agent workflow](AGENT_WORKFLOW.md) and [AI work order](AI_WORK_ORDER.md).
+
+When a person has reviewed `phantom_import` findings as false positives,
+`slop-detector config propose . --before before.json --decisions verify.json`
+(3.23) proposes the allowlist entry and shows what it would remove; it writes
+nothing. See [Proposing a configuration change](AI_WORK_ORDER.md#proposing-a-configuration-change).
 
 ## Read Results Safely
 

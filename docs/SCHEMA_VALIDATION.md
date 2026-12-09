@@ -1,6 +1,6 @@
 # Runtime Schema Validation — Technical Reference
 
-> **Version:** 3.22.1
+> **Version:** 3.23.0
 > **Last Reviewed:** 2026-12-07 (checked against `config.py`, `models.py`, `history.py` and the extension's `schema.ts`)
 
 Four independent validation layers protect the analysis pipeline from malformed data

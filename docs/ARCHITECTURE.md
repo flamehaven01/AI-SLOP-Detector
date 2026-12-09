@@ -1,6 +1,6 @@
 # Architecture
 
-**Current contract:** v3.22.1 (score contract `3.18`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
+**Current contract:** v3.23.0 (score contract `3.18`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
 
 ## Purpose And Boundary
 
@@ -44,6 +44,7 @@ core_scoring   core_topology   core_project
 - `core_topology.py`: DCF, Jensen-Shannon distance, and exact or deterministic approximate coherence calculations.
 - `core_project.py`: discovery policy, coverage envelope, and project result aggregation.
 - `service/`: `ScanService` runs one scan the same way for every surface (config resolution, per-run options, gate and threshold decisions, progress events, cancellation, typed failures); `ExportService` renders the CLI's report formats; `prove.py` takes the `snapshot` and judges the `prove` receipt (below). It adds no analysis. Its default writes nothing (`WritePolicy.READ_ONLY`: no analysis cache, no history); the CLI asks it to keep the analysis cache and records history itself.
+- `service/proposal_evidence.py`, `proposal_k2.py`, `proposal_compare.py` (3.23): `config propose` reads the review decisions bound to a snapshot, names the top-level modules that reviewed false positives support, and compares two read-only scans of the same bytes (current configuration and one candidate) before a proposal is `REVIEWABLE`; nothing is written.
 - `analysis_cache.py`: a SQLite cache of Python file results and, since 3.22, of JS/TS file results (`languages/js_cache.py`). A stored result is reused only for the same bytes and the same configuration, options and engine version; read-only scans (MCP, `snapshot`, `prove`) have no cache.
 - `import_providers.py`: which distribution provides an import name, from the strongest evidence available (installed files of a virtual environment inside the project, read as files and never executed; distribution metadata; the shipped mapping). Absent evidence is not proof of absence. See [IMPORT_PROVIDER_RESOLUTION.md](IMPORT_PROVIDER_RESOLUTION.md).
 

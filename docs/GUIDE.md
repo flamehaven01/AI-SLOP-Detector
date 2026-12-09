@@ -4,7 +4,7 @@ The [README](../README.md) is the short introduction. This page holds the
 details it links to: every command, the report surfaces, the scoring model,
 the per-language analyzers, configuration, CI and the agent interfaces.
 The sections were moved here from the README in 3.16.1 and are kept current with
-each release (last checked against the code for 3.22.1).
+each release (last checked against the code for 3.23.0).
 The VS Code extension has its own guide: [the extension guide](../vscode-extension/README.md).
 
 ## What Is AI-SLOP Detector?
@@ -183,7 +183,7 @@ and never move the score.
 `--quiet` one line):
 
 ```text
-╭─ AI SLOP Detector 3.22.1 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.23.0 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -648,7 +648,7 @@ would analyze it.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/flamehaven01/AI-SLOP-Detector
-    rev: v3.22.1
+    rev: v3.23.0
     hooks:
       - id: slop-detector          # hard gate — fails on CRITICAL_DEFICIT >= 70
       # - id: slop-detector-warn   # soft mode — reports only, never blocks

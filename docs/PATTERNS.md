@@ -1,6 +1,6 @@
 # AI-SLOP Detector - Pattern Catalog
 
-**Last updated:** 2026-12-07 (for 3.22.1). The Quick Reference table below is checked
+**Last updated:** 2026-12-09 (for 3.23.0). The Quick Reference table below is checked
 against the analyzers by a test, so it is current for the code it ships with.
 
 Complete reference of all anti-patterns detected by AI-SLOP Detector.

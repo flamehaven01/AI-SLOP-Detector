@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-07 (v3.22.1)
+> Last updated: 2026-12-09 (v3.23.0)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.22.1)
+## Where it stands (v3.23.0)
 
 How deeply each language is read today:
 
@@ -58,8 +58,11 @@ How deeply each language is read today:
 The remediation loop exists: the AI work order, source binding by SHA-256,
 `snapshot` before a fix and `prove` after it (a receipt that is `REVIEWABLE`
 or `HOLD` with its reasons), and an MCP server on the official SDK that serves
-them as tools, each scan reading one configuration (3.22). What is not published yet is how often the loop's verdict is
-right on code it was not built on (see Independent validation).
+them as tools, each scan reading one configuration (3.22). Since 3.23,
+`config propose` turns findings a person reviewed as false positives into a
+proposed allowlist entry, checked by two scans of the same bytes. What is not
+published yet is how often the loop's verdict is right on code it was not
+built on (see Independent validation).
 
 ---
 
@@ -204,25 +207,7 @@ The JS/TS checks stay opt-in.
 
 ---
 
-## Next
-
-Each step moves on when its acceptance check passes, not on a date.
-
-**Release schedule.** One release a week, on Monday morning (KST): what passed
-its acceptance check during the week is pushed and released then. A version
-that is not ready moves to the next Monday; the date never replaces the
-acceptance check. A release between Mondays is made only for a defect in the
-latest release that users hit (wrong results, a failed install, a crash);
-other defects found during development go into the next Monday release.
-
-| Monday | Planned release |
-|---|---|
-| 2026-12-14 | v3.23 — Reviewed configuration proposals |
-| 2026-12-21 at the earliest | v3.24 — Go structural analysis |
-
-Later versions get a Monday when the one before them ships.
-
-### v3.23 — Reviewed configuration proposals
+## Released: v3.23 — Reviewed configuration proposals
 
 Turn findings a person has reviewed into a proposed `.slopconfig.yaml` change,
 and show what that change would do before anyone applies it. A finding someone
@@ -250,7 +235,47 @@ nothing else.
 **Acceptance:** each proposal cites the reviewed findings behind it and passes
 on the same bytes with no confirmed finding lost or weakened, no unreviewed
 finding lost and no measurement lost; without such evidence the command
-proposes nothing; scans, scores and `prove` do not change.
+proposes nothing; the proposal mechanism changes no scan, score or `prove`
+result. (The plan said "scans, scores and `prove` do not change". The same
+release carries a separately approved detection fix that can add review
+candidates, and a new analysis engine version that `prove` does not compare
+across; see Status.)
+
+**Status (3.23.0):** proposals are limited to top-level
+`phantom_import_allowlist` entries backed by explicit false-positive decisions;
+the comparison holds a proposal that would lose a confirmed finding, an
+unreviewed finding or a measurement. Applying a configuration, complexity
+threshold proposals, disabling rules and learning weights stay deferred. The
+mechanism was exercised with synthetic controls and on real repositories with
+decisions made by an agent; no review labels written by people exist yet, so
+its real-world usefulness is not established. Separately, the Python
+`failure_reported_as_success` review rule closes a way to hide a swallowed
+failure (a catch-all handler that answers a bare `True`); review candidates
+stay unscored. The analysis cache key is `analysis-cache-v60`, so `prove`
+against a snapshot taken with 3.22.1 holds with `measurement_changed`; take a
+new snapshot after upgrading. On a locked corpus of 14 real Python
+repositories (8,771 items), every finding, id and score is the same as in
+3.22.1; only the analysis engine version and the measurement fingerprint
+differ.
+
+---
+
+## Next
+
+Each step moves on when its acceptance check passes, not on a date.
+
+**Release schedule.** One release a week, on Monday morning (KST): what passed
+its acceptance check during the week is pushed and released then. A version
+that is not ready moves to the next Monday; the date never replaces the
+acceptance check. A release between Mondays is made only for a defect in the
+latest release that users hit (wrong results, a failed install, a crash);
+other defects found during development go into the next Monday release.
+
+| Monday | Planned release |
+|---|---|
+| 2026-12-21 at the earliest | v3.24 — Go structural analysis |
+
+Later versions get a Monday when the one before them ships.
 
 ### v3.24 — Go structural analysis (L0 to L1)
 

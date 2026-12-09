@@ -2,7 +2,7 @@
 
 ## Current Status
 
-AI-SLOP-Detector has not been independently validated (as of 3.22.1). The
+AI-SLOP-Detector has not been independently validated (as of 3.23.0). The
 first results of an independent validation track (labels written by people,
 precision and recall per rule) are planned; see the
 [roadmap](../ROADMAP.md#independent-validation-first-results-pending-then-every-release).
