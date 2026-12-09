@@ -1,10 +1,10 @@
 """
-Model Retraining Pipeline v1.1 — Flamehaven Sovereign Asset
+Model Retraining Pipeline v1.1
 ================================================================
 
 PURPOSE:
     Replaces initial synthetic baseline training data in models/ with real Dogfooding
-    signals harvested from Extra Repo scan results.
+    signals harvested from the scan results under --extra-repos.
 
     No external ML dependencies (sklearn not required).
     Uses a pure-Python weighted threshold classifier that matches the
@@ -32,8 +32,8 @@ LABEL:
     deficit_score <  SLOP_FLOOR        -> "good"
 
 USAGE:
-    cd D:\\Sanctum\\ai-slop-detector
-    python scripts\\retrain_model.py [--dry-run] [--extra-repos PATH]
+    (from the repository root)
+    python scripts/retrain_model.py --extra-repos PATH [--dry-run]
 """
 
 from __future__ import annotations
@@ -63,7 +63,6 @@ SLOP_FLOOR = 25.0
 
 ROOT            = Path(__file__).resolve().parent.parent
 MODELS_DIR      = ROOT / "models"
-DEFAULT_EXTRA   = Path(r"D:\Sanctum\Extra Repo")
 
 OUT_DATA        = MODELS_DIR / "training_data.json"
 OUT_REPORT      = MODELS_DIR / "pipeline_report.json"
@@ -111,7 +110,7 @@ Row = Tuple[str, dict, int]  # (repository, feature vector, label: 1 = bad)
 
 
 def harvest_all(extra_repos: Path) -> List[Row]:
-    """Harvest scan_final.json / scan_1.json from Extra Repo subdirs, keeping each repository."""
+    """Harvest scan_final.json / scan_1.json from the --extra-repos subdirs, keeping each repository."""
     rows: List[Row] = []
     if not extra_repos.exists():
         print(f"[!] Extra repos path not found: {extra_repos}")
@@ -321,7 +320,10 @@ def main() -> int:
         description="Model Retraining Pipeline v1.1 (no sklearn)"
     )
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--extra-repos", type=Path, default=DEFAULT_EXTRA)
+    parser.add_argument(
+        "--extra-repos", type=Path, required=True,
+        help="Directory whose subdirectories are scanned repositories.",
+    )
     args = parser.parse_args()
 
     print("=" * 68)

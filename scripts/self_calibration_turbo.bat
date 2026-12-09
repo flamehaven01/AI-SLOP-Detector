@@ -19,7 +19,7 @@ set N=%~2
 if "%TARGET%"=="" (
     echo [!] ERROR: No target specified.
     echo [>] Usage: self_calibration_turbo.bat "TARGET_DIR" [N_FILES]
-    echo [>] Example: self_calibration_turbo.bat "D:\Sanctum\Extra Repo\minGPT" 3
+    echo [>] Example: self_calibration_turbo.bat "..\repos\sample-project" 3
     pause ^& exit /b 1
 )
 if "%N%"=="" set N=3
@@ -133,12 +133,12 @@ if "%GAP%"=="OK" (
     echo [+] Weights updated.
 ) else (
     echo [>] Signal accumulating. Continue with more repos.
-    echo [>] After 3+ new repos, re-run: python scripts\global_injector.py
+    echo [>] After 3+ new repos, re-run: python scripts\global_injector.py --extra-repos REPOS_DIR
 )
 
 echo.
 echo ============================================================
 echo  [*] COMPLETE -- %REPORT%
-echo  [>] To inject global weights: python "%INJECTOR%"
+echo  [>] To inject global weights: python "%INJECTOR%" --extra-repos REPOS_DIR
 echo ============================================================
 pause

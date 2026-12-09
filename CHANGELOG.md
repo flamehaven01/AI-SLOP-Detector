@@ -61,6 +61,9 @@ does not touch keep their ids.
 - The analysis cache key is `analysis-cache-v60`: results cached by 3.22.1
   are analyzed again, not reused, so the bare `True` fix below is not hidden
   by an old entry. Existing cache files are kept; old entries are not read.
+- `scripts/global_injector.py` and `scripts/retrain_model.py` require
+  `--extra-repos`: without it they stop with a usage error instead of reading
+  a fixed local directory.
 
 ### Fixed
 

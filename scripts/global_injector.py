@@ -1,16 +1,16 @@
 """
-Self-Calibration Global Weight Injector — Flamehaven Sovereign Asset v1.0
+Self-Calibration Global Weight Injector v1.0
 =============================================================
 
 PURPOSE:
-    Harvests all Dogfooding calibration signals from Extra Repo targets,
+    Harvests all Dogfooding calibration signals from the scanned repositories,
     synthesizes the statistically optimal Global Default Weights,
     and injects them directly into the ai-slop-detector core engine source:
       - src/slop_detector/config.py  (DEFAULT_CONFIG + DOMAIN_PROFILES)
       - src/slop_detector/ml/self_calibrator.py  (fallback defaults)
 
 ALGORITHM:
-    1. HARVEST: Scan all slop_reports/calibration_final.yaml across Extra Repo dirs.
+    1. HARVEST: Scan all slop_reports/calibration_final.yaml under --extra-repos.
     2. FILTER:  Retain entries with confidence_gap >= QUALITY_GATE *OR*
                 highest-confidence entries if no target crosses the gate.
     3. SYNTHESIZE: Weighted average of optimal_weights, weighted by
@@ -20,11 +20,12 @@ ALGORITHM:
     6. REPORT:  Print a full summary + write injection_report.json.
 
 USAGE:
-    cd D:\\Sanctum\\ai-slop-detector
-    .venv\\Scripts\\python.exe scripts\\global_injector.py [--dry-run] [--extra-repos PATH]
+    (from the repository root)
+    python scripts/global_injector.py --extra-repos PATH [--dry-run]
 
     --dry-run      : Show synthesis result without modifying any source files.
-    --extra-repos  : Path to the Extra Repo root (default: D:\\Sanctum\\Extra Repo).
+    --extra-repos  : Directory whose subdirectories are scanned repositories
+                     (required; nothing is scanned implicitly).
 """
 
 from __future__ import annotations
@@ -49,10 +50,9 @@ MIN_W: float = 0.10               # minimum allowed weight per dimension
 MAX_W: float = 0.65               # maximum allowed weight per dimension
 DIMS = ("ldr", "inflation", "ddc", "purity")
 
-ROOT = Path(__file__).resolve().parent.parent          # D:\Sanctum\ai-slop-detector
+ROOT = Path(__file__).resolve().parent.parent
 SRC_CONFIG = ROOT / "src" / "slop_detector" / "config.py"
 SRC_CALIBRATOR = ROOT / "src" / "slop_detector" / "ml" / "self_calibrator.py"
-DEFAULT_EXTRA_REPOS = Path(r"D:\Sanctum\Extra Repo")
 
 
 # ---------------------------------------------------------------------------
@@ -346,20 +346,20 @@ def save_report(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Self-Calibration Global Weight Injector — Flamehaven Sovereign Asset v1.0"
+        description="Self-Calibration Global Weight Injector v1.0"
     )
     parser.add_argument(
         "--dry-run", action="store_true",
         help="Compute and display synthesized weights without modifying any source files."
     )
     parser.add_argument(
-        "--extra-repos", type=Path, default=DEFAULT_EXTRA_REPOS,
-        help=f"Path to Extra Repo root (default: {DEFAULT_EXTRA_REPOS})."
+        "--extra-repos", type=Path, required=True,
+        help="Directory whose subdirectories are scanned repositories."
     )
     args = parser.parse_args()
 
     print("=" * 72)
-    print("  SELF-CALIBRATION GLOBAL WEIGHT INJECTOR  v1.0  (Flamehaven Sovereign Asset)")
+    print("  SELF-CALIBRATION GLOBAL WEIGHT INJECTOR  v1.0")
     print("=" * 72)
 
     # -- HARVEST --
