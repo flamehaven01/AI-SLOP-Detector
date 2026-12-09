@@ -1475,9 +1475,10 @@ def _success_handlers(function: FunctionNode, local: frozenset) -> List[ast.Exce
     is a constructed success report: log lines, then `return {"status": "ok"}`
     or `return SendResult(ok=True)`. The caller cannot tell the failure from
     a success, whatever the function's other returns say. A bare `True` counts
-    only when every other value the function returns is `True` too (as the JS
-    rule since 3.21): in a predicate whose other path answers a computed
-    boolean or `False` (`is_enabled`, `pid_alive`) it is a default answer."""
+    only when every other value the function returns is a success claim too
+    (`True`, `{"status": "ok"}`): in a predicate whose other path answers a
+    computed boolean or `False` (`is_enabled`, `pid_alive`) it is a default
+    answer."""
     found: List[ast.ExceptHandler] = []
     for node in _block_nodes(function.body):
         if isinstance(node, _TRY_NODES) and _does_work(node.body):
@@ -1491,21 +1492,19 @@ def _answers_success(function: FunctionNode, handler: ast.ExceptHandler, local: 
     if not (_catches_all(handler) and len(body) == 1 and isinstance(body[0], ast.Return)):
         return False
     value = body[0].value
-    if _is_true(value):
-        return not _true_is_an_answer(function)
+    if isinstance(value, ast.Constant) and value.value is True:
+        return not _true_is_an_answer(function, local)
     return not isinstance(value, ast.Constant) and _is_success(value, local)
 
 
-def _is_true(value: Optional[ast.expr]) -> bool:
-    return isinstance(value, ast.Constant) and value.value is True
-
-
-def _true_is_an_answer(function: FunctionNode) -> bool:
-    """A return of the function gives a value other than `True` (a computed
-    boolean, `False`, data): then `True` from a handler may be a default answer.
-    A bare `return` gives no value and is not counted."""
+def _true_is_an_answer(function: FunctionNode, local: frozenset) -> bool:
+    """A return of the function gives a value that is not a success claim (a
+    computed boolean, `False`, data): then `True` from a handler may be a
+    default answer. A bare `return` gives no value and is not counted."""
     return any(
-        isinstance(node, ast.Return) and node.value is not None and not _is_true(node.value)
+        isinstance(node, ast.Return)
+        and node.value is not None
+        and not _is_success(node.value, local)
         for node in _own_nodes(function)
     )
 

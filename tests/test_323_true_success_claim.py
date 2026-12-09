@@ -1,5 +1,5 @@
-"""A bare `True` from a catch-all handler is a success claim when the function only
-answers `True` (the same boundary as the JS rule since 3.21).
+"""A bare `True` from a catch-all handler is a success claim when every other value
+the function returns is a success claim too (`True`, `{"status": "ok"}`).
 
 Up to 3.22 a bare `True` was left out of failure_reported_as_success, so changing
 `return {"status": "ok"}` to `return True` in the handler made the finding disappear
@@ -60,9 +60,29 @@ def test_true_is_a_success_claim_when_the_function_only_answers_true(tmp_path):
             except Exception:
                 return True
             return True
+
+        def report(client):
+            try:
+                client.send()
+            except Exception:
+                return True
+            return {"status": "ok"}  # also a success claim, not another answer
+
+        def deliver(client):
+            try:
+                client.send()
+            except Exception:
+                return True
+            return SendResult(ok=True)
         """,
     )
-    assert found == [("flush", RULE), ("send_alert", RULE), ("sync", RULE)]
+    assert found == [
+        ("deliver", RULE),
+        ("flush", RULE),
+        ("report", RULE),
+        ("send_alert", RULE),
+        ("sync", RULE),
+    ]
 
 
 def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path):
@@ -81,6 +101,15 @@ def test_true_from_a_predicate_catch_is_a_default_answer_not_a_success(tmp_path)
             except Exception:
                 return True
             return False
+
+        def is_reachable(client):
+            try:
+                client.ping()
+            except Exception:
+                return True
+            if client.closed:
+                return False
+            return {"status": "ok"}
 
         def best_effort(client):
             try:
@@ -182,3 +211,44 @@ def test_answering_true_instead_of_a_status_dict_is_not_a_fix(proj):
     )
     assert receipt["acceptance"] == "HOLD"
     assert _state(receipt) != "FIXED_CANDIDATE"
+
+
+def test_answering_true_in_the_handler_only_is_not_a_fix(proj):
+    receipt = _snapshot_then_prove(
+        proj,
+        '        log.warning("alert failed")\n        return {"status": "ok"}\n',
+        '        log.warning("alert failed")\n        return True\n',
+    )
+    assert receipt["acceptance"] == "HOLD"
+    assert _state(receipt) != "FIXED_CANDIDATE"
+
+
+# --- a cache written by 3.22 does not hide the new finding ---------------------------------
+
+ONLY_TRUE = """
+def send_alert(client):
+    try:
+        client.post("/alerts")
+    except Exception:
+        return True
+    return True
+"""
+
+
+def test_a_result_cached_by_the_previous_engine_is_not_reused(tmp_path, monkeypatch):
+    from slop_detector import analysis_cache, core, semantic
+
+    monkeypatch.setattr(analysis_cache, "DEFAULT_CACHE_DB", tmp_path / "cache.db")
+    path = tmp_path / "mod.py"
+    path.write_text(ONLY_TRUE, encoding="utf-8")
+
+    def kinds() -> List[str]:
+        return [f.kind for f in SlopDetector().analyze_file(str(path)).semantic_findings]
+
+    with monkeypatch.context() as engine_v59:
+        engine_v59.setattr(core, "CACHE_ENGINE_VERSION", "analysis-cache-v59")
+        with monkeypatch.context() as rule_322:
+            rule_322.setattr(semantic, "_true_is_an_answer", lambda function, local: True)
+            assert RULE not in kinds()  # what 3.22.1 stored for these bytes
+        assert RULE not in kinds()  # the same engine reuses the stored result
+    assert RULE in kinds()

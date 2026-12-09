@@ -263,6 +263,12 @@ Type information (go/types) is prepared as a later, optional mode.
 **Acceptance:** the parser path is used for real files, every existing Go
 contract is preserved, and false alarms are compared against the regex reader.
 
+Also in v3.24: the opt-in JS `failure_reported_as_success` rule treats
+`catch { return true; }` as a success claim only when every other return of
+the function is the literal `true`. The Python rule (3.23) also counts a
+returned success object such as `{ status: "ok" }`; JS gets the same boundary,
+with predicate controls and a `prove` regression.
+
 ### v3.25 and later — semantic deepening
 
 Optional type, symbol, control-flow and effect evidence for JS/TS and Go where
