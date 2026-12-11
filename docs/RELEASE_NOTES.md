@@ -45,7 +45,7 @@ swallowed failure from `prove`. Details in the [Changelog](../CHANGELOG.md).
 **Upgrading:** `prove` against a snapshot taken with 3.22.1 reports
 `measurement_changed` and holds; take a new snapshot after upgrading. The JS/TS
 review rule (opt-in) still counts only a literal `true` on the other paths; it
-gets the same boundary in 3.24. Real-world usefulness of the proposals is not
+gets the same boundary in a later release. Real-world usefulness of the proposals is not
 established yet: no review labels written by people exist so far.
 
 **Measured:** on a locked corpus of 14 real Python repositories (8,771 items),

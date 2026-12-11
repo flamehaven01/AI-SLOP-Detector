@@ -262,9 +262,33 @@ differ.
 
 ## Next
 
-Each step moves on when its acceptance check passes, not on a date.
+Each step moves on when its acceptance check passes, not on a date. The
+planned order is JS/TS, then Go, then Rust, one language at a time; version
+numbers follow the work. A defect found in any language along the way (a wrong
+result, a crash, a bottleneck) is fixed in the next release, not deferred.
 
-### v3.24 — Go structural analysis (L0 to L1)
+### JS/TS review rules completed
+
+The opt-in JS/TS hollow review (3.21) gets the boundaries the Python rules
+already have:
+
+- `failure_reported_as_success` treats `catch { return true; }` as a success
+  claim when every other return is a success value: the literal `true` or a
+  success object such as `{ status: "ok" }`, as the Python rule does since
+  3.23. Today a success object on another path leaves it undecided.
+- `input_ignored_with_constant_result` and `success_without_effect` read today only `function`
+  declarations, because they need to find the calls to a function. They also
+  read functions bound once to a `const` (arrow functions and function
+  expressions). Methods stay out while a call such as `obj.save()` cannot be
+  tied to one function from the file alone.
+
+**Acceptance:** each change has a predicate or negative control and a `prove`
+regression; every test passes on Python 3.8 and 3.14; on the locked corpus
+only the intended findings change, each read in its source. Out of scope:
+type-aware and cross-file analysis, and turning the review on by default,
+which needs the usefulness evidence from independent validation.
+
+### Go structural analysis (L0 to L1)
 
 Connect tree-sitter-go, which the `[go]` extra already installs, and move the
 applicable Go rules from text to structure (ignored errors, empty functions,
@@ -273,20 +297,22 @@ error is handled elsewhere: such cases stay unknown or unscored candidates.
 Type information (go/types) is prepared as a later, optional mode.
 
 **Acceptance:** the parser path is used for real files, every existing Go
-contract is preserved, and false alarms are compared against the regex reader.
+contract is preserved, the regex reader stays as the fallback and the report
+says which reader was used, and false alarms are compared against the regex
+reader on real Go repositories.
 
-Also in v3.24: the opt-in JS `failure_reported_as_success` rule treats
-`catch { return true; }` as a success claim only when every other return of
-the function is the literal `true`. The Python rule (3.23) also counts a
-returned success object such as `{ status: "ok" }`; JS gets the same boundary,
-with predicate controls and a `prove` regression.
+### Rust structural analysis
 
-### v3.25 and later — semantic deepening
+The `[rust]` reader parses with tree-sitter today but hands the result to the
+token rules, so it reports what the token scanner reports. Use the parse tree
+itself (functions, `impl` blocks, `match`, returns) and add bounded evidence
+about `Result` and `Option` handling where it measurably improves findings.
+Toolchains, dependency downloads and build-time code (build scripts, proc
+macros) stay outside the default analysis.
 
-Optional type, symbol, control-flow and effect evidence for JS/TS and Go where
-it measurably improves findings. Rust deepens when there is demand and the
-capacity to validate it. Toolchains, dependency downloads and build-time code
-(build scripts, proc macros) stay outside the default analysis.
+**Acceptance:** the token scanner stays as the fallback, every existing Rust
+contract is preserved, and changes are compared against it on real Rust
+repositories.
 
 ### v4.0 — Evidence-driven remediation
 
