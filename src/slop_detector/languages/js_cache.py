@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 LANGUAGE = "javascript"
 # Bump with any change to what the JS/TS analyzer or its hollow channel returns.
-JS_CACHE_VERSION = "js-cache-v1"
+JS_CACHE_VERSION = "js-cache-v2"
 _GRAMMARS = ("tree-sitter", "tree-sitter-javascript", "tree-sitter-typescript")
 
 

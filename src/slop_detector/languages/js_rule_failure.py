@@ -184,17 +184,25 @@ def _object_shape(value: Any) -> Optional[str]:
 
 
 def _true_is_an_answer(function: FunctionFacts, try_id: Optional[int]) -> bool:
-    """Another return of the function gives a value other than the literal true (a
-    computed boolean, data): then a `true` from this catch may be a default answer, as
-    in `isEditable() { try { return !locked; } catch { return true; } }`."""
+    """Another return of the function gives a value that is not a success value (a
+    computed boolean, `false`, data): then a `true` from this catch may be a default
+    answer, as in `isEditable() { try { return !locked; } catch { return true; } }`.
+    A success value is the literal `true` or a success object (`{ status: "ok" }`, also
+    beside data), as in the Python rule (3.23)."""
     for exit_ in function.exits:
         if exit_.kind != "return" or not exit_.has_value:
             continue
         if exit_.region == "catch" and exit_.try_id == try_id:
             continue
-        if exit_.node.named_children[0].type != "true":
+        if not _is_success_value(exit_.node.named_children[0]):
             return True
     return False
+
+
+def _is_success_value(value: Any) -> bool:
+    if value.type == "true":
+        return True
+    return value.type == "object" and _object_shape(value) in ("success", "with_data")
 
 
 def _success_shape(function: FunctionFacts, try_id: Optional[int], value: Any) -> Optional[str]:
