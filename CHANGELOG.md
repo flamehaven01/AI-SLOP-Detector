@@ -87,6 +87,12 @@ does not touch keep their ids.
 - README, GUIDE, CONFIGURATION: what `.slopconfig.yaml` can reveal, and that
   `--init` leaves `.gitignore` alone.
 
+### VS Code extension 3.23.0
+
+- Version only: the extension's behavior is the same as 3.20.0, and it bundles
+  the 3.23.0 npm wrapper. `config propose` is a CLI command; the extension
+  adds no command for it.
+
 ## [3.22.1] - 2026-12-07
 
 Fixes for projects the AI report, the work order and `snapshot` refused with

@@ -880,8 +880,8 @@ or build locally:
 ```bash
 cd vscode-extension
 npm install
-npx vsce package          # produces vscode-slop-detector-3.7.3.vsix
-code --install-extension vscode-slop-detector-3.7.3.vsix
+npx vsce package          # produces vscode-slop-detector-<version>.vsix
+code --install-extension vscode-slop-detector-<version>.vsix
 ```
 
 **Settings** (`slopDetector.*`): `pythonPath`, `lintOnSave`, `lintOnType`,
