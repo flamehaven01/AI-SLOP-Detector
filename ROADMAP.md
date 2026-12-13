@@ -270,17 +270,25 @@ result, a crash, a bottleneck) is fixed in the next release, not deferred.
 ### JS/TS review rules completed
 
 The opt-in JS/TS hollow review (3.21) gets the boundaries the Python rules
-already have:
+already have, and `prove` can tell a JS/TS fix from a deleted function:
 
 - `failure_reported_as_success` treats `catch { return true; }` as a success
   claim when every other return is a success value: the literal `true` or a
   success object such as `{ status: "ok" }`, as the Python rule does since
   3.23. Today a success object on another path leaves it undecided.
-- `input_ignored_with_constant_result` and `success_without_effect` read today only `function`
-  declarations, because they need to find the calls to a function. They also
-  read functions bound once to a `const` (arrow functions and function
-  expressions). Methods stay out while a call such as `obj.save()` cannot be
-  tied to one function from the file alone.
+- `prove` checks that the function of a JS/TS finding that is gone still
+  exists, by the same parser that read it. Today such a finding is held as
+  unverifiable, so a JS/TS fix is never a fix candidate. A function that
+  cannot be found, or is found more than once, stays held, and so does a file
+  the parser cannot read. Go and Rust findings stay held as before.
+- `input_ignored_with_constant_result` and `success_without_effect` read only
+  `function` declarations, because they need to find the calls to a function.
+  Reading functions bound once to a `const` (arrow functions and function
+  expressions) waits until it is shown to find real cases. For
+  `input_ignored_with_constant_result`, code measured so far had none, even
+  before call evidence; `success_without_effect` has not been measured. Methods
+  stay out while a call such as `obj.save()` cannot be tied to one function
+  from the file alone.
 
 **Acceptance:** each change has a predicate or negative control and a `prove`
 regression; every test passes on Python 3.8 and 3.14; on the locked corpus
