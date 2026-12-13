@@ -1,0 +1,90 @@
+"""Qualified function and class names of a JS/TS file and their lines, for `prove`
+(3.23.1).
+
+A name is the chain of the named functions and classes that hold it, joined by
+dots (`Orders.save`, `outer.save`); a function with no name of its own takes the
+name it is assigned to, or `<anonymous>`. The names are read with the grammar the
+analyzer uses for the file, from the bytes whose SHA-256 is given: no names (None)
+when the parser is missing, the file does not parse cleanly, or the bytes on disk
+are not the ones measured.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from slop_detector.finding_identity import MODULE, read_source
+from slop_detector.languages import js_analyzer
+from slop_detector.languages.js_facts import FUNCTION_TYPES, _assigned_name
+
+Spans = Dict[str, List[List[int]]]
+
+_CLASSES = frozenset({"class_declaration", "class", "abstract_class_declaration"})
+
+
+def symbol_spans(path: Path, sha256: str) -> Optional[Spans]:
+    """Qualified name -> [[first line, last line], ...] (one entry per definition)."""
+    if not js_analyzer._TS_AVAILABLE:
+        return None
+    try:
+        content, digest = read_source(str(path))
+    except OSError:
+        return None
+    if digest != sha256:
+        return None
+    from tree_sitter import Parser
+
+    root = Parser(_language(Path(path))).parse(content.encode("utf-8", errors="replace")).root_node
+    return None if root.has_error else _spans(root)
+
+
+def _language(path: Path) -> Any:
+    """The grammar JSAnalyzer.analyze picks for the file (.ts, .tsx; else JavaScript)."""
+    suffix = path.suffix.lower()
+    if suffix == ".tsx":
+        return js_analyzer._TSX_LANG
+    return js_analyzer._TS_LANG if suffix == ".ts" else js_analyzer._JS_LANG
+
+
+def _spans(root: Any) -> Spans:
+    spans: Spans = {}
+    stack: List[tuple] = [(root, "")]
+    while stack:
+        node, prefix = stack.pop()
+        for child in node.named_children:
+            if child.type in FUNCTION_TYPES or child.type in _CLASSES:
+                name = prefix + _name(child)
+                first, last = child.start_point[0] + 1, child.end_point[0] + 1
+                spans.setdefault(name, []).append([first, last])
+                stack.append((child, name + "."))
+            else:
+                stack.append((child, prefix))
+    for entries in spans.values():
+        entries.sort()
+    return spans
+
+
+def _name(node: Any) -> str:
+    named = node.child_by_field_name("name")
+    if named is not None:
+        return named.text.decode("utf-8", errors="replace")
+    return _assigned_name(node)
+
+
+def enclosing(spans: Spans, line: int) -> Optional[str]:
+    """The innermost name whose span holds `line` (MODULE for none); None when two
+    definitions hold it equally (the same first and last line)."""
+    holding = [
+        (first, -last, name)
+        for name, entries in spans.items()
+        for first, last in entries
+        if first <= line <= last
+    ]
+    if not holding:
+        return MODULE
+    holding.sort()
+    inner = holding[-1]
+    if len(holding) > 1 and holding[-2][:2] == inner[:2]:
+        return None
+    return inner[2]

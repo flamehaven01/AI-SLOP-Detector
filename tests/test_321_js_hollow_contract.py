@@ -364,11 +364,11 @@ def test_b1_a_candidate_whose_channel_stops_is_held_not_fixed(loop, monkeypatch)
     states = _states(receipt, {"success_without_effect", "js_console_log"})
     for name in ("save", "load", "size"):
         assert states[("success_without_effect", name)] == ("HOLD", "not_measured"), name
-    # the structural finding of the same file keeps its 3.20 outcome: a JS finding that
-    # is gone is held because the function is not checked, not because of this channel
+    # the structural finding of the same file does not depend on this channel: its
+    # rules still measured the file and its function is found again (3.23.1)
     console = [i for i in receipt["items"] if i["rule"] == "js_console_log"]
     assert console and all(
-        (i["state"], i["reason"]) == ("HOLD", "symbol_unverifiable") for i in console
+        (i["state"], i["reason"]) == ("FIXED_CANDIDATE", "finding_gone") for i in console
     )
     assert not any(
         i["state"] == "FIXED_CANDIDATE"

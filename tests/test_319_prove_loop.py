@@ -183,10 +183,14 @@ def test_b1_a_vanished_finding_in_another_language_is_unverifiable(proj):
     before = _snapshot(proj)
     (proj / "web/app.js").write_text("function show(x) {\n  return x;\n}\n", encoding="utf-8")
     receipt = _prove(proj, before)
-    assert {i["reason"] for i in receipt["items"] if i["file"] == "web/app.js"} == {
-        "symbol_unverifiable"
-    }
-    assert receipt["acceptance"] == "HOLD"
+    from slop_detector.languages import js_analyzer
+
+    # 3.23.1: with the parser, the function `show` is found again; without it (the
+    # regex reader) the function is not checked and the finding is held as before
+    expected = "finding_gone" if js_analyzer._TS_AVAILABLE else "symbol_unverifiable"
+    assert {i["reason"] for i in receipt["items"] if i["file"] == "web/app.js"} == {expected}
+    if not js_analyzer._TS_AVAILABLE:
+        assert receipt["acceptance"] == "HOLD"
 
 
 # -- B2: nothing fixed ---------------------------------------------------------------

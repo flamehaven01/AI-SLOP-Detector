@@ -168,19 +168,19 @@ def _state(receipt: dict) -> tuple:
     return next((i["state"], i["reason"]) for i in receipt["items"] if i["rule"] == KIND)
 
 
-def test_answering_true_in_the_catch_is_reported_as_a_new_candidate(proj, tmp_path):
-    # the finding id carries the returned value, so the old id is gone; before 3.23.1
-    # nothing replaced it, now the same function is reported again (a regression)
+def test_answering_true_in_the_catch_is_not_a_fix(proj, tmp_path):
+    # the finding id carries the returned value: the old id is gone, the same violation
+    # is reported again in `save`. With the 3.23.0 rule it vanished, and since prove
+    # finds `save` again (3.23.1) that would have been a fix candidate.
     receipt = _prove_after(proj, tmp_path, "    return true;\n  }\n}\n")
-    assert _state(receipt) == ("HOLD", "symbol_unverifiable")
-    assert [(n["rule"], n["file"]) for n in receipt["new_items"]] == [(KIND, "web/store.js")]
-    assert "regression" in receipt["reasons"] and receipt["acceptance"] == "HOLD"
+    assert _state(receipt) == ("HOLD", "reworded")
+    assert receipt["acceptance"] == "HOLD"
 
 
-def test_rethrowing_in_the_catch_removes_the_candidate(proj, tmp_path):
-    # a JS/TS finding that is gone is held: whether `save` still exists is not checked
+def test_rethrowing_in_the_catch_is_a_fix_candidate(proj, tmp_path):
     receipt = _prove_after(proj, tmp_path, "    throw e;\n  }\n}\n")
-    assert _state(receipt) == ("HOLD", "symbol_unverifiable")
+    assert _state(receipt) == ("FIXED_CANDIDATE", "finding_gone")
+    assert receipt["acceptance"] == "REVIEWABLE"
 
 
 # --- a result cached by 3.23.0 does not hide the new candidate -----------------------------

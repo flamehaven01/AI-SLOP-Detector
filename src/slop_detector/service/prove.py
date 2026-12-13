@@ -79,7 +79,11 @@ REASONS = {
     "fp_declared_pending_review": "a new fp: declaration covers it; a person decides",
     "symbol_removed": "its function or class was deleted or renamed",
     "symbol_unverifiable": (
-        "a JS/TS, Go or Rust finding is gone, but whether its function still exists is not checked"
+        "a finding is gone, but whether its function still exists cannot be checked "
+        "(Go and Rust; JS/TS without a parser, unreadable, or a snapshot without names)"
+    ),
+    "symbol_ambiguous": (
+        "a JS/TS finding is gone, but its function is one of several with the same name"
     ),
     "not_measured": (
         "a file measured before, a new one or a changed one could not be fully measured now "
@@ -226,6 +230,7 @@ def scan_snapshot(
             hidden = _suppression_entry(f)
             if hidden:
                 suppressions[rel] = hidden
+    _add_js_symbols(root, inventory, records[1:])
     excluded = (getattr(result, "scan_coverage", None) or {}).get("excluded", {})
     snapshot = {
         "schema": SNAPSHOT_SCHEMA,
@@ -245,6 +250,22 @@ def scan_snapshot(
     }
     snapshot["self_digest"] = _digest(snapshot)
     return snapshot, result
+
+
+def _add_js_symbols(
+    root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
+) -> None:
+    """The qualified function names of each JS/TS file with findings, read from the
+    bytes the scan measured (languages.js_symbols); absent when they cannot be read."""
+    from slop_detector.languages.js_symbols import symbol_spans
+
+    for rel in sorted({item["file"] for item in items}):
+        entry = inventory.get(rel)
+        if entry is None or entry["language"] != "javascript":
+            continue
+        spans = symbol_spans(root / rel, entry["sha256"])
+        if spans is not None:
+            entry["symbols"] = spans
 
 
 def _check_shape(snap: Any) -> None:
@@ -269,6 +290,7 @@ def _fields_used(snap: Dict[str, Any]) -> bool:
         isinstance(v, dict)
         and isinstance(v.get("sha256"), str)
         and isinstance(v.get("measured"), bool)
+        and ("symbols" not in v or _symbols_shape(v["symbols"]))
         for v in snap["inventory"].values()
     )
     hidden = all(
@@ -277,6 +299,19 @@ def _fields_used(snap: Dict[str, Any]) -> bool:
     tests = all(isinstance(v, str) for v in snap["tests"].values())
     return (
         inventory and hidden and tests and isinstance(snap["measurement"].get("fingerprint"), str)
+    )
+
+
+def _symbols_shape(symbols: Any) -> bool:
+    """name -> [[first, last], ...] with int lines (languages.js_symbols)."""
+    return isinstance(symbols, dict) and all(
+        isinstance(name, str)
+        and isinstance(spans, list)
+        and all(
+            isinstance(s, list) and len(s) == 2 and all(isinstance(n, int) for n in s)
+            for s in spans
+        )
+        for name, spans in symbols.items()
     )
 
 
@@ -475,9 +510,11 @@ def _item_state(rec, before, after, root, changes):
     now = after["inventory"][rel]
     state = prove_state(before["items"], after["items"], rec["id"], True)
     if not rel.endswith(".py") and state != "PERSISTS":
-        # JS/TS, Go, Rust: whether the function still exists is not checked, so a finding
-        # that is gone is not a fix candidate; one still there is simply PERSISTS
-        return "HOLD", "symbol_unverifiable"
+        # a finding that is gone is a fix candidate only when its function is found
+        # again (JS/TS, 3.23.1); Go and Rust are not checked; one still there is PERSISTS
+        held = _js_symbol_held(rec, before, now, root)
+        if held:
+            return "HOLD", held
     if state == "PERSISTS":
         moved = rec["id"] not in {r["id"] for r in after["items"]}
         return "PERSISTS", "moved" if moved else "same_id"
@@ -489,6 +526,35 @@ def _item_state(rec, before, after, root, changes):
     if changes:
         return "HOLD", "measurement_changed"
     return _gone_unless_suppressed(rec, after)
+
+
+def _js_symbol_held(rec, before, now, root) -> Optional[str]:
+    """Why the function a gone JS/TS finding sat in is not shown to be there still, or
+    None. The function is the innermost one holding the finding's line in the snapshot's
+    names (languages.js_symbols); it must be the one the finding names, defined once,
+    and defined once again in the re-scanned bytes."""
+    from slop_detector.finding_identity import MODULE
+    from slop_detector.languages.js_symbols import enclosing, symbol_spans
+
+    entry = before["inventory"].get(rec["file"]) or {}
+    spans = entry.get("symbols")
+    if entry.get("language") != "javascript" or spans is None:
+        return "symbol_unverifiable"
+    name = enclosing(spans, rec["line"])
+    if name is None:
+        return "symbol_ambiguous"
+    if rec["symbol"] != MODULE and name.split(".")[-1] != rec["symbol"]:
+        return "symbol_unverifiable"  # the names do not place the finding in its function
+    if name == MODULE:
+        return None
+    if len(spans[name]) > 1:
+        return "symbol_ambiguous"
+    found = symbol_spans(root / rec["file"], now["sha256"])
+    if found is None:
+        return "symbol_unverifiable"
+    if name not in found:
+        return "symbol_removed"
+    return "symbol_ambiguous" if len(found[name]) > 1 else None
 
 
 def _gone_unless_suppressed(rec, after) -> tuple:
