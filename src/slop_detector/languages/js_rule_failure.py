@@ -318,7 +318,7 @@ def failure_handling(facts: ModuleFacts, content: str) -> RuleOutcome:
         tries = _own_tries(function)
         if not tries:
             continue
-        outcome.targets += 1
+        outcome.apply(function)
         for node in tries:
             exits = [e for e in function.exits if e.try_id == node.id]
             _judge_finally(function, node, exits, outcome)

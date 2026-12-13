@@ -321,7 +321,7 @@ def effect_contract(facts: ModuleFacts, content: str) -> RuleOutcome:
     for function in closed.values():
         if not function.calls:
             continue
-        outcome.targets += 1
+        outcome.apply(function)
         if not _reports_success(function):
             continue
         state = states[function]

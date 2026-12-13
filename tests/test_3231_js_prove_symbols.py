@@ -115,7 +115,10 @@ def test_a_real_fix_in_a_typescript_file_is_a_fix_candidate(proj, tmp_path):
 def test_the_snapshot_keeps_the_names_of_a_js_file_with_findings_only(proj, tmp_path):
     snapshot, _ = _prove(proj, tmp_path, {"web/store.js": SAVE + OTHER, "web/clean.js": OTHER}, {})
     inventory = snapshot["inventory"]
-    assert inventory["web/store.js"]["symbols"] == {"save": [[1, 8]], "other": [[9, 11]]}
+    assert inventory["web/store.js"]["symbols"] == {
+        "save": [[1, 8, "function_declaration"]],
+        "other": [[9, 11, "function_declaration"]],
+    }
     assert "symbols" not in inventory["web/clean.js"]
 
 
@@ -238,7 +241,7 @@ def test_names_are_read_only_from_the_measured_bytes(proj):
     path = proj / "web" / "store.js"
     _write(proj, "web/store.js", SAVE)
     digest = read_source(str(path))[1]
-    assert js_symbols.symbol_spans(path, digest) == {"save": [[1, 8]]}
+    assert js_symbols.symbol_spans(path, digest) == {"save": [[1, 8, "function_declaration"]]}
     assert js_symbols.symbol_spans(path, "0" * 64) is None
 
 
@@ -246,7 +249,7 @@ def test_a_snapshot_with_malformed_names_is_refused(proj, tmp_path):
     from slop_detector.service.prove import ProveInputError
 
     def strip(snapshot):
-        snapshot["inventory"]["web/store.js"]["symbols"] = {"save": [1, 8]}
+        snapshot["inventory"]["web/store.js"]["symbols"] = {"save": [[1, 8]]}
 
     with pytest.raises(ProveInputError):
         _prove(proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": FIXED_SAVE}, strip=strip)
@@ -312,3 +315,228 @@ def test_two_functions_on_one_line_cannot_place_the_finding(proj, tmp_path):
     fixed = two.replace('console.log("a");', "run();")
     _, receipt = _prove(proj, tmp_path, {"web/a.js": two}, {"web/a.js": fixed})
     assert _state(receipt, CONSOLE) == ("HOLD", "symbol_ambiguous")
+
+
+# --- 3.23.1 proof boundaries: a finding gone because it can no longer be judged -----------
+# Each case below was a FIXED_CANDIDATE before these checks (reproduced on dc721f2).
+
+TRUE_SAVE = (
+    "export async function save() {\n  try {\n    await persist();\n    return true;\n"
+    "  } catch (e) {\n    return true;\n  }\n}\n"
+)
+
+
+def test_a_candidate_its_rule_can_no_longer_decide_is_held(proj, tmp_path):
+    # the other answer becomes a variable: `true` in the catch may now be an answer,
+    # so R1 abstains on `save`; the failure is still reported as success
+    undecided = TRUE_SAVE.replace("    return true;\n  } catch", "    return result;\n  } catch")
+    _, receipt = _prove(proj, tmp_path, {"web/s.js": TRUE_SAVE}, {"web/s.js": undecided})
+    assert _state(receipt, R1) == ("HOLD", "rule_not_decided")
+
+
+def test_a_candidate_whose_function_left_its_rule_is_held(proj, tmp_path):
+    # no try any more: R1 no longer applies to `save`, which is not shown to be fixed
+    no_try = "export async function save() {\n  await persist();\n  return true;\n}\n"
+    _, receipt = _prove(proj, tmp_path, {"web/s.js": TRUE_SAVE}, {"web/s.js": no_try})
+    assert _state(receipt, R1) == ("HOLD", "rule_not_decided")
+
+
+R3 = "input_ignored_with_constant_result"
+VALIDATE = "export {};\nfunction validate(input) {\n  return true;\n}\nconst accepted = validate(record);\n"
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "const validate = (input) => {\n  return true;\n};\n",
+        "const validate = function (input) {\n  return true;\n};\n",
+    ],
+    ids=["arrow", "function_expression"],
+)
+def test_rewriting_a_declaration_outside_r3_is_not_a_fix(proj, tmp_path, form):
+    after = VALIDATE.replace("function validate(input) {\n  return true;\n}\n", form)
+    _, receipt = _prove(proj, tmp_path, {"src/a.js": VALIDATE}, {"src/a.js": after})
+    state, reason = _state(receipt, R3)
+    assert state == "HOLD" and reason in ("symbol_removed", "rule_not_decided")
+
+
+def test_a_declaration_rewritten_as_an_arrow_is_another_function(proj, tmp_path):
+    # a structural finding (no rule scope): the kind of the function is part of its identity
+    arrow = "export const report = (x) => {\n  return x;\n};\n"
+    _, receipt = _prove(proj, tmp_path, {"web/r.js": REPORT}, {"web/r.js": arrow})
+    assert _state(receipt, CONSOLE) == ("HOLD", "symbol_removed")
+
+
+BOOT = 'console.log("boot");\nexport const a = 1;\n'
+
+
+def test_a_module_level_fix_in_a_file_that_no_longer_parses_is_held(proj, tmp_path):
+    _, receipt = _prove(
+        proj, tmp_path, {"web/b.js": BOOT}, {"web/b.js": "export const a = 1;\nfunction (\n"}
+    )
+    assert _state(receipt, CONSOLE) == ("HOLD", "symbol_unverifiable")
+
+
+def test_a_module_level_fix_without_a_parser_is_held(proj, tmp_path, monkeypatch):
+    from slop_detector.service.prove import prove, take_snapshot
+
+    _write(proj, "web/b.js", BOOT)
+    before = tmp_path / "before.json"
+    before.write_text(json.dumps(take_snapshot(proj)), encoding="utf-8")
+    _write(proj, "web/b.js", "export const a = 1;\n")
+    monkeypatch.setattr(js_analyzer, "_TS_AVAILABLE", False)
+    assert _state(prove(proj, before), CONSOLE) == ("HOLD", "symbol_unverifiable")
+
+
+def test_names_are_not_read_from_bytes_other_than_the_scanned_ones(proj, tmp_path, monkeypatch):
+    # the bytes change between the re-scan and the name check
+    from slop_detector.languages import js_symbols
+    from slop_detector.service.prove import prove, take_snapshot
+
+    for rel, text in (("web/b.js", BOOT), ("web/r.js", REPORT)):
+        _write(proj, rel, text)
+    before = tmp_path / "before.json"
+    before.write_text(json.dumps(take_snapshot(proj)), encoding="utf-8")
+    _write(proj, "web/b.js", "export const a = 1;\n")
+    _write(proj, "web/r.js", REPORT.replace('  console.log("x", x);\n', ""))
+    read = js_symbols.read_source
+    monkeypatch.setattr(js_symbols, "read_source", lambda p: (read(p)[0], "0" * 64))
+    receipt = prove(proj, before)
+    assert {(i["file"], i["state"], i["reason"]) for i in receipt["items"]} == {
+        ("web/b.js", "HOLD", "symbol_unverifiable"),
+        ("web/r.js", "HOLD", "symbol_unverifiable"),
+    }
+
+
+def test_a_single_anonymous_callback_is_not_an_identity(proj, tmp_path):
+    one = 'items.forEach(() => {\n  console.log("a");\n});\n'
+    _, receipt = _prove(
+        proj, tmp_path, {"web/c.js": one}, {"web/c.js": one.replace('console.log("a")', "run()")}
+    )
+    assert _state(receipt, CONSOLE) == ("HOLD", "symbol_unverifiable")
+
+
+API = 'export const api = {\n  save() {\n    console.log("a");\n  },\n};\n'
+
+
+def test_an_object_method_is_owned_by_its_object(proj, tmp_path):
+    fixed = API.replace('console.log("a")', "run()")
+    _, receipt = _prove(proj, tmp_path, {"web/o.js": API}, {"web/o.js": fixed})
+    assert _state(receipt, CONSOLE) == ("FIXED_CANDIDATE", "finding_gone")
+    moved = fixed.replace("const api", "const other")
+    _, receipt = _prove(proj, tmp_path, {"web/o.js": API}, {"web/o.js": moved})
+    assert _state(receipt, CONSOLE) == ("HOLD", "symbol_removed")
+
+
+def test_a_method_of_an_unnamed_object_is_not_an_identity(proj, tmp_path):
+    arg = 'register({\n  save() {\n    console.log("a");\n  },\n});\n'
+    _, receipt = _prove(
+        proj, tmp_path, {"web/o.js": arg}, {"web/o.js": arg.replace('console.log("a")', "run()")}
+    )
+    assert _state(receipt, CONSOLE) == ("HOLD", "symbol_unverifiable")
+
+
+# --- suppression and masking do not make a fix ----------------------------------------------
+
+
+def test_a_candidate_in_a_file_marked_generated_is_held(proj, tmp_path):
+    marked = "// @generated\n" + SAVE
+    _, receipt = _prove(proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": marked})
+    assert _state(receipt, R1)[0] == "HOLD"
+
+
+def test_a_candidate_moved_into_a_test_file_is_held(proj, tmp_path):
+    _, receipt = _prove(
+        proj,
+        tmp_path,
+        {"web/store.js": SAVE, "web/keep.js": OTHER},
+        {"web/store.js": None, "web/store.test.js": SAVE},
+    )
+    assert _state(receipt, R1)[0] == "HOLD"
+
+
+def test_turning_the_review_off_is_not_a_fix(proj, tmp_path):
+    _, receipt = _prove(
+        proj,
+        tmp_path,
+        {"web/store.js": SAVE},
+        {".slopconfig.yaml": "advanced:\n  js_hollow_enabled: false\n"},
+    )
+    assert _state(receipt, R1)[0] == "HOLD"
+
+
+def test_a_comment_does_not_suppress_a_js_finding(proj, tmp_path):
+    noted = REPORT.replace('  console.log("x", x);\n', '  console.log("x", x); // slop: ignore\n')
+    _, receipt = _prove(proj, tmp_path, {"web/r.js": REPORT}, {"web/r.js": noted})
+    assert _state(receipt, CONSOLE)[0] in ("PERSISTS", "HOLD")
+
+
+def test_every_kind_a_rule_reports_is_tied_to_its_rule():
+    # prove reads a gone candidate's rule from its kind (js_semantic.RULE_KINDS)
+    import re
+
+    from slop_detector.languages import js_semantic
+
+    src = Path(js_semantic.__file__).parent
+    emitted = set()
+    for rule in js_semantic.RULES:
+        module = src / (rule.__module__.rsplit(".", 1)[1] + ".py")
+        kinds = set(
+            re.findall(
+                r'SemanticFinding\([^)]*?"([a-z_]+)"', module.read_text(encoding="utf-8"), re.S
+            )
+        )
+        assert kinds and kinds == set(js_semantic.RULE_KINDS[rule.__name__]), rule.__name__
+        emitted |= kinds
+    assert emitted == {k for ks in js_semantic.RULE_KINDS.values() for k in ks}
+
+
+def test_another_rule_deciding_the_function_does_not_stand_in_for_its_rule(proj, tmp_path):
+    # after the change R3 (input contract) applies to `save` and decides it; R1 does not
+    # apply any more (no try). Only R1's own decision could show its candidate gone.
+    after = "export function save(record) {\n  persist(record);\n  return true;\n}\n"
+    _, receipt = _prove(proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": after})
+    from slop_detector.service.prove import take_snapshot
+
+    decided = take_snapshot(proj)["inventory"]["web/store.js"]["decided"]
+    assert decided[R3] == [[1, 4]] and decided[R1] == []  # the case is the one intended
+    assert _state(receipt, R1) == ("HOLD", "rule_not_decided")
+
+
+def test_a_snapshot_with_malformed_rule_decisions_is_refused(proj, tmp_path):
+    from slop_detector.service.prove import ProveInputError
+
+    def strip(snapshot):
+        snapshot["inventory"]["web/store.js"]["decided"] = {R1: [1, 8]}
+
+    with pytest.raises(ProveInputError):
+        _prove(proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": FIXED_SAVE}, strip=strip)
+
+
+def test_a_cached_result_without_rule_decisions_is_not_reused(tmp_path, monkeypatch):
+    # coverage["decided"] is new in 3.23.1: a result the previous engine stored lacks it,
+    # and prove would then hold every real fix as rule_not_decided
+    from slop_detector.core import SlopDetector
+    from slop_detector.languages import js_cache, js_semantic
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    db = tmp_path / "cache" / "analysis_cache.db"
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text(
+        f"advanced:\n  js_hollow_enabled: true\n  analysis_cache_db: '{db.as_posix()}'\n",
+        encoding="utf-8",
+    )
+    root = tmp_path / "proj"
+    _write(root, "web/store.js", SAVE)
+
+    def coverage():
+        result = SlopDetector(config_path=str(cfg)).analyze_project(str(root))
+        return result.js_file_results[0].semantic_coverage
+
+    with monkeypatch.context() as engine_v2:
+        engine_v2.setattr(js_cache, "JS_CACHE_VERSION", "js-cache-v2")
+        engine_v2.setattr(js_semantic, "_record_decided", lambda *a: None)
+        assert coverage()["decided"] == {}  # what the previous engine stored
+        assert coverage()["decided"] == {}  # reused by the same engine
+    assert coverage()["decided"][R1] == [[1, 8]]

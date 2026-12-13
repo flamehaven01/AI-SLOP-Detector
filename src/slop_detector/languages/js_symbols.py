@@ -1,9 +1,11 @@
 """Qualified function and class names of a JS/TS file and their lines, for `prove`
 (3.23.1).
 
-A name is the chain of the named functions and classes that hold it, joined by
-dots (`Orders.save`, `outer.save`); a function with no name of its own takes the
-name it is assigned to, or `<anonymous>`. The names are read with the grammar the
+A name is the chain of the named functions, classes and object literals that hold
+it, joined by dots (`Orders.save`, `outer.save`, `api.save`); a function or object
+with no name of its own takes the name it is assigned to, or `<anonymous>`. Each
+definition keeps its node kind: a declaration rewritten as an arrow function is
+another function. The names are read with the grammar the
 analyzer uses for the file, from the bytes whose SHA-256 is given: no names (None)
 when the parser is missing, the file does not parse cleanly, or the bytes on disk
 are not the ones measured.
@@ -18,13 +20,13 @@ from slop_detector.finding_identity import MODULE, read_source
 from slop_detector.languages import js_analyzer
 from slop_detector.languages.js_facts import FUNCTION_TYPES, _assigned_name
 
-Spans = Dict[str, List[List[int]]]
+Spans = Dict[str, List[List[Any]]]  # name -> [[first line, last line, node kind], ...]
 
 _CLASSES = frozenset({"class_declaration", "class", "abstract_class_declaration"})
 
 
 def symbol_spans(path: Path, sha256: str) -> Optional[Spans]:
-    """Qualified name -> [[first line, last line], ...] (one entry per definition)."""
+    """Qualified name -> [[first line, last line, node kind], ...], one per definition."""
     if not js_analyzer._TS_AVAILABLE:
         return None
     try:
@@ -56,8 +58,10 @@ def _spans(root: Any) -> Spans:
             if child.type in FUNCTION_TYPES or child.type in _CLASSES:
                 name = prefix + _name(child)
                 first, last = child.start_point[0] + 1, child.end_point[0] + 1
-                spans.setdefault(name, []).append([first, last])
+                spans.setdefault(name, []).append([first, last, child.type])
                 stack.append((child, name + "."))
+            elif child.type == "object":
+                stack.append((child, prefix + _assigned_name(child) + "."))
             else:
                 stack.append((child, prefix))
     for entries in spans.values():
@@ -78,7 +82,7 @@ def enclosing(spans: Spans, line: int) -> Optional[str]:
     holding = [
         (first, -last, name)
         for name, entries in spans.items()
-        for first, last in entries
+        for first, last, _ in entries
         if first <= line <= last
     ]
     if not holding:

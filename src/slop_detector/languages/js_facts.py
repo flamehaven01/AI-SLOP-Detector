@@ -135,6 +135,12 @@ class RuleOutcome:
     findings: List[Any] = field(default_factory=list)  # semantic.SemanticFinding
     targets: int = 0
     undecided: List[tuple] = field(default_factory=list)  # (FunctionFacts, reason)
+    applied: List[Any] = field(default_factory=list)  # the FunctionFacts counted in targets
+
+    def apply(self, function: Any) -> None:
+        """The rule applies to `function` (it decides it unless it lists it undecided)."""
+        self.targets += 1
+        self.applied.append(function)
 
 
 @dataclass(eq=False)

@@ -77,10 +77,18 @@ REASONS = {
         "suppresses the same rule"
     ),
     "fp_declared_pending_review": "a new fp: declaration covers it; a person decides",
-    "symbol_removed": "its function or class was deleted or renamed",
+    "symbol_removed": (
+        "its function or class was deleted or renamed (JS/TS: also moved into another "
+        "function, class or object, or rewritten as another kind of function)"
+    ),
     "symbol_unverifiable": (
         "a finding is gone, but whether its function still exists cannot be checked "
-        "(Go and Rust; JS/TS without a parser, unreadable, or a snapshot without names)"
+        "(Go and Rust; JS/TS without a parser, unreadable, a snapshot without names, or "
+        "an anonymous function or one in an unnamed object)"
+    ),
+    "rule_not_decided": (
+        "a JS/TS review candidate is gone, but its rule no longer applies to its "
+        "function or could not decide it now"
     ),
     "symbol_ambiguous": (
         "a JS/TS finding is gone, but its function is one of several with the same name"
@@ -162,12 +170,22 @@ def _inventory_entry(f: Any, language: str, parse_error: bool) -> Dict[str, Any]
         and (language != "python" or semantic != "UNMEASURED")
         and fully_measured(getattr(f, "claim_coverage", None) or {})
     )
-    return {
+    entry = {
         "sha256": getattr(f, "source_sha256", "") or "",
         "language": language,
         "measured": measured,
         "semantic": semantic,
     }
+    entry.update(_js_decided(f, language))
+    return entry
+
+
+def _js_decided(f: Any, language: str) -> Dict[str, Any]:
+    """Where each JS/TS rule decided a function (3.23.1, _js_rule_decided)."""
+    decided = (getattr(f, "semantic_coverage", None) or {}).get("decided")
+    if language == "javascript" and decided is not None:
+        return {"decided": decided}
+    return {}
 
 
 def _suppression_entry(f: Any) -> Optional[Dict[str, Any]]:
@@ -286,13 +304,7 @@ def _check_shape(snap: Any) -> None:
 
 def _fields_used(snap: Dict[str, Any]) -> bool:
     """The nested values `prove` reads have the types it reads them as."""
-    inventory = all(
-        isinstance(v, dict)
-        and isinstance(v.get("sha256"), str)
-        and isinstance(v.get("measured"), bool)
-        and ("symbols" not in v or _symbols_shape(v["symbols"]))
-        for v in snap["inventory"].values()
-    )
+    inventory = all(_inventory_entry_shape(v) for v in snap["inventory"].values())
     hidden = all(
         isinstance(v, dict) and _suppression_entry_shape(v) for v in snap["suppressions"].values()
     )
@@ -302,16 +314,40 @@ def _fields_used(snap: Dict[str, Any]) -> bool:
     )
 
 
+def _inventory_entry_shape(v: Any) -> bool:
+    return (
+        isinstance(v, dict)
+        and isinstance(v.get("sha256"), str)
+        and isinstance(v.get("measured"), bool)
+        and ("symbols" not in v or _symbols_shape(v["symbols"]))
+        and ("decided" not in v or _decided_shape(v["decided"]))
+    )
+
+
 def _symbols_shape(symbols: Any) -> bool:
-    """name -> [[first, last], ...] with int lines (languages.js_symbols)."""
-    return isinstance(symbols, dict) and all(
-        isinstance(name, str)
+    """name -> [[first, last, node kind], ...] (languages.js_symbols)."""
+    return _lines_shape(symbols, 3) and all(
+        isinstance(s[2], str) for spans in symbols.values() for s in spans
+    )
+
+
+def _decided_shape(decided: Any) -> bool:
+    """kind -> [[first, last], ...] (languages.js_semantic coverage "decided")."""
+    return _lines_shape(decided, 2)
+
+
+def _lines_shape(table: Any, width: int) -> bool:
+    return isinstance(table, dict) and all(
+        isinstance(key, str)
         and isinstance(spans, list)
         and all(
-            isinstance(s, list) and len(s) == 2 and all(isinstance(n, int) for n in s)
+            isinstance(s, list)
+            and len(s) == width
+            and isinstance(s[0], int)
+            and isinstance(s[1], int)
             for s in spans
         )
-        for name, spans in symbols.items()
+        for key, spans in table.items()
     )
 
 
@@ -531,30 +567,64 @@ def _item_state(rec, before, after, root, changes):
 def _js_symbol_held(rec, before, now, root) -> Optional[str]:
     """Why the function a gone JS/TS finding sat in is not shown to be there still, or
     None. The function is the innermost one holding the finding's line in the snapshot's
-    names (languages.js_symbols); it must be the one the finding names, defined once,
-    and defined once again in the re-scanned bytes."""
+    names (languages.js_symbols); it must be the one the finding names, named (not
+    anonymous), defined once, and defined once again, of the same kind, in the
+    re-scanned bytes, which must parse even for a finding outside any function. A
+    review candidate also needs its rule to have decided that function again."""
     from slop_detector.finding_identity import MODULE
-    from slop_detector.languages.js_symbols import enclosing, symbol_spans
+    from slop_detector.languages.js_symbols import symbol_spans
+
+    name, held = _js_enclosing(rec, before)
+    if held or name is None:
+        return held or "symbol_unverifiable"
+    found = symbol_spans(root / rec["file"], now["sha256"])
+    if found is None:
+        return "symbol_unverifiable"
+    if name == MODULE:
+        return None
+    spans = before["inventory"][rec["file"]]["symbols"]
+    return _js_same_function(spans[name][0], found.get(name)) or _js_rule_decided(
+        rec, now, found[name][0]
+    )
+
+
+def _js_enclosing(rec, before) -> Tuple[Optional[str], Optional[str]]:
+    """(the qualified name of the function holding the finding in the snapshot, MODULE
+    outside any, None) or (None, why it cannot be placed)."""
+    from slop_detector.finding_identity import MODULE
+    from slop_detector.languages.js_symbols import enclosing
 
     entry = before["inventory"].get(rec["file"]) or {}
     spans = entry.get("symbols")
     if entry.get("language") != "javascript" or spans is None:
-        return "symbol_unverifiable"
+        return None, "symbol_unverifiable"
     name = enclosing(spans, rec["line"])
-    if name is None:
-        return "symbol_ambiguous"
+    if name is None or (name != MODULE and len(spans[name]) > 1):
+        return None, "symbol_ambiguous"
     if rec["symbol"] != MODULE and name.split(".")[-1] != rec["symbol"]:
-        return "symbol_unverifiable"  # the names do not place the finding in its function
-    if name == MODULE:
-        return None
-    if len(spans[name]) > 1:
-        return "symbol_ambiguous"
-    found = symbol_spans(root / rec["file"], now["sha256"])
-    if found is None:
-        return "symbol_unverifiable"
-    if name not in found:
+        return None, "symbol_unverifiable"  # the names do not place it in its function
+    if "<anonymous>" in name.split("."):
+        return None, "symbol_unverifiable"  # nothing names it: one is not an identity
+    return name, None
+
+
+def _js_same_function(was: List[Any], now: Optional[List[List[Any]]]) -> Optional[str]:
+    """The definition found again: once, and of the same node kind."""
+    if not now:
         return "symbol_removed"
-    return "symbol_ambiguous" if len(found[name]) > 1 else None
+    if len(now) > 1:
+        return "symbol_ambiguous"
+    return "symbol_removed" if now[0][2] != was[2] else None
+
+
+def _js_rule_decided(rec, now, span: List[Any]) -> Optional[str]:
+    """A gone review candidate counts only where its rule decided its function again
+    (inventory "decided", from the hollow channel): a rule that no longer applies there,
+    or could not decide it, has not shown the problem gone."""
+    if rec.get("kind") != "REVIEW_CANDIDATE":
+        return None
+    decided = (now.get("decided") or {}).get(rec["rule"]) or []
+    return None if span[:2] in decided else "rule_not_decided"
 
 
 def _gone_unless_suppressed(rec, after) -> tuple:

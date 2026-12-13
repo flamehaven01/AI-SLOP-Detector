@@ -181,7 +181,7 @@ def async_completion(facts: ModuleFacts, content: str) -> RuleOutcome:
         ]
         if not calls:
             continue
-        outcome.targets += 1
+        outcome.apply(function)
         success = _success_returns(function)
         if not success:
             continue  # the function claims no success

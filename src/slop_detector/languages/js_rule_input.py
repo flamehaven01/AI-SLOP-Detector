@@ -140,7 +140,7 @@ def input_contract(facts: ModuleFacts, content: str) -> RuleOutcome:
             continue
         if not any(shape != "this" for shape, _ in function.param_positions):
             continue
-        outcome.targets += 1
+        outcome.apply(function)
         ignored = _ignored_inputs(function)
         constant = _constant_result(function) if ignored else None
         if constant is None:

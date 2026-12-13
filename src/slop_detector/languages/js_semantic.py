@@ -48,6 +48,14 @@ logger = logging.getLogger(__name__)
 Rule = Callable[[ModuleFacts, str], RuleOutcome]
 # R1-R4 (3.21)
 RULES: List[Rule] = [failure_handling, async_completion, input_contract, effect_contract]
+# The candidate kinds each rule reports. prove (3.23.1) accepts a gone candidate only
+# when its rule decided its function again: coverage["decided"] is read by kind.
+RULE_KINDS: Dict[str, Tuple[str, ...]] = {
+    "failure_handling": ("failure_reported_as_success", "finally_return_hides_failure"),
+    "async_completion": ("success_before_completion",),
+    "input_contract": ("input_ignored_with_constant_result",),
+    "effect_contract": ("success_without_effect",),
+}
 
 # Test conventions of JS/TS projects (the vitest and jest defaults).
 _TEST_DIR = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|spec)/", re.IGNORECASE)
@@ -112,6 +120,7 @@ def hollow_channel(
     undecided: Set[int] = set()
     events: Counter = Counter()
     targets: Dict[str, int] = {}
+    decided: Dict[str, List[List[int]]] = {}
     try:
         facts = module_facts(root)
         for rule in RULES:
@@ -121,6 +130,7 @@ def hollow_channel(
             for function, reason in outcome.undecided:
                 undecided.add(id(function))
                 events[f"{getattr(rule, '__name__', 'rule')}:{reason}"] += 1
+            _record_decided(decided, rule, outcome)
     except Exception as e:  # an analysis defect: say so, never "nothing found"
         logger.warning(f"JS/TS hollow channel failed: {e}")
         return [], {"state": "UNMEASURED", "reason": "error", "error_type": type(e).__name__}
@@ -131,10 +141,27 @@ def hollow_channel(
         "rule_targets": dict(sorted(targets.items())),
         "undecided_functions": len(undecided),
         "unknown_reasons": dict(sorted(events.items())),
+        "decided": decided,
     }
     if _BENCH_NAME.search(project_path(file_path)):
         coverage["role"] = "benchmark"
     return sorted(findings, key=lambda f: (f.line, f.kind)), coverage
+
+
+def _record_decided(decided: Dict[str, List[List[int]]], rule: Rule, outcome: Any) -> None:
+    """[first, last] lines of each function the rule applied to and decided, under each
+    kind it reports (RULE_KINDS): the functions where a gone candidate of that kind was
+    judged again rather than left undecided or out of the rule's reach."""
+    skipped = {id(function) for function, _ in outcome.undecided}
+    spans = sorted(
+        {
+            (f.node.start_point[0] + 1, f.node.end_point[0] + 1)
+            for f in outcome.applied
+            if id(f) not in skipped
+        }
+    )
+    for kind in RULE_KINDS.get(getattr(rule, "__name__", ""), ()):
+        decided[kind] = [list(s) for s in spans]
 
 
 def bind_semantic(findings: List[SemanticFinding], content: str) -> None:

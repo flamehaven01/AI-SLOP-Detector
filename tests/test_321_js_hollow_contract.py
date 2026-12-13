@@ -420,6 +420,7 @@ def test_b13_coverage_counts_functions_unique_undecided_and_events(tmp_path, mon
             "_undecided_twice:external_call": 2,
             "_undecided_twice:promise_unknown": 2,
         },
+        "decided": {},  # 3.23.1: kept by kind; these synthetic rules report no known kind
     }
     assert "effect_states" not in coverage  # no effect analysis yet: nothing manufactured
 
