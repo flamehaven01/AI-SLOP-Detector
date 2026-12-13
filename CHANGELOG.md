@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.23.1] - Unreleased
+
+`prove` can now name a JS/TS fix a fix candidate: it checks that the function a
+gone finding sat in is still there, and, for a review candidate, that its rule
+judged that function again. The opt-in JS/TS rule `failure_reported_as_success`
+gets the success-object boundary the Python rule got in 3.23.0.
+
+### Changed
+
+- **`prove` on JS/TS findings.** Until now a JS/TS, Go or Rust finding that was
+  gone was always held (`symbol_unverifiable`). A snapshot now records, for each
+  JS/TS file with findings, its function and class names with their lines and
+  node kind, read by the same parser from the bytes whose sha256 it records.
+  Names are qualified by the functions, classes and object literals that hold
+  them (`Orders.save`, `api.save`). This is name matching within one file, not
+  full symbol resolution. A gone finding is compared like a Python finding
+  only when its function is found once again, of the same kind; otherwise it
+  is held:
+  - `symbol_removed`: the function was deleted, renamed, moved into another
+    function, class or object, or rewritten as another kind of function (a
+    declaration as an arrow function);
+  - `symbol_ambiguous` (new): two functions have that name, before or after the
+    change, or another function shares its lines;
+  - `symbol_unverifiable`: no parser, a file that does not parse cleanly (also
+    for a finding outside any function), a finding in an anonymous function or
+    in a method of an unnamed object, or a snapshot taken by 3.23.0 or earlier.
+- **A JS/TS review candidate also needs its rule's judgment.** The hollow
+  channel records, per candidate kind, the functions each rule decided (JSON:
+  `semantic_coverage.decided`), and the snapshot keeps it. A gone review
+  candidate whose rule no longer applies to its function (its `try` removed, a
+  declaration turned into a form the rule does not read), could not decide it,
+  or skipped the construct it judges (a catch `return` moved into a block or
+  an `if`, a final `return` wrapped in a block) is held as `rule_not_decided`
+  (new), not taken as fixed. This record changes no finding and no coverage
+  count.
+- Go and Rust findings that are gone stay `symbol_unverifiable`; Python
+  behavior is unchanged.
+- The JS/TS analysis cache key is `js-cache-v3`.
+
+### Fixed
+
+- JS/TS `failure_reported_as_success` (opt-in review): a catch that answers
+  `true` is a review candidate when every other value the function returns is
+  a success claim, now including success objects (`{ status: "ok" }`, also
+  beside data), as in the Python rule. Before, changing the catch's
+  `return { status: "ok" }` to `return true` made the candidate disappear. A
+  predicate whose other path returns a computed value or `false` is not
+  reported. Review candidates are not scored.
+
+---
+
 ## [3.23.0] - 2026-12-11
 
 Reviewed configuration proposals: `config propose` turns review decisions that

@@ -5,6 +5,41 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.23.1 — Unreleased
+
+### Summary
+
+`prove` can name a JS/TS fix a fix candidate. It checks that the function of a
+gone finding is still there, and that the finding's rule judged that function
+again; anything it cannot show stays held. The opt-in JS/TS review rule gets
+the success-object boundary of 3.23.0. Details in the
+[Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **JS/TS fixes in `prove`**: the snapshot records each JS/TS file's function
+  and class names (qualified, such as `Orders.save` or `api.save`) with their
+  lines and kind, from the measured bytes. A gone finding whose function is
+  found once again, of the same kind, is compared like a Python finding. Held
+  otherwise: `symbol_removed` (deleted, renamed, moved, or rewritten as another
+  kind of function), `symbol_ambiguous` (new: two functions of that name, or
+  two on the same lines), `symbol_unverifiable` (no parser, a parse error, an
+  anonymous function, a 3.23.0 snapshot). Name matching within one file, not
+  full symbol resolution.
+- **Rule judgment**: a gone JS/TS review candidate needs its rule to have
+  decided its function again. A rule that no longer applies, could not
+  decide, or skipped the construct it reads gives `rule_not_decided` (new).
+- **`failure_reported_as_success` (JS/TS, opt-in)**: a catch answering `true`
+  is a candidate when the function's other returns are `true` or success
+  objects (`{ status: "ok" }`), as in Python since 3.23.0.
+- Go and Rust are unchanged (gone findings held); Python is unchanged. JS/TS
+  cache key `js-cache-v3`.
+
+**Upgrading:** take a new snapshot after upgrading. A snapshot taken by 3.23.0
+is still read, but its JS/TS findings are held because it has no names.
+
+---
+
 ## v3.23.0 — 2026-12-11
 
 ### Summary
