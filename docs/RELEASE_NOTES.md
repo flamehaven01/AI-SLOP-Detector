@@ -5,7 +5,7 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
-## v3.23.0 — 2026-12-14
+## v3.23.0 — 2026-12-11
 
 ### Summary
 
