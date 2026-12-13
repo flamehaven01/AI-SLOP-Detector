@@ -109,13 +109,21 @@ def test_a_bare_return_on_another_path_gives_no_value_and_is_not_counted(tmp_pat
     assert found == [(KIND, "save")]
 
 
-def test_a_return_inside_a_nested_function_is_not_a_return_of_save(tmp_path, r1):
-    source = _save("true").replace(
-        "    await persist();\n",
-        "    await persist();\n    rows.map((r) => r.id);\n",
-    )
-    found, _ = _run(tmp_path, source)
+@pytest.mark.parametrize(
+    "nested",
+    [
+        "    rows.map((r) => {\n      return r.id;\n    });\n",
+        "    function pick(r) {\n      return r.id;\n    }\n",
+        "    const pick = function (r) {\n      return false;\n    };\n",
+    ],
+    ids=["arrow_block", "declaration", "function_expression"],
+)
+def test_a_return_inside_a_nested_function_is_not_a_return_of_save(tmp_path, r1, nested):
+    # each nested function returns a value that would make save's true an answer
+    source = _save("true").replace("    await persist();\n", "    await persist();\n" + nested)
+    found, unknown = _run(tmp_path, source)
     assert found == [(KIND, "save")]
+    assert unknown == {}
 
 
 # --- prove: answering true in the catch is not a fix --------------------------------------
