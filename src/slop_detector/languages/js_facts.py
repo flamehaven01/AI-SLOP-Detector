@@ -136,11 +136,32 @@ class RuleOutcome:
     targets: int = 0
     undecided: List[tuple] = field(default_factory=list)  # (FunctionFacts, reason)
     applied: List[Any] = field(default_factory=list)  # the FunctionFacts counted in targets
+    # applied, but a construct the rule does not read was left aside: not a decision,
+    # and not counted as undecided either (coverage); prove does not accept it (3.23.1)
+    unjudged: List[Any] = field(default_factory=list)
 
     def apply(self, function: Any) -> None:
-        """The rule applies to `function` (it decides it unless it lists it undecided)."""
+        """The rule applies to `function`: it decides it unless it lists it undecided or
+        unjudged."""
         self.targets += 1
         self.applied.append(function)
+
+    def skip(self, function: Any, when: bool = True) -> None:
+        if when:
+            self.unjudged.append(function)
+
+
+def ends_in_return(function: Any) -> bool:
+    """The body's last statement is a return (the rules read a result only then)."""
+    body = function.node.child_by_field_name("body")
+    statements = [c for c in body.named_children if c.type != "comment"] if body else []
+    return bool(statements) and statements[-1].type == "return_statement"
+
+
+def end_not_read(function: Any) -> bool:
+    """The function returns, but its body ends in another statement (a block, an if):
+    whether that end is left without a return is not read."""
+    return not ends_in_return(function) and any(e.kind == "return" for e in function.exits)
 
 
 @dataclass(eq=False)

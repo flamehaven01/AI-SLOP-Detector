@@ -44,6 +44,8 @@ from slop_detector.languages.js_facts import (
     FunctionFacts,
     ModuleFacts,
     RuleOutcome,
+    end_not_read,
+    ends_in_return,
 )
 from slop_detector.languages.js_rule_async import unstable_target
 from slop_detector.languages.js_rule_failure import _success_shape
@@ -235,9 +237,7 @@ def _effects(
 
 
 def _reports_success(function: FunctionFacts) -> bool:
-    body = function.node.child_by_field_name("body")
-    statements = [c for c in body.named_children if c.type != "comment"] if body else []
-    if not statements or statements[-1].type != "return_statement":
+    if not ends_in_return(function):
         return False
     returns = [e for e in function.exits if e.kind == "return"]
     return all(
@@ -323,6 +323,7 @@ def effect_contract(facts: ModuleFacts, content: str) -> RuleOutcome:
             continue
         outcome.apply(function)
         if not _reports_success(function):
+            outcome.skip(function, end_not_read(function))  # the end result is not read
             continue
         state = states[function]
         if state == UNKNOWN:

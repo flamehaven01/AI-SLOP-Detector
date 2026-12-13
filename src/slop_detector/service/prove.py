@@ -91,7 +91,8 @@ REASONS = {
         "function or could not decide it now"
     ),
     "symbol_ambiguous": (
-        "a JS/TS finding is gone, but its function is one of several with the same name"
+        "a JS/TS finding is gone, but its function is one of several with the same name, "
+        "or shares its lines with another function"
     ),
     "not_measured": (
         "a file measured before, a new one or a changed one could not be fully measured now "
@@ -584,7 +585,7 @@ def _js_symbol_held(rec, before, now, root) -> Optional[str]:
         return None
     spans = before["inventory"][rec["file"]]["symbols"]
     return _js_same_function(spans[name][0], found.get(name)) or _js_rule_decided(
-        rec, now, found[name][0]
+        rec, now, found[name][0], found
     )
 
 
@@ -617,12 +618,15 @@ def _js_same_function(was: List[Any], now: Optional[List[List[Any]]]) -> Optiona
     return "symbol_removed" if now[0][2] != was[2] else None
 
 
-def _js_rule_decided(rec, now, span: List[Any]) -> Optional[str]:
+def _js_rule_decided(rec, now, span: List[Any], found: Dict[str, Any]) -> Optional[str]:
     """A gone review candidate counts only where its rule decided its function again
     (inventory "decided", from the hollow channel): a rule that no longer applies there,
-    or could not decide it, has not shown the problem gone."""
+    or could not decide it, has not shown the problem gone. A decision is kept by lines,
+    so another function on the same lines makes it ambiguous whose it is."""
     if rec.get("kind") != "REVIEW_CANDIDATE":
         return None
+    if sum(s[:2] == span[:2] for spans in found.values() for s in spans) > 1:
+        return "symbol_ambiguous"
     decided = (now.get("decided") or {}).get(rec["rule"]) or []
     return None if span[:2] in decided else "rule_not_decided"
 

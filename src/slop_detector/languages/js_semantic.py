@@ -151,8 +151,9 @@ def hollow_channel(
 def _record_decided(decided: Dict[str, List[List[int]]], rule: Rule, outcome: Any) -> None:
     """[first, last] lines of each function the rule applied to and decided, under each
     kind it reports (RULE_KINDS): the functions where a gone candidate of that kind was
-    judged again rather than left undecided or out of the rule's reach."""
+    judged again rather than left undecided, unjudged or out of the rule's reach."""
     skipped = {id(function) for function, _ in outcome.undecided}
+    skipped |= {id(function) for function in getattr(outcome, "unjudged", ())}
     spans = sorted(
         {
             (f.node.start_point[0] + 1, f.node.end_point[0] + 1)

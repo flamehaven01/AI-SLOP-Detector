@@ -34,7 +34,15 @@ from __future__ import annotations
 
 from typing import Any, List, Optional, Tuple
 
-from slop_detector.languages.js_facts import Binding, Call, FunctionFacts, ModuleFacts, RuleOutcome
+from slop_detector.languages.js_facts import (
+    Binding,
+    Call,
+    FunctionFacts,
+    ModuleFacts,
+    RuleOutcome,
+    end_not_read,
+    ends_in_return,
+)
 from slop_detector.languages.js_rule_async import unstable_target
 from slop_detector.languages.js_rule_failure import _object_shape
 from slop_detector.semantic import SemanticFinding
@@ -75,9 +83,7 @@ def _constant(value: Any) -> Optional[str]:
 
 def _constant_result(function: FunctionFacts) -> Optional[str]:
     """The one constant every return gives, when the body ends in a return."""
-    body = function.node.child_by_field_name("body")
-    statements = [c for c in body.named_children if c.type != "comment"] if body else []
-    if not statements or statements[-1].type != "return_statement":
+    if not ends_in_return(function):
         return None
     values = set()
     for exit_ in function.exits:
@@ -144,6 +150,8 @@ def input_contract(facts: ModuleFacts, content: str) -> RuleOutcome:
         ignored = _ignored_inputs(function)
         constant = _constant_result(function) if ignored else None
         if constant is None:
+            if ignored and end_not_read(function):
+                outcome.skip(function)  # the result is not read: not shown constant or not
             continue  # every input is read, or the result is not shown to be constant
         reported = _evidenced(function.binding, ignored, facts)
         reason = _open_contract(function, reported, facts)

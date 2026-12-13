@@ -540,3 +540,69 @@ def test_a_cached_result_without_rule_decisions_is_not_reused(tmp_path, monkeypa
         assert coverage()["decided"] == {}  # what the previous engine stored
         assert coverage()["decided"] == {}  # reused by the same engine
     assert coverage()["decided"][R1] == [[1, 8]]
+
+
+# --- the decision prove reads is the rule's own, on the same function --------------------
+# Reproduced on 057fae0 (FIXED_CANDIDATE each).
+
+
+def test_a_decision_on_another_function_with_the_same_lines_is_not_borrowed(proj, tmp_path):
+    # after the change `save` (no try: R1 does not apply) and `other` (R1 decided) share
+    # line 1; the decision on [1, 1] belongs to `other`
+    one_line = (
+        "export async function save() { try { await persist(); return true; } "
+        "catch (e) { return true; } }\n"
+    )
+    after = (
+        "export async function save() { await persist(); return true; } "
+        "export async function other() { try { await persist(); return 1; } "
+        "catch (e) { throw e; } }\n"
+    )
+    _, receipt = _prove(proj, tmp_path, {"web/s.js": one_line}, {"web/s.js": after})
+    assert _state(receipt, R1) == ("HOLD", "symbol_ambiguous")
+
+
+@pytest.mark.parametrize(
+    "catch",
+    ["    {\n      return true;\n    }\n", "    if (e) {\n      return true;\n    }\n"],
+    ids=["nested_block", "under_if"],
+)
+def test_a_catch_return_r1_does_not_read_is_not_a_fix(proj, tmp_path, catch):
+    # the catch still answers success; R1 reads only the catch's own top-level returns
+    after = TRUE_SAVE.replace("  } catch (e) {\n    return true;\n", "  } catch (e) {\n" + catch)
+    _, receipt = _prove(proj, tmp_path, {"web/s.js": TRUE_SAVE}, {"web/s.js": after})
+    assert _state(receipt, R1) == ("HOLD", "rule_not_decided")
+
+
+def test_a_constant_result_r3_does_not_read_is_not_a_fix(proj, tmp_path):
+    # R3 reads a constant only from a body ending in a return
+    after = VALIDATE.replace("  return true;\n}\nconst", "  {\n    return true;\n  }\n}\nconst")
+    _, receipt = _prove(proj, tmp_path, {"src/a.js": VALIDATE}, {"src/a.js": after})
+    assert _state(receipt, R3) == ("HOLD", "rule_not_decided")
+
+
+R4 = "success_without_effect"
+EFFECT = (
+    "export {};\nfunction writeRecord(record) {\n  return null;\n}\n"
+    "function save(record) {\n  writeRecord(record);\n  return true;\n}\n"
+)
+
+
+def test_a_success_report_r4_does_not_read_is_not_a_fix(proj, tmp_path):
+    after = EFFECT.replace(
+        "  writeRecord(record);\n  return true;\n",
+        "  writeRecord(record);\n  {\n    return true;\n  }\n",
+    )
+    _, receipt = _prove(proj, tmp_path, {"src/e.js": EFFECT}, {"src/e.js": after})
+    assert _state(receipt, R4) == ("HOLD", "rule_not_decided")
+
+
+def test_a_real_r4_fix_is_still_a_fix_candidate(proj, tmp_path):
+    # the callee now stores the record (an effect R4 observes; an unknown call such as
+    # db.put would leave R4 undecided, which is held)
+    after = EFFECT.replace(
+        "  return null;\n}\nfunction save",
+        "  record.saved = true;\n  return null;\n}\nfunction save",
+    )
+    _, receipt = _prove(proj, tmp_path, {"src/e.js": EFFECT}, {"src/e.js": after})
+    assert _state(receipt, R4) == ("FIXED_CANDIDATE", "finding_gone")

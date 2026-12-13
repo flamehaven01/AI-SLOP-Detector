@@ -294,6 +294,7 @@ def _judge_catch(
         return
     if any(e.kind == "throw" and e.region == "catch" for e in exits):
         return  # the catch propagates a failure on some path
+    outcome.skip(function, _unread_catch_return(exits, catch_block))
     for exit_ in exits:
         if exit_.kind != "return" or exit_.region != "catch" or exit_.node.parent != catch_block:
             continue
@@ -310,6 +311,14 @@ def _judge_catch(
         elif shape is not None:
             outcome.undecided.append((function, shape))
         return  # the first reached top-level return is the catch's answer
+
+
+def _unread_catch_return(exits: List[Exit], catch_block: Any) -> bool:
+    """A return of the catch inside a block or a branch: _judge_catch reads only the
+    catch's own top-level returns, so the catch's answer is not judged (3.23.1)."""
+    return any(
+        e.kind == "return" and e.region == "catch" and e.node.parent != catch_block for e in exits
+    )
 
 
 def failure_handling(facts: ModuleFacts, content: str) -> RuleOutcome:
