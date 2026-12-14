@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [3.23.1] - Unreleased
+## [3.23.1] - 2026-12-14
 
 `prove` can now name a JS/TS fix a fix candidate: it checks that the function a
 gone finding sat in is still there, and, for a review candidate, that its rule
