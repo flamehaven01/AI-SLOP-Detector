@@ -113,13 +113,18 @@ def test_a_real_fix_in_a_typescript_file_is_a_fix_candidate(proj, tmp_path):
 
 
 def test_the_snapshot_keeps_the_names_of_a_js_file_with_findings_only(proj, tmp_path):
-    snapshot, _ = _prove(proj, tmp_path, {"web/store.js": SAVE + OTHER, "web/clean.js": OTHER}, {})
+    # only the names holding a finding's line, with every definition of them (the copy of
+    # save is kept: it makes save ambiguous); other holds no finding
+    copy = "export function save(r) {\n  return r;\n}\n"
+    files = {"web/store.js": SAVE + OTHER + copy, "web/clean.js": OTHER}
+    snapshot, _ = _prove(proj, tmp_path, files, {})
     inventory = snapshot["inventory"]
     assert inventory["web/store.js"]["symbols"] == {
-        "save": [[1, 8, "function_declaration"]],
-        "other": [[9, 11, "function_declaration"]],
+        "save": [[1, 8, "function_declaration"], [12, 14, "function_declaration"]],
     }
     assert "symbols" not in inventory["web/clean.js"]
+    # where each rule decided is read from prove's own re-scan, never from the snapshot
+    assert not any("decided" in entry for entry in inventory.values())
 
 
 # --- fake fixes: the function went, not the problem --------------------------------------
@@ -496,9 +501,10 @@ def test_another_rule_deciding_the_function_does_not_stand_in_for_its_rule(proj,
     # apply any more (no try). Only R1's own decision could show its candidate gone.
     after = "export function save(record) {\n  persist(record);\n  return true;\n}\n"
     _, receipt = _prove(proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": after})
-    from slop_detector.service.prove import take_snapshot
+    from slop_detector.service.prove import scan_snapshot
 
-    decided = take_snapshot(proj)["inventory"]["web/store.js"]["decided"]
+    now = scan_snapshot(proj, names=False, decided=True)[0]  # what prove re-scans
+    decided = now["inventory"]["web/store.js"]["decided"]
     assert decided[R3] == [[1, 4]] and decided[R1] == []  # the case is the one intended
     assert _state(receipt, R1) == ("HOLD", "rule_not_decided")
 

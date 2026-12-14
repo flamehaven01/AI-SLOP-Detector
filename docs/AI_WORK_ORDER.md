@@ -210,7 +210,7 @@ Reading the receipt:
   | `HOLD` | `symbol_removed` | its function or class was deleted or renamed (for JS/TS since 3.23.1: also moved into another function, class or object, or rewritten as another kind of function, such as a declaration as an arrow function; JS/TS names are qualified, such as `Orders.save` or `api.save`) |
   | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it; for a JS/TS review candidate, also when its hollow checks did not run on the file now (turned off, no parser, a parse error) |
   | `HOLD` | `file_unchanged` | the finding is gone but its file did not change |
-  | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed |
+  | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed (since 3.23.1 the item keeps `comparison`, see below) |
   | `HOLD` | `reworded` / `ambiguous` | the same violation is still there, or which copy went is unknown |
   | `HOLD` | `symbol_ambiguous` | a JS/TS finding is gone, but its function is one of several with the same name (before or after the change), or the snapshot cannot tell which function holds its line |
   | `HOLD` | `symbol_unverifiable` | a finding is gone, but whether its function still exists cannot be checked: always for Go and Rust; for JS/TS when the parser is not installed, the file does not parse cleanly (also for a finding outside any function), the finding sits in an anonymous function or in a method of an unnamed object, or the snapshot was taken by 3.23.0 or earlier |
@@ -227,6 +227,15 @@ Reading the receipt:
   file, so a fix elsewhere in that file holds it too),
   `unverified_change` (changed without a decision),
   `unrelated_change` (a file with no ACKed item changed), `unsure`.
+- `comparison` (since 3.23.1): on an item held only by `measurement_changed`
+  (a snapshot of another detector version or configuration), what its
+  comparison gives when the two measurements are read as equal, such as
+  `{"state": "FIXED_CANDIDATE", "reason": "finding_gone", "authority":
+  "ADVISORY_ONLY", "measurement_comparable": false}`. It is advice for a
+  person: the item stays `HOLD`, the receipt stays `HOLD`, the exit code stays
+  1, and `changed` counts the item as `HOLD`. An item held for another reason
+  (a JS/TS item of a 3.23.0 snapshot is `symbol_unverifiable`) has none.
+  `--format md` lists these under "advisory comparison".
 - `reason_meanings`: the meaning of each reason this receipt uses, so an agent
   reading only the receipt does not have to guess.
 - `rejected`: items REJECTed and left unchanged: a review result, not a failure.

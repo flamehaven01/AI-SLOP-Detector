@@ -59,6 +59,15 @@ def _markdown(receipt: Dict[str, Any]) -> str:
         f"| {i['id']} | {i['state']} | {i['reason']} | {i['rule']} | {i['file']} | {i['symbol']} |"
         for i in receipt["items"]
     ]
+    advisory = [i for i in receipt["items"] if "comparison" in i]
+    if advisory:
+        lines += [
+            "",
+            "advisory comparison (the measurements differ; not a verdict, the items stay HOLD):",
+        ]
+        lines += [
+            f"- {i['id']}: {i['comparison']['state']} {i['comparison']['reason']}" for i in advisory
+        ]
     meanings = receipt.get("reason_meanings") or {}
     if meanings:
         lines += ["", "what the reasons mean:"]

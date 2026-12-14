@@ -17,8 +17,9 @@ the success-object boundary of 3.23.0. Details in the
 
 ### Changes
 
-- **JS/TS fixes in `prove`**: the snapshot records each JS/TS file's function
-  and class names (qualified, such as `Orders.save` or `api.save`) with their
+- **JS/TS fixes in `prove`**: the snapshot records, for each JS/TS file with
+  findings, the function and class names holding a finding's line (qualified,
+  such as `Orders.save` or `api.save`; every definition of each) with their
   lines and kind, from the measured bytes. A gone finding whose function is
   found once again, of the same kind, is compared like a Python finding. Held
   otherwise: `symbol_removed` (deleted, renamed, moved, or rewritten as another
@@ -29,6 +30,10 @@ the success-object boundary of 3.23.0. Details in the
 - **Rule judgment**: a gone JS/TS review candidate needs its rule to have
   decided its function again. A rule that no longer applies, could not
   decide, or skipped the construct it reads gives `rule_not_decided` (new).
+- **Advisory comparison**: an item held only by `measurement_changed` stays
+  `HOLD` (receipt and exit code too) and keeps, under `comparison`, what its
+  comparison gives when the measurements are read as equal, marked
+  `ADVISORY_ONLY`. Nothing counts it as a fix.
 - **`failure_reported_as_success` (JS/TS, opt-in)**: a catch answering `true`
   is a candidate when the function's other returns are `true` or success
   objects (`{ status: "ok" }`), as in Python since 3.23.0.
@@ -36,9 +41,10 @@ the success-object boundary of 3.23.0. Details in the
   cache key `js-cache-v3`.
 
 **Upgrading:** `prove` against a snapshot taken with 3.23.0 reads it, reports
-`measurement_changed` (another detector version) and holds; its JS/TS
-findings are also `symbol_unverifiable` (it has no names). Take a new snapshot
-after upgrading.
+`measurement_changed` (another detector version) and holds; a Python item whose
+finding is gone keeps its advisory `comparison`, and JS/TS findings stay
+`symbol_unverifiable` (the snapshot has no names). Take a new snapshot after
+upgrading.
 
 ---
 

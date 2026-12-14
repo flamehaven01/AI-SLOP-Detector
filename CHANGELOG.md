@@ -18,8 +18,10 @@ gets the success-object boundary the Python rule got in 3.23.0.
 
 - **`prove` on JS/TS findings.** Until now a JS/TS, Go or Rust finding that was
   gone was always held (`symbol_unverifiable`). A snapshot now records, for each
-  JS/TS file with findings, its function and class names with their lines and
-  node kind, read by the same parser from the bytes whose sha256 it records.
+  JS/TS file with findings, the function and class names holding a finding's
+  line (every definition of each such name, so duplicates and functions on the
+  same lines stay visible) with their lines and node kind, read by the same
+  parser from the bytes whose sha256 it records.
   Names are qualified by the functions, classes and object literals that hold
   them (`Orders.save`, `api.save`). This is name matching within one file, not
   full symbol resolution. A gone finding is compared like a Python finding
@@ -35,19 +37,30 @@ gets the success-object boundary the Python rule got in 3.23.0.
     in a method of an unnamed object, or a snapshot taken by 3.23.0 or earlier.
 - **A JS/TS review candidate also needs its rule's judgment.** The hollow
   channel records, per candidate kind, the functions each rule decided (JSON:
-  `semantic_coverage.decided`), and the snapshot keeps it. A gone review
+  `semantic_coverage.decided`); `prove` reads it from its own re-scan, so the
+  snapshot does not store it. A gone review
   candidate whose rule no longer applies to its function (its `try` removed, a
   declaration turned into a form the rule does not read), could not decide it,
   or skipped the construct it judges (a catch `return` moved into a block or
   an `if`, a final `return` wrapped in a block) is held as `rule_not_decided`
   (new), not taken as fixed. This record changes no finding and no coverage
   count.
+- **A fix measured another way keeps its comparison as advice.** An item held
+  only by `measurement_changed` (for example a snapshot taken with 3.23.0)
+  stays `HOLD`, and so do the receipt and the exit code; the receipt now keeps,
+  under `comparison`, what its comparison gives when the two measurements are
+  read as equal (`"authority": "ADVISORY_ONLY"`, `"measurement_comparable":
+  false`). Nothing counts it as a fix. An item held for another reason has
+  none: a JS/TS item of a 3.23.0 snapshot stays `symbol_unverifiable`.
+  `--format md` and the VS Code Show Fix Loop list it as advice.
+- `prove` reads the names of each changed JS/TS file once and no longer builds
+  names for the whole re-scan; `config propose` builds none.
 - Go and Rust findings that are gone stay `symbol_unverifiable`; Python
   behavior is unchanged.
 - The JS/TS analysis cache key is `js-cache-v3`.
 - VS Code extension 3.23.1: its README describes the JS/TS check above; Show
   Fix Loop lists the new reasons from the receipt's own meanings (tested on a
-  3.23.1 JS/TS receipt). The `.vsix` install example names the file
+  3.23.1 JS/TS receipt) and the advisory comparison as advice. The `.vsix` install example names the file
   `ai-slop-detector-<version>.vsix`, as the packaged files are named.
 - README: "What Is AI-SLOP Detector?" comes before the `prove` demo.
 

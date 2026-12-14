@@ -66,6 +66,9 @@ LIMITS = [
     "tests are not run: behavior and final acceptance are decided outside the tool",
     "a test file that changed is held for review; a weakened assertion is not judged",
     "an item that persists is not compared by its measured values: a worse metric shows only in a new scan",
+    "an item held as measurement_changed carries `comparison`, the result its comparison gives "
+    "when the two measurements are read as equal: advisory only, never a fix candidate, an "
+    "acceptance or an exit code",
 ]
 # Each reason a receipt can give; the receipt carries the meaning of the ones it uses.
 REASONS = {
@@ -177,7 +180,6 @@ def _inventory_entry(f: Any, language: str, parse_error: bool) -> Dict[str, Any]
         "measured": measured,
         "semantic": semantic,
     }
-    entry.update(_js_decided(f, language))
     return entry
 
 
@@ -213,9 +215,16 @@ def take_snapshot(
 
 
 def scan_snapshot(
-    target: Path, config_path: Optional[Path] = None, config_resolved: bool = False
+    target: Path,
+    config_path: Optional[Path] = None,
+    config_resolved: bool = False,
+    names: bool = True,
+    decided: bool = False,
 ) -> Tuple[Dict[str, Any], Any]:
-    """take_snapshot, with the project scan result it was built from."""
+    """take_snapshot, with the project scan result it was built from. names: the JS/TS
+    names a later prove reads from the snapshot (_add_js_symbols); decided: where each
+    JS/TS rule decided a function, which prove reads from its own re-scan only
+    (_js_rule_decided)."""
     from slop_detector.ai_report import build_records, validate
     from slop_detector.core_project import is_parse_error
     from slop_detector.history import measurement_provenance
@@ -246,10 +255,13 @@ def scan_snapshot(
         for f in files:
             rel = short_path(f.file_path, str(root))
             inventory[rel] = _inventory_entry(f, language, is_parse_error(f))
+            if decided:
+                inventory[rel].update(_js_decided(f, language))
             hidden = _suppression_entry(f)
             if hidden:
                 suppressions[rel] = hidden
-    _add_js_symbols(root, inventory, records[1:])
+    if names:
+        _add_js_symbols(root, inventory, records[1:])
     excluded = (getattr(result, "scan_coverage", None) or {}).get("excluded", {})
     snapshot = {
         "schema": SNAPSHOT_SCHEMA,
@@ -275,16 +287,33 @@ def _add_js_symbols(
     root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
 ) -> None:
     """The qualified function names of each JS/TS file with findings, read from the
-    bytes the scan measured (languages.js_symbols); absent when they cannot be read."""
+    bytes the scan measured (languages.js_symbols); absent when they cannot be read.
+    Only the names prove can read are kept (_holding_names)."""
     from slop_detector.languages.js_symbols import symbol_spans
 
-    for rel in sorted({item["file"] for item in items}):
+    lines: Dict[str, Set[int]] = {}
+    for item in items:
+        lines.setdefault(item["file"], set()).add(item["line"])
+    for rel in sorted(lines):
         entry = inventory.get(rel)
         if entry is None or entry["language"] != "javascript":
             continue
         spans = symbol_spans(root / rel, entry["sha256"])
         if spans is not None:
-            entry["symbols"] = spans
+            entry["symbols"] = _holding_names(spans, lines[rel])
+
+
+def _holding_names(spans: Dict[str, List[List[Any]]], lines: Set[int]) -> Dict[str, Any]:
+    """Every definition of each name with a definition holding one of `lines`. prove
+    reads the snapshot's names only through the line of an item (js_symbols.enclosing,
+    which looks only at definitions holding that line) and the definitions of the name
+    found there (duplicates, node kind), so the result of each is the same as with all
+    the file's names."""
+    return {
+        name: defs
+        for name, defs in spans.items()
+        if any(first <= line <= last for first, last, _ in defs for line in lines)
+    }
 
 
 def _check_shape(snap: Any) -> None:
@@ -537,7 +566,7 @@ def _candidate_unmeasured(rec, after) -> Optional[str]:
     return None
 
 
-def _item_state(rec, before, after, root, changes):
+def _item_state(rec, before, after, root, changes, read_now):
     from slop_detector.ai_report import prove_state
 
     blocked = _not_comparable_item(rec, before, after, root) or _candidate_unmeasured(rec, after)
@@ -549,7 +578,7 @@ def _item_state(rec, before, after, root, changes):
     if not rel.endswith(".py") and state != "PERSISTS":
         # a finding that is gone is a fix candidate only when its function is found
         # again (JS/TS, 3.23.1); Go and Rust are not checked; one still there is PERSISTS
-        held = _js_symbol_held(rec, before, now, root)
+        held = _js_symbol_held(rec, before, now, read_now)
         if held:
             return "HOLD", held
     if state == "PERSISTS":
@@ -565,20 +594,20 @@ def _item_state(rec, before, after, root, changes):
     return _gone_unless_suppressed(rec, after)
 
 
-def _js_symbol_held(rec, before, now, root) -> Optional[str]:
+def _js_symbol_held(rec, before, now, read_now) -> Optional[str]:
     """Why the function a gone JS/TS finding sat in is not shown to be there still, or
     None. The function is the innermost one holding the finding's line in the snapshot's
     names (languages.js_symbols); it must be the one the finding names, named (not
     anonymous), defined once, and defined once again, of the same kind, in the
     re-scanned bytes, which must parse even for a finding outside any function. A
-    review candidate also needs its rule to have decided that function again."""
+    review candidate also needs its rule to have decided that function again. read_now:
+    the names of a file in the re-scanned bytes (js_symbols.symbol_spans), read once."""
     from slop_detector.finding_identity import MODULE
-    from slop_detector.languages.js_symbols import symbol_spans
 
     name, held = _js_enclosing(rec, before)
     if held or name is None:
         return held or "symbol_unverifiable"
-    found = symbol_spans(root / rec["file"], now["sha256"])
+    found = read_now(rec["file"], now["sha256"])
     if found is None:
         return "symbol_unverifiable"
     if name == MODULE:
@@ -629,6 +658,55 @@ def _js_rule_decided(rec, now, span: List[Any], found: Dict[str, Any]) -> Option
         return "symbol_ambiguous"
     decided = (now.get("decided") or {}).get(rec["rule"]) or []
     return None if span[:2] in decided else "rule_not_decided"
+
+
+def _receipt_item(rec, state: str, reason: str, after) -> Dict[str, Any]:
+    """One receipt item; one held only by measurement_changed keeps its comparison."""
+    item = {
+        "id": rec["id"],
+        "rule": rec["rule"],
+        "file": rec["file"],
+        "symbol": rec["symbol"],
+        "state": state,
+        "reason": reason,
+    }
+    if reason == "measurement_changed":
+        item["comparison"] = _advisory_comparison(rec, after)
+    return item
+
+
+def _names_reader(root: Path):
+    """symbol_spans of a re-scanned file, read once per file and digest in one prove."""
+    from slop_detector.languages.js_symbols import symbol_spans
+
+    read: Dict[Tuple[str, str], Any] = {}
+
+    def read_now(rel: str, sha256: str):
+        if (rel, sha256) not in read:
+            read[(rel, sha256)] = symbol_spans(root / rel, sha256)
+        return read[(rel, sha256)]
+
+    return read_now
+
+
+def _advisory_comparison(rec, after) -> Dict[str, Any]:
+    """What an item held only by measurement_changed would be if the two measurements
+    were the same: every other check has passed (_item_state returns measurement_changed
+    last). Advisory: the item stays HOLD and nothing counts it."""
+    state, reason = _gone_unless_suppressed(rec, after)
+    return {
+        "state": state,
+        "reason": reason,
+        "authority": "ADVISORY_ONLY",
+        "measurement_comparable": False,
+    }
+
+
+def _item_reasons(items) -> Set[str]:
+    """The reasons of the items and of their advisory comparisons."""
+    return {i["reason"] for i in items} | {
+        i["comparison"]["reason"] for i in items if "comparison" in i
+    }
 
 
 def _gone_unless_suppressed(rec, after) -> tuple:
@@ -720,21 +798,15 @@ def prove(
     root = Path(target).resolve()
     before = load_snapshot(before_path)
     decisions = load_decisions(decisions_path, before) if decisions_path is not None else None
-    after = take_snapshot(root, config_path, config_resolved)
+    after = scan_snapshot(root, config_path, config_resolved, names=False, decided=True)[0]
     if before["inventory"] and not set(before["inventory"]) & set(after["inventory"]):
         raise ProveInputError("the snapshot is of another project (no analyzed file in common)")
     changes = _comparable(before, after)
+    read_now = _names_reader(root)
     items = {}
     for rec in before["items"]:
-        state, reason = _item_state(rec, before, after, root, changes)
-        items[rec["id"]] = {
-            "id": rec["id"],
-            "rule": rec["rule"],
-            "file": rec["file"],
-            "symbol": rec["symbol"],
-            "state": state,
-            "reason": reason,
-        }
+        state, reason = _item_state(rec, before, after, root, changes, read_now)
+        items[rec["id"]] = _receipt_item(rec, state, reason, after)
     count_before = Counter(r["semantic_key"] for r in before["items"])
     count_after = Counter(r["semantic_key"] for r in after["items"])
     sample = {r["semantic_key"]: r for r in after["items"]}
@@ -772,8 +844,7 @@ def prove(
         "acceptance": "HOLD" if reasons else "REVIEWABLE",
         "reasons": reasons,
         "reason_meanings": {
-            code: REASONS[code]
-            for code in sorted(set(reasons) | {i["reason"] for i in items.values()})
+            code: REASONS[code] for code in sorted(set(reasons) | _item_reasons(items.values()))
         },
         "items": list(items.values()),
         "changed": _changed(list(items.values()), new_items),

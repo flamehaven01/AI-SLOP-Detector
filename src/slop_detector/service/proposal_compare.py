@@ -369,7 +369,7 @@ def _scan(root: Path, config_path: Optional[Path]) -> Scan:
     from slop_detector.ai_report import item_id, report_root
     from slop_detector.report_view import build_report_view, short_path
 
-    snap, result = scan_snapshot(root, config_path, config_resolved=True)
+    snap, result = scan_snapshot(root, config_path, config_resolved=True, names=False)
     rows = sorted(
         (
             (short_path(f.file_path, str(root)),)

@@ -149,3 +149,20 @@ test('a 3.23.1 JS/TS receipt: the fix is a candidate, the hidden one is held wit
     assert.ok(html.includes('rule_not_decided: a JS/TS review candidate is gone'));
     assert.ok(!/approved/i.test(html.replace(/No approval is granted by this view/g, '')));
 });
+
+// 3.23.1: an item held only because the measurement changed carries `comparison`, what
+// the comparison gives when the measurements are read as equal. The view lists it as
+// advice; the receipt stays HOLD and the item's own state is shown as it is.
+test('an advisory comparison is listed as advice, never as the verdict; a malformed one is refused', () => {
+    const advised = [{ id: 'Faaaaaaaaaaaa', state: 'HOLD', reason: 'measurement_changed', rule: 'bare_except', file: 'app/loader.py', symbol: 'load',
+        comparison: { state: 'FIXED_CANDIDATE', reason: 'finding_gone', authority: 'ADVISORY_ONLY', measurement_comparable: false } }];
+    const r = receipt({ acceptance: 'HOLD', reasons: ['measurement_changed', 'no_fix'], items: advised,
+        measurement_changes: ['configuration, detector or engine'], changed: { counts: { HOLD: 1 }, ids: ['Faaaaaaaaaaaa'], new_findings: 0 } });
+    const html = renderFixLoop(fixLoopModel(r));
+    assert.match(html, /Prove receipt: HOLD/);
+    assert.match(html, /advisory comparison \(the measurements differ; not a verdict, the items stay HOLD\)/);
+    assert.match(html, /<code>Faaaaaaaaaaaa<\/code>: FIXED_CANDIDATE finding_gone/);
+    assert.match(html, /<td>HOLD<\/td><td>measurement_changed<\/td>/);
+    const bad = receipt({ items: [Object.assign({}, advised[0], { comparison: { state: 1 } })] });
+    assert.throws(() => fixLoopModel(bad), /items are not well formed/);
+});

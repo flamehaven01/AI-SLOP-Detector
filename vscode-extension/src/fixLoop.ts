@@ -49,7 +49,8 @@ function receiptProblem(r: Json): string {
     if (r.acceptance !== 'REVIEWABLE' && r.acceptance !== 'HOLD') { return 'acceptance is neither REVIEWABLE nor HOLD'; }
     if (!isStr(r.before_sha256) || !DIGEST.test(r.before_sha256)) { return 'before_sha256 is not a SHA-256 digest'; }
     if (!strList(r.reasons)) { return 'reasons is not a list of strings'; }
-    const item = (i: any) => i && ['id', 'state', 'reason', 'rule', 'file'].every((k) => isStr(i[k]));
+    const advice = (c: any) => c === undefined || (c && isStr(c.state) && isStr(c.reason));
+    const item = (i: any) => i && ['id', 'state', 'reason', 'rule', 'file'].every((k) => isStr(i[k])) && advice(i.comparison);
     if (!Array.isArray(r.items) || !r.items.every(item)) { return 'items are not well formed'; }
     const added = (n: any) => n && isStr(n.rule) && isStr(n.file) && isCount(n.count) && n.count > 0;
     if (!Array.isArray(r.new_items) || !r.new_items.every(added)) { return 'new_items are not well formed'; }
@@ -131,6 +132,8 @@ export function renderFixLoop(m: FixLoopModel): string {
         + `<p>reasons: ${e(m.reasons.join(', ') || 'none')}</p>`
         + list('files', m.bindings.map((b) => `${e(b.name)}: <b>${e(b.state)}</b> ${e(b.detail)}`)) + `<p>${e(REFERENCE_NOTE)}</p>`
         + measured
+        + list('advisory comparison (the measurements differ; not a verdict, the items stay HOLD)',
+            m.items.filter((i) => i.comparison).map((i) => `<code>${e(i.id)}</code>: ${e(i.comparison.state)} ${e(i.comparison.reason)}`))
         + list('held by decision (as recorded in the receipt)', Object.entries(m.held).map(([reason, ids]) => `${e(reason)}: ${ids.map((id) => `<code>${e(id)}</code>`).join(', ')}`))
         + list('rejected and unchanged', m.rejected.map((id) => `<code>${e(id)}</code>`))
         + list('new findings', m.newItems.map((n) => `${e(n.rule)} in ${e(n.file)} (+${e(n.count)})`))
