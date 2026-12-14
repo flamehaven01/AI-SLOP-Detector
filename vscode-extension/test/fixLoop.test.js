@@ -129,3 +129,23 @@ test('a file whose real path leaves the workspace (a junction or link) is outsid
         fs.rmSync(base, { recursive: true, force: true });
     }
 });
+
+// 3.23.1: prove names a JS/TS fix a fix candidate when its function is found again and
+// its rule judged it again. fixtures/fixloop_js is a real 3.23.1 backend run (hollow
+// review on): save() rethrows in its catch (a fix); load() moves its `return true` under
+// an `if` (the rule does not read it: held). snapshot.json keeps only the schema and the
+// digest the view binds.
+test('a 3.23.1 JS/TS receipt: the fix is a candidate, the hidden one is held with its meaning', () => {
+    const FIXJS = path.join(__dirname, 'fixtures', 'fixloop_js');
+    const loadJs = (name) => JSON.parse(fs.readFileSync(path.join(FIXJS, `${name}.json`), 'utf-8'));
+    const r = loadJs('receipt');
+    const m = fixLoopModel(r, loadJs('snapshot'));
+    assert.strictEqual(m.acceptance, 'HOLD');
+    assert.deepStrictEqual(m.reasons, ['rule_not_decided']);
+    assert.deepStrictEqual(states(m), ['reference match', 'not given']);
+    const bySymbol = Object.fromEntries(m.items.map((i) => [i.symbol, [i.state, i.reason]]));
+    assert.deepStrictEqual(bySymbol, { save: ['FIXED_CANDIDATE', 'finding_gone'], load: ['HOLD', 'rule_not_decided'] });
+    const html = renderFixLoop(m);
+    assert.ok(html.includes('rule_not_decided: a JS/TS review candidate is gone'));
+    assert.ok(!/approved/i.test(html.replace(/No approval is granted by this view/g, '')));
+});

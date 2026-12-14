@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-09 (v3.23.0)
+> Last updated: 2026-12-14 (v3.23.1)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.23.0)
+## Where it stands (v3.23.1)
 
 How deeply each language is read today:
 
@@ -51,7 +51,7 @@ How deeply each language is read today:
 | Language | Default reader | With the extra | Level |
 |---|---|---|---|
 | Python | `ast` | — | L1, with bounded L2/L3: hollow review channel (effects within a module), call resolution, import provider resolution |
-| JavaScript / TypeScript | regex | `[js]`: tree-sitter, all 8 rules; an experimental hollow review, off by default (3.21) | L0 / L1, with an opt-in bounded L2/L3 |
+| JavaScript / TypeScript | regex | `[js]`: tree-sitter, all 8 rules; an experimental hollow review, off by default (3.21); `prove` checks the function of a fixed finding (3.23.1) | L0 / L1, with an opt-in bounded L2/L3 |
 | Go | regex | `[go]` installs tree-sitter-go, which the analyzer does not use yet | L0 |
 | Rust | token scanner (measures every Rust rule) | `[rust]`: tree-sitter, same results | L0 / L1 |
 
@@ -270,17 +270,18 @@ result, a crash, a bottleneck) is fixed in the next release, not deferred.
 ### JS/TS review rules completed
 
 The opt-in JS/TS hollow review (3.21) gets the boundaries the Python rules
-already have, and `prove` can tell a JS/TS fix from a deleted function:
+already have, and `prove` can tell a JS/TS fix from a deleted function.
 
-- `failure_reported_as_success` treats `catch { return true; }` as a success
-  claim when every other return is a success value: the literal `true` or a
-  success object such as `{ status: "ok" }`, as the Python rule does since
-  3.23. Today a success object on another path leaves it undecided.
-- `prove` checks that the function of a JS/TS finding that is gone still
-  exists, by the same parser that read it. Today such a finding is held as
-  unverifiable, so a JS/TS fix is never a fix candidate. A function that
-  cannot be found, or is found more than once, stays held, and so does a file
-  the parser cannot read. Go and Rust findings stay held as before.
+**Done in 3.23.1:** `failure_reported_as_success` counts a success object
+(`{ status: "ok" }`) on another path as a success claim, as the Python rule
+does. `prove` takes a gone JS/TS finding as a fix candidate only when its
+function is found again in the same file, once and of the same kind (matched
+by qualified name, not full symbol resolution), and, for a review candidate,
+when its rule judged that function again; anything it cannot show stays held.
+Go and Rust findings stay held as before.
+
+Still open:
+
 - `input_ignored_with_constant_result` and `success_without_effect` read only
   `function` declarations, because they need to find the calls to a function.
   Reading functions bound once to a `const` (arrow functions and function

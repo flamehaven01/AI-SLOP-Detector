@@ -15,8 +15,8 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.23.0" alt="PyPI version"/></a>
-  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.23.0" alt="npm version"/></a>
+  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.23.1" alt="PyPI version"/></a>
+  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.23.1" alt="npm version"/></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=Flamehaven.vscode-slop-detector"><img src="https://vsmarketplacebadges.dev/version-short/Flamehaven.vscode-slop-detector.svg" alt="VS Code Marketplace version"/></a>
   <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/pyversions/ai-slop-detector.svg" alt="Python versions"/></a>
   <a href="https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md"><img src="https://img.shields.io/badge/languages-Python%20%7C%20JS%2FTS%20%7C%20Go%20%7C%20Rust-informational" alt="Languages: Python, JS/TS, Go, Rust"/></a>
@@ -43,31 +43,6 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 
 ---
 
-## The warning is gone. Was it fixed?
-
-One swallowed error in [`examples/demo_project`](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/examples/demo_project/orders/store.py),
-`except Exception: pass`, made to disappear three ways. Every way removes the
-warning; only one of them fixes the code, and `prove` tells them apart:
-
-| How the warning went away | `prove` receipt | exit |
-|---|---|---|
-| The error is no longer swallowed (the `try`/`except` is removed) | `REVIEWABLE`: `FIXED_CANDIDATE`, `finding_gone` | 0 |
-| A `# slop-disable-next-line empty_except` comment hides it | `HOLD`: `suppressed` | 1 |
-| The function `send` is deleted | `HOLD`: `symbol_removed` | 1 |
-
-Run it yourself (no API key; the receipts above were measured with v3.23.0):
-
-```bash
-pip install ai-slop-detector
-git clone https://github.com/flamehaven01/AI-SLOP-Detector
-cd AI-SLOP-Detector/examples/demo_project
-slop-detector snapshot . -o before.json
-# edit send() in orders/store.py: fix it, silence its warning, or delete it
-slop-detector prove . --before before.json --format md
-```
-
-`REVIEWABLE` means a candidate for a person to review, never an approval.
-
 ## What Is AI-SLOP Detector?
 
 Code can look finished and still hide a stub, a swallowed error, an input
@@ -91,6 +66,31 @@ tell whether a person or an AI wrote the code; it reports what is in the code.
 > for a person to review, never an approval) or `HOLD` with the reasons, such as
 > a new suppression, a deleted function or a changed measurement.
 > Scan, work order, snapshot, fix, prove; then a person decides.
+
+## The warning is gone. Was it fixed?
+
+One swallowed error in [`examples/demo_project`](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/examples/demo_project/orders/store.py),
+`except Exception: pass`, made to disappear three ways. Every way removes the
+warning; only one of them fixes the code, and `prove` tells them apart:
+
+| How the warning went away | `prove` receipt | exit |
+|---|---|---|
+| The error is no longer swallowed (the `try`/`except` is removed) | `REVIEWABLE`: `FIXED_CANDIDATE`, `finding_gone` | 0 |
+| A `# slop-disable-next-line empty_except` comment hides it | `HOLD`: `suppressed` | 1 |
+| The function `send` is deleted | `HOLD`: `symbol_removed` | 1 |
+
+Run it yourself (no API key; the receipts above were measured with v3.23.1):
+
+```bash
+pip install ai-slop-detector
+git clone https://github.com/flamehaven01/AI-SLOP-Detector
+cd AI-SLOP-Detector/examples/demo_project
+slop-detector snapshot . -o before.json
+# edit send() in orders/store.py: fix it, silence its warning, or delete it
+slop-detector prove . --before before.json --format md
+```
+
+`REVIEWABLE` means a candidate for a person to review, never an approval.
 
 ## Quick Start
 
@@ -482,6 +482,7 @@ False alarms and misses both help.
 
 | Version | What changed for you |
 |---|---|
+| **v3.23.1** | **`prove` for JS/TS fixes**: a gone JS/TS finding can now be a fix candidate when its function is found again in the same file (matched by qualified name, not full symbol resolution) and, for a review candidate, when its rule judged that function again; otherwise it is held with the reason (`symbol_removed`, `symbol_ambiguous`, `symbol_unverifiable`, `rule_not_decided`). Go and Rust fixes stay held. The opt-in JS/TS check for a catch that answers `true` now also counts success objects (`{ status: "ok" }`), as in Python. Take a new snapshot after upgrading. |
 | **v3.23.0** | **Reviewed configuration proposals**: `config propose` turns `phantom_import` findings a person reviewed as false positives into a proposed `phantom_import_allowlist` entry, and shows with two scans of the same bytes everything it would remove; it writes nothing. `--init` no longer edits `.gitignore`. A catch-all handler that answers a bare `True` can now be a review candidate, so `prove` no longer calls that rewrite a fix. Take a new snapshot after upgrading (`prove` holds across versions). |
 | **v3.22.1** | The AI report, the work order and `snapshot` no longer refuse a project that has dead code after `raise` / `return` in an `except` handler (it was reported twice) or two identical lines with a finding in one class, module, decorator or statement (they shared one id). |
 | **v3.22.0** | **One config per MCP request**: every scanning MCP tool now reads the same config the CLI would (`SLOP_CONFIG`, then `config_path`, then the project's `.slopconfig.yaml`); before, `slop_analyze_*`, `slop_ai_report` and `slop_work_order` skipped the project file. **JS/TS results are cached** like Python results, so a repeated CLI scan skips unchanged JS/TS files with identical results (read-only scans, MCP, snapshot and prove do not use the cache). `--js` no longer breaks `--format ai` / `ai-md` stdout. Scores and findings are unchanged. |

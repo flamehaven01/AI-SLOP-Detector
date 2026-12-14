@@ -45,6 +45,11 @@ gets the success-object boundary the Python rule got in 3.23.0.
 - Go and Rust findings that are gone stay `symbol_unverifiable`; Python
   behavior is unchanged.
 - The JS/TS analysis cache key is `js-cache-v3`.
+- VS Code extension 3.23.1: its README describes the JS/TS check above; Show
+  Fix Loop lists the new reasons from the receipt's own meanings (tested on a
+  3.23.1 JS/TS receipt). The `.vsix` install example names the file
+  `ai-slop-detector-<version>.vsix`, as the packaged files are named.
+- README: "What Is AI-SLOP Detector?" comes before the `prove` demo.
 
 ### Fixed
 

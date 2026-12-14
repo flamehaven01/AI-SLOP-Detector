@@ -135,6 +135,13 @@ hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
   alike. With an older backend `slop_snapshot` and `slop_prove` read the
   project's own `.slopconfig.yaml`, so their findings can differ from a
   `slopDetector.configPath` scan; the copied task says so.
+- With a 3.23.1 or newer backend, `prove` can name a JS/TS fix a fix
+  candidate: it finds the finding's function again in the same file (by
+  qualified name such as `Orders.save`, not full symbol resolution) and, for
+  a review candidate, checks that its rule judged that function again.
+  Otherwise the item is held with the reason (`symbol_removed`,
+  `symbol_ambiguous`, `symbol_unverifiable`, `rule_not_decided`); Show Fix
+  Loop lists what each reason means. Go and Rust fixes stay held.
 - `REVIEWABLE` is a candidate for you to review, not an approval.
 - **Show Fix Loop** (3.20) shows a prove receipt you pick, read-only: whether
   the snapshot and verify record you pick declare its snapshot digest (a
@@ -188,7 +195,7 @@ ext install Flamehaven.vscode-slop-detector
 From a `.vsix` file:
 
 ```bash
-code --install-extension vscode-slop-detector-<version>.vsix
+code --install-extension ai-slop-detector-<version>.vsix
 ```
 
 ## Requirements

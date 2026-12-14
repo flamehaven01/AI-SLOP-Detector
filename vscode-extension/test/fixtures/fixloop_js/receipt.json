@@ -1,0 +1,53 @@
+{
+  "schema": "ai-slop-prove-receipt/1",
+  "before_sha256": "98f5523801d369c01f083bebedeee70e555e650a32e49472e82e71a8044dcb2c",
+  "acceptance": "HOLD",
+  "reasons": [
+    "rule_not_decided"
+  ],
+  "reason_meanings": {
+    "finding_gone": "the finding is gone from code that changed, measured the same way",
+    "rule_not_decided": "a JS/TS review candidate is gone, but its rule no longer applies to its function or could not decide it now"
+  },
+  "items": [
+    {
+      "id": "C9e50c4883571",
+      "rule": "failure_reported_as_success",
+      "file": "web/store.js",
+      "symbol": "save",
+      "state": "FIXED_CANDIDATE",
+      "reason": "finding_gone"
+    },
+    {
+      "id": "C30574287898c",
+      "rule": "failure_reported_as_success",
+      "file": "web/store.js",
+      "symbol": "load",
+      "state": "HOLD",
+      "reason": "rule_not_decided"
+    }
+  ],
+  "changed": {
+    "counts": {
+      "FIXED_CANDIDATE": 1,
+      "HOLD": 1
+    },
+    "ids": [
+      "C9e50c4883571",
+      "C30574287898c"
+    ],
+    "new_findings": 0
+  },
+  "new_items": [],
+  "measurement_changes": [],
+  "rejected": [],
+  "held_by_decision": {},
+  "tests": "NOT_MEASURED",
+  "limits": [
+    "self_digest checks that the snapshot is intact, not who made it",
+    "a snapshot of another directory with the same file paths is compared as this project",
+    "tests are not run: behavior and final acceptance are decided outside the tool",
+    "a test file that changed is held for review; a weakened assertion is not judged",
+    "an item that persists is not compared by its measured values: a worse metric shows only in a new scan"
+  ]
+}
