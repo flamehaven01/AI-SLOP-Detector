@@ -186,7 +186,9 @@ Use this when the task is:
 
 ### 5. Re-run after changes
 
-Never claim improvement without a second run:
+Never claim improvement without a second run, and never claim a fix without
+`prove` against the snapshot taken before the edit (a finding count that dropped
+is not proof of a fix):
 
 ```bash
 slop-detector review . --format json

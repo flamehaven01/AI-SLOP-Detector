@@ -63,6 +63,16 @@ gets the success-object boundary the Python rule got in 3.23.0.
   3.23.1 JS/TS receipt) and the advisory comparison as advice. The `.vsix` install example names the file
   `ai-slop-detector-<version>.vsix`, as the packaged files are named.
 - README: "What Is AI-SLOP Detector?" comes before the `prove` demo.
+- The work order's PROVE rule (ruleset text) names the 3.23.1 holds: a JS/TS
+  item whose function is not found exactly once again or whose review rule did
+  not judge it again, Go and Rust items, and the advisory comparison under a
+  changed measurement.
+- Docs no longer present a lower score or finding count as a fix: the Claude
+  Code skill and its guide send the agent to `prove`; REPORTS.md describes the
+  loop's PROVE step as the `prove` receipt. The VS Code command "Show Gate
+  Decision" is marked deprecated, as the backend's `--gate` has been since
+  3.20, and the extension's Marketplace description no longer calls it an
+  analysis of AI-generated code. The README test count is the measured one.
 
 ### Fixed
 

@@ -1,7 +1,7 @@
 {
   "name": "vscode-slop-detector",
   "displayName": "AI SLOP Detector",
-  "description": "Real-time AI-generated code quality analysis for VS Code",
+  "description": "Finds code that looks finished but is not: stubs, swallowed failures, unused inputs. Python, JS/TS, Go and Rust; runs locally",
   "version": "3.23.1",
   "publisher": "Flamehaven",
   "engines": {
@@ -86,7 +86,7 @@
       },
       {
         "command": "slop-detector.showGate",
-        "title": "Show Gate Decision (SNP)",
+        "title": "Show Gate Decision (SNP, deprecated)",
         "category": "SLOP Detector"
       },
       {

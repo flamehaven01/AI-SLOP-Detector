@@ -225,7 +225,9 @@ Do not treat `confidence` as permission. It is prioritization guidance.
 slop-detector pulse . --format json
 ```
 
-Confirm that the hotspot moved, the score improved, or the finding count dropped.
+Use it to see whether the hotspot moved or the score changed. A score that
+improved or a finding count that dropped is not proof of a fix: for that, run
+`prove` against the snapshot taken before the edit and hand over its receipt.
 
 ### 5. Escalate with evidence
 

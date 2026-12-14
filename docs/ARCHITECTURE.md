@@ -1,6 +1,6 @@
 # Architecture
 
-**Current contract:** v3.23.0 (score contract `3.18`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
+**Current contract:** v3.23.1 (score contract `3.18`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
 
 ## Purpose And Boundary
 
@@ -73,7 +73,7 @@ What each surface shows: [REPORTS.md](REPORTS.md).
 
 ## Remediation Loop (snapshot and prove)
 
-`snapshot` records the state a later check compares with: every AI-report item, the SHA-256 and measurement state of each analyzed file, excluded files, the measurement fingerprint (detector version, engine, effective configuration), the environment, test-file digests and suppressions, sealed by a `self_digest`. After an agent's change, `prove` scans again (read-only) and writes a receipt that is `REVIEWABLE` or `HOLD` with its reasons. A finding that disappeared is not taken as fixed: a suppression, an `fp:` declaration, a configuration change, an excluded or unparsable file, a deleted function, a changed test file or a new finding holds the receipt. Tests are not run; a person accepts the change. The tool never edits code. See [AI_WORK_ORDER.md](AI_WORK_ORDER.md) and [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
+`snapshot` records the state a later check compares with: every AI-report item, the SHA-256 and measurement state of each analyzed file, excluded files, the measurement fingerprint (detector version, engine, effective configuration), the environment, test-file digests and suppressions, and since 3.23.1, for each JS/TS file with findings, the qualified names of the functions holding them (`languages/js_symbols.py`), sealed by a `self_digest`. After an agent's change, `prove` scans again (read-only) and writes a receipt that is `REVIEWABLE` or `HOLD` with its reasons. A finding that disappeared is not taken as fixed: a suppression, an `fp:` declaration, a configuration change, an excluded or unparsable file, a deleted function (for JS/TS: one not found exactly once again, or a review candidate its rule no longer judges), a changed test file or a new finding holds the receipt. An item held only by a changed measurement keeps an advisory `comparison`, never a verdict. Tests are not run; a person accepts the change. The tool never edits code. See [AI_WORK_ORDER.md](AI_WORK_ORDER.md) and [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
 
 ## Source Scope
 

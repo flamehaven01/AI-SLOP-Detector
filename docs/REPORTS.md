@@ -258,13 +258,15 @@ abridged (`...` marks cut fields):
   file's SHA-256, the channel's state, one-line evidence and the fix
   direction. The models in `ai_report.py` are the schema (`schema()` gives
   it as JSON Schema).
-- `prove` is a verification suggestion, not a command for an agent to run
-  unattended; nothing taken from the analyzed repository is executed. Running
-  it needs an approved test profile and environment boundary.
+- The header's `prove` rule names the check after a fix: `snapshot` before
+  it and `prove` after it (since 3.19); `prove` re-scans read-only and runs
+  nothing from the analyzed repository. The project's tests are run outside
+  the tool, under an approved test profile.
 - The agent loop it is written for: VERIFY (source sha and locator still
   match) -> ACK or REJECT with evidence (a rejection is the false-alarm
-  channel) -> FIX -> PROVE (re-run: item gone, no new item, tests pass) ->
-  REPORT (one completion line). A stale sha or an unmeasured channel -> HOLD.
+  channel) -> FIX -> PROVE (the `prove` receipt, REVIEWABLE or HOLD; tests
+  under an approved profile) -> REPORT (one completion line). A stale sha or
+  an unmeasured channel -> HOLD.
 - Empty values are explicit: `NOT-MEASURED`, `NOT-APPLICABLE: <why>`,
   `MISSING`. A null result is a result.
 - The report is checked against its JSON schema before it is written; if the

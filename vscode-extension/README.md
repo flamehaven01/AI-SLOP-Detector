@@ -169,7 +169,7 @@ saying so.
 | Show Pulse Dashboard (health + hotspots) | Project health and priority hotspots |
 | Show Changed-Code Review (diff-aware) | Findings in changed code only |
 | Auto-Fix Detected Issues (deprecated, unverified edits) | Line edits nothing verifies (or a dry-run preview); use Fix with Agent for a checked fix |
-| Show Gate Decision (SNP) | The quality gate result of the active file (PASS or HALT, with the reason) |
+| Show Gate Decision (SNP, deprecated) | The quality gate result of the active file (PASS or HALT, with the reason); the backend's `--gate` is deprecated since 3.20, use `--ci-mode` in CI |
 | Run Cross-File Analysis | Import cycles, duplicates, hotspots |
 | Show File History / Show History Trends | Scores over time, as a table in the Output panel |
 | Export History to JSONL | Every recorded run, one line each |
