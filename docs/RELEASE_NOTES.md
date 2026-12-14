@@ -35,8 +35,10 @@ the success-object boundary of 3.23.0. Details in the
 - Go and Rust are unchanged (gone findings held); Python is unchanged. JS/TS
   cache key `js-cache-v3`.
 
-**Upgrading:** take a new snapshot after upgrading. A snapshot taken by 3.23.0
-is still read, but its JS/TS findings are held because it has no names.
+**Upgrading:** `prove` against a snapshot taken with 3.23.0 reads it, reports
+`measurement_changed` (another detector version) and holds; its JS/TS
+findings are also `symbol_unverifiable` (it has no names). Take a new snapshot
+after upgrading.
 
 ---
 
