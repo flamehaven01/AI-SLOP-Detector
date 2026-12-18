@@ -72,8 +72,9 @@ def _go_analyzer() -> Any:
 
 
 def _go_ast() -> bool:
-    # The Go analyzer has no tree-sitter path (it reads every file by regex).
-    return False
+    from slop_detector.languages import go_analyzer
+
+    return bool(go_analyzer._TS_AVAILABLE)
 
 
 def _go_not_measured() -> Tuple[str, ...]:

@@ -66,6 +66,8 @@ GO = "\n".join(
     [
         "package synthetic",
         "",
+        'import "fmt"',
+        "",
         "func sample(doIt func() error) {",
         '    s := "fmt.Println(x); panic(y) _ = z"',
         "    r := `raw fmt.Println(z)",

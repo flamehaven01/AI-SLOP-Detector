@@ -307,23 +307,26 @@ class TestSlopDetectorGoIntegration:
 
 
 class TestGoAnalysisModeIsWhatRan:
-    """The Go analyzer reads every file with its regex reader (it has no
-    tree-sitter path), so a result never says tree-sitter, whatever is
-    installed (FH-GO-AST-001: with tree-sitter-go installed it said ast_mode
-    True and analysis_modes mode tree_sitter_ast)."""
+    """A result says the reader that read it: the syntax tree with the [go]
+    extra (since 3.23.2), the regex reader without it (FH-GO-AST-001: before
+    3.23.2 it said tree_sitter_ast while the regex reader ran)."""
 
-    def test_a_file_result_says_regex(self, analyzer, tmp_path):
+    def test_a_file_result_says_the_reader(self, analyzer, tmp_path):
+        from slop_detector.languages import go_analyzer
+
         path = write_go(tmp_path, "m.go", "package main\n\nfunc main() {}\n")
-        assert analyzer.analyze(path).ast_mode is False
+        assert analyzer.analyze(path).ast_mode is go_analyzer._TS_AVAILABLE
 
-    def test_scan_coverage_says_regex(self, tmp_path):
+    def test_scan_coverage_says_the_reader(self, tmp_path):
         from slop_detector.core import SlopDetector
+        from slop_detector.languages import go_analyzer
 
         (tmp_path / "pyproject.toml").write_text('[project]\nname = "g"\n', encoding="utf-8")
         (tmp_path / "m.go").write_text("package main\n\nfunc main() {}\n", encoding="utf-8")
         result = SlopDetector(read_only=True).analyze_project(str(tmp_path))
+        ast = go_analyzer._TS_AVAILABLE
         assert result.scan_coverage["analysis_modes"]["go"] == {
-            "mode": "regex",
-            "ast_available": False,
+            "mode": "tree_sitter_ast" if ast else "regex",
+            "ast_available": ast,
             "not_measured": [],
         }

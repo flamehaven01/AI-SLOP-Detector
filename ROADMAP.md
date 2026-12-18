@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.23.1)
+## Where it stands (v3.23.2)
 
 How deeply each language is read today:
 
@@ -52,7 +52,7 @@ How deeply each language is read today:
 |---|---|---|---|
 | Python | `ast` | — | L1, with bounded L2/L3: hollow review channel (effects within a module), call resolution, import provider resolution |
 | JavaScript / TypeScript | regex | `[js]`: tree-sitter, all 8 rules; an experimental hollow review, off by default (3.21); `prove` checks the function of a fixed finding (3.23.1) | L0 / L1, with an opt-in bounded L2/L3 |
-| Go | regex | `[go]` installs tree-sitter-go, which the analyzer does not use yet | L0 |
+| Go | regex | `[go]`: tree-sitter, all 6 rules from the syntax tree; a file it cannot parse goes to the regex reader (3.23.2) | L0 / L1 |
 | Rust | token scanner (measures every Rust rule) | `[rust]`: tree-sitter, same results | L0 / L1 |
 
 The remediation loop exists: the AI work order, source binding by SHA-256,
@@ -309,6 +309,27 @@ Type information (go/types) is prepared as a later, optional mode.
 contract is preserved, the regex reader stays as the fallback and the report
 says which reader was used, and false alarms are compared against the regex
 reader on real Go repositories.
+
+**Done in 3.23.2:** with `[go]` all six Go rules read the syntax tree; a file
+the parser cannot read goes to the regex reader, and the result says which
+reader ran and why (`fallback_reason`). Rule ids, severities and scoring are
+unchanged. What each rule reads and what syntax cannot establish is in
+[PATTERNS.md](docs/PATTERNS.md#go).
+
+Still open, each with the point where it is taken up again:
+
+- `prove` on Go findings: gone Go findings stay held (`symbol_unverifiable`);
+  the next Go step.
+- A `panic`'s severity depends on the panics before it in the file (critical
+  from the third): reviewed before Go is closed.
+- Names are checked per function, not per block or position, and package-level
+  declarations are not resolved (`panic`, `fmt`, `os`): reviewed with Go L2.
+- Call-shaped conversions (`io.Writer(nil)`) need types to tell from calls:
+  Go L2.
+- Syntax the parser does not support yet (Go 1.26 `new(expr)`) sends the file to
+  the regex reader: resolved when tree-sitter-go supports it.
+- Each `fmt`, `os` or `panic` use walks its enclosing function again: optimized
+  if a measurement shows it is a bottleneck.
 
 ### Rust structural analysis
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from slop_detector.ai_report import build_records, render_ai_report
 from slop_detector.ai_report_md import render_ai_report_md
 from slop_detector.core import SlopDetector
+from slop_detector.languages import go_ast
 from slop_detector.languages.go_analyzer import GoAnalyzer
 from slop_detector.languages.js_analyzer import _TS_AVAILABLE, JSAnalyzer
 from slop_detector.report_view import FINDING, build_report_view
@@ -74,7 +75,13 @@ def test_reading_bytes_leaves_the_analysis_unchanged(tmp_path):
         js_ref = js._analyze_ast(str(js_path), js_text, "javascript", False, False)
     else:
         js_ref = js._analyze_regex(str(js_path), js_text, "javascript", False)
-    go_ref = go._analyze_regex(str(go_path), go_text)  # Go has one (regex) path
+    go_data = go_text.encode("utf-8")
+    go_root = go_ast.parse(go_data) if go_ast.AVAILABLE else None
+    if go_root is not None:
+        go_ref = go._analyze_ast(str(go_path), go_text, go_root, go_data)
+    else:
+        go_ref = go._analyze_regex(str(go_path), go_text)
+        go_ref.fallback_reason = "syntax_error" if go_ast.AVAILABLE else "parser_unavailable"
     for new, ref in ((js.analyze(str(js_path)), js_ref), (go.analyze(str(go_path)), go_ref)):
         a, b = new.to_dict(), ref.to_dict()
         assert a["slop_score"] == b["slop_score"] and a["status"] == b["status"]

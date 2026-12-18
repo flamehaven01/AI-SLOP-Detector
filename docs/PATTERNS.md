@@ -79,10 +79,10 @@ The detailed sections below explain the main rules and may not cover every id.
 | `js_god_function` | JS/TS | High | JS/TS | No | Function over the size or complexity threshold |
 | `js_dead_code` | JS/TS | Medium | JS/TS | No | Unreachable statement after return/throw/break |
 | `js_callback_hell` | JS/TS | High | JS/TS | No | Callback nesting over the depth threshold (at the deepest function, or the deepest line in regex mode) |
-| `go_empty_func` | Go | High | Go | No | Empty function body (stub) |
+| `go_empty_func` | Go | High | Go | No | Function or method with no statements (stub) |
 | `go_panic` | Go | Medium / Critical (from the 3rd panic in a file) | Go | No | `panic()` used as the error path |
-| `go_fmt_print` | Go | Medium | Go | No | Debug print via `fmt.Println` / `Printf` / `Print` |
-| `go_ignored_error` | Go | High | Go | No | Blank-identifier error suppression (`_ = expr`) |
+| `go_fmt_print` | Go | Medium | Go | No | Print to standard output via `fmt.Println` / `Printf` / `Print` |
+| `go_ignored_error` | Go | High | Go | No | Call result discarded with the blank identifier (`_ = f()`, `v, _ := f()`) |
 | `go_todo_comment` | Go | Low | Go | No | `// TODO` / `FIXME` / `HACK` comment |
 | `go_god_function` | Go | High | Go | No | Function over the line limit |
 | `rust_todo_macro` | Rust | High | Rust | No | `todo!()` call outside test code: panics when reached |
@@ -1225,20 +1225,37 @@ variable (`const run = () => {}` is `run`); otherwise `(anonymous)`.
 
 ## Go
 
-*Added: v3.5.0 — `.go` files.*
+*Added: v3.5.0 — `.go` files. Since 3.23.2 the `go` extra (Python 3.10+) reads
+them from the tree-sitter-go syntax tree; without it, and for a file the parser
+cannot read, a regex reader reports the same rules by text match, and the
+result says which reader ran and why (`fallback_reason`). Rule ids, severities
+and scores are the same for both readers; the regex reader's messages say that
+they come from a text match.*
 
-| ID | Severity | What it flags |
+| ID | Severity | What it flags (syntax tree) |
 |---|---|---|
-| `go_empty_func` | HIGH | Function with an empty body (stub) |
-| `go_panic` | MEDIUM, CRITICAL from the 3rd `panic()` in a file | `panic()` used as the error path instead of returning an error |
-| `go_fmt_print` | MEDIUM | Debug print via `fmt.Println` / `Printf` / `Print` |
-| `go_ignored_error` | HIGH | Error discarded with the blank identifier (`_ = expr`) |
+| `go_empty_func` | HIGH | A function or method declaration with a body and no statements (comments allowed). Declarations without a body and function literals are not reported. |
+| `go_panic` | MEDIUM, CRITICAL from the 3rd `panic()` in a file | A call to `panic(...)`, unless the function declares its own `panic` |
+| `go_fmt_print` | MEDIUM | `fmt.Print` / `Println` / `Printf` through the file's `fmt` import (an alias too), or `fmt.Fprint*(os.Stdout, ...)`. Writes to another writer or to stderr are not reported. |
+| `go_ignored_error` | HIGH | A call whose result goes to the blank identifier: `_ = f()`, `v, _ := f()`, `v, _ = f()`, `var _ = f()`. Not `_ = x`, `v, _ = m[k]`, `x.(T)`, `<-ch`, `(T)(x)`, or a typed `var _ T = ...` |
 | `go_todo_comment` | LOW | `// TODO` / `FIXME` / `HACK` comment |
-| `go_god_function` | HIGH | Function over 60 lines |
+| `go_god_function` | HIGH | A function or method declaration over 60 lines, signature to closing brace |
+
+What syntax alone does not establish, so the findings do not claim it:
+
+- a discarded value is not necessarily an error (`go_ignored_error` keeps its name and severity);
+- a call-shaped conversion (`io.Writer(nil)`) looks like a call; telling them apart needs types;
+- an empty method may be an intentional no-op implementing an interface;
+- output to standard output is not necessarily debugging (`package main` output is reported too);
+- `panic` and the `fmt` and `os` names are checked against declarations in the enclosing
+  function only: a local declaration anywhere in the function hides every use of the name in it
+  (a missed finding, never an extra one), and package-level declarations are not resolved;
+- a `panic` is critical from the third in a file, so its severity depends on the panics before it;
+- syntax the parser does not support yet sends the whole file to the regex reader.
 
 ```go
 // go_ignored_error:
-_ = os.Remove(tmpFile)     // error silently discarded
+_ = os.Remove(tmpFile)     // the call's result is discarded; it is an error here
 
 // Fix:
 if err := os.Remove(tmpFile); err != nil {

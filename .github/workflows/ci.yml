@@ -59,9 +59,27 @@ jobs:
 
       # REST tests skip without FastAPI and MCP tests without the official SDK; run
       # them on one version. TestClient needs httpx, which the [api] extra does not include.
-      - name: Install REST API and MCP test dependencies
+      # The same version runs the whole suite with the JS/TS and Go parsers; 3.8-3.11
+      # run it without them (the regex readers).
+      - name: Install REST API, MCP and parser test dependencies
         if: matrix.python-version == '3.12'
-        run: pip install -e ".[dev,api,mcp]" httpx
+        run: pip install -e ".[dev,api,mcp,js,go]" httpx
+
+      - name: The JS/TS and Go parsers read files
+        if: matrix.python-version == '3.12'
+        run: |
+          python - <<'EOF'
+          import tempfile
+          from pathlib import Path
+          from slop_detector.languages import go_analyzer, js_analyzer
+          assert go_analyzer._TS_AVAILABLE and js_analyzer._TS_AVAILABLE
+          go = go_analyzer.GoAnalyzer().analyze("tests/fixtures/go_l1/controls.go")
+          assert go.ast_mode and go.fallback_reason is None, go.to_dict()
+          with tempfile.TemporaryDirectory() as tmp:
+              path = Path(tmp) / "a.js"
+              path.write_text("function f(a) {\n  return a + 1;\n}\n", encoding="utf-8")
+              assert js_analyzer.JSAnalyzer().analyze(str(path)).ast_mode
+          EOF
 
       - name: Run tests
         run: pytest --cov --cov-report=xml
@@ -81,6 +99,15 @@ jobs:
           set -o pipefail
           pytest tests/test_319_mcp.py -q -rs --no-cov -p no:cacheprovider | tee mcp_tests.txt
           if grep -q SKIPPED mcp_tests.txt; then echo "MCP tests were skipped"; exit 1; fi
+
+      - name: JS/TS and Go parser tests must not skip
+        if: matrix.python-version == '3.12'
+        run: |
+          # Every test file that checks a parser path, except Rust (its own job).
+          set -o pipefail
+          FILES=$(grep -l "_TS_AVAILABLE\|tree_sitter_javascript\|tree_sitter_go" tests/test_*.py | grep -v test_rust_analyzer.py)
+          pytest $FILES -q -rs --no-cov -p no:cacheprovider | tee parser_tests.txt
+          if grep -q SKIPPED parser_tests.txt; then echo "Parser tests were skipped"; exit 1; fi
 
       - name: Upload coverage
         continue-on-error: true
@@ -124,7 +151,13 @@ jobs:
         run: pip install -e ".[dev,go]"
 
       - name: Run Go analyzer tests
-        run: pytest tests/test_go_analyzer.py -v
+        run: pytest tests/test_go_analyzer.py tests/test_3232_go_l1.py -v
+
+      # The oldest tree-sitter-go the [go] extra allows (0.23 has no statement_list node)
+      - name: Run Go analyzer tests with the oldest allowed grammar
+        run: |
+          pip install "tree-sitter-go==0.23.0"
+          pytest tests/test_go_analyzer.py tests/test_3232_go_l1.py -q
 
   test-rust:
     name: Rust Analyzer (tree-sitter)

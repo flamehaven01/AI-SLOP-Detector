@@ -5,6 +5,33 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.23.2 — Unreleased
+
+### Summary
+
+With the `[go]` extra, Go files are read from the tree-sitter-go syntax tree.
+The six Go rules keep their ids, severities and scoring; what they read is
+narrower where text matching over-read, and wider where it missed
+(`v, _ := f()`). Without the extra, or for a file the parser cannot read, the
+regex reader runs and the result says why. Details in the
+[Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **Reader**: syntax tree with `[go]`; regex reader otherwise, with
+  `fallback_reason` (`parser_unavailable` / `syntax_error`).
+- **Rules**: empty functions are declarations with no statements (not `{}` in a
+  signature); ignored results are calls only, including `:=`; stdout prints
+  only, through the file's `fmt` and `os` imports; `panic` unless declared in
+  the function; function size from signature to closing brace.
+- **Messages**: no claim that a discarded value is an error or that stdout
+  output is debugging; regex messages say they come from a text match.
+- **Limits**: names are checked per function, not per block; package-level
+  names, call-shaped conversions and Go 1.26 `new(expr)` are not resolved;
+  `prove` still holds Go findings.
+
+---
+
 ## v3.23.1 — 2026-12-14
 
 ### Summary

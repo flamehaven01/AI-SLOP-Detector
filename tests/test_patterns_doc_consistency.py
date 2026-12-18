@@ -111,6 +111,15 @@ def _analyzer_rules(module: str, issue_class: str, language: str) -> Dict[str, R
     return rules
 
 
+def _go_rules() -> Dict[str, Rule]:
+    from slop_detector.languages import go_analyzer
+
+    return {
+        pid: ("Go", set(severities), severities[0])
+        for pid, severities in go_analyzer.RULE_SEVERITIES.items()
+    }
+
+
 def _rust_rules() -> Dict[str, Rule]:
     from slop_detector.languages import rust_analyzer
 
@@ -120,7 +129,7 @@ def _rust_rules() -> Dict[str, Rule]:
 
 ADAPTER_AUTHORITIES = {
     "javascript": lambda: _analyzer_rules("js_analyzer.py", "JSIssue", "JS/TS"),
-    "go": lambda: _analyzer_rules("go_analyzer.py", "GoIssue", "Go"),
+    "go": _go_rules,
     "rust": _rust_rules,
 }
 

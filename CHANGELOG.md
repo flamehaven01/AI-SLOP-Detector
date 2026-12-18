@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.23.2] - Unreleased
+
+Go files are read from the syntax tree when the `[go]` extra is installed. The
+six Go rules keep their ids, severities and scoring; what they read changes.
+
+### Changed
+
+- **Go syntax tree reader.** With `[go]` (tree-sitter-go, Python 3.10+) the Go
+  analyzer reads each file from its syntax tree (`ast_mode` true). Without it,
+  or for a file the parser reports a syntax error in, the regex reader of
+  3.23.1 reads it and the result says why: `fallback_reason`
+  `parser_unavailable` or `syntax_error` (new key). `scan_coverage.analysis_modes.go`
+  says `tree_sitter_ast`, `regex` or `mixed`. An error inside the syntax tree
+  reader is raised, not hidden behind the regex reader.
+- **What the rules read (syntax tree):**
+  - `go_empty_func`: a function or method declaration with a body and no
+    statements, comments allowed. `struct{}` or `interface{}` in a signature is
+    no longer read as an empty body; declarations without a body and function
+    literals are not reported.
+  - `go_ignored_error`: a call whose result goes to the blank identifier,
+    including `v, _ := f()`, which the regex reader missed. Non-call values
+    (`_ = x`, `v, _ = m[k]`, `x.(T)`, `<-ch`, `(T)(x)`) and typed `var _ T = ...`
+    are not reported. The message no longer says the value is an error: syntax
+    does not establish that.
+  - `go_fmt_print`: `fmt.Print`/`Println`/`Printf` through the file's `fmt`
+    import (an alias too), and `fmt.Fprint*(os.Stdout, ...)`; writes to another
+    writer or to stderr are not reported. The message no longer calls the
+    output debug output.
+  - `go_panic`: a call to `panic(...)` unless the enclosing function declares
+    its own `panic`; panic text in strings and comments is not read.
+  - `go_god_function`: a declaration's span from its first line to its closing
+    brace, also for signatures over several lines and generic functions.
+- **Regex reader messages** say that a finding comes from a text match and what
+  it does not establish; its detection is unchanged.
+- **Scores across versions:** a snapshot taken with 3.23.1 holds with
+  `measurement_changed` in `prove`; take a new snapshot after upgrading.
+
+### Known limits
+
+Names (`panic`, `fmt`, `os`) are checked against declarations in the enclosing
+function, not per block or position, and package-level declarations are not
+resolved. Call-shaped conversions (`io.Writer(nil)`) need types. Syntax the
+parser does not support yet (Go 1.26 `new(expr)`) sends the file to the regex
+reader. `prove` still holds gone Go findings.
+
+### CI
+
+The Python 3.12 job installs the JS/TS and Go parsers, checks that they read
+files, and fails if a parser test is skipped; the Go job also runs against the
+oldest tree-sitter-go the `[go]` extra allows (0.23.0).
+
+---
+
 ## [3.23.1] - 2026-12-14
 
 `prove` can now name a JS/TS fix a fix candidate: it checks that the function a
