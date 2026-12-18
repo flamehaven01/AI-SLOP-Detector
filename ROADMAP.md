@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-14 (v3.23.1)
+> Last updated: 2026-12-18 (v3.23.2)
 
 ## North Star
 
