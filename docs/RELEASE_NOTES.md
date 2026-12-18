@@ -28,7 +28,8 @@ regex reader runs and the result says why. Details in the
   output is debugging; regex messages say they come from a text match.
 - **Limits**: names are checked per function, not per block; package-level
   names, call-shaped conversions and Go 1.26 `new(expr)` are not resolved;
-  `prove` still holds Go findings.
+  tree-sitter-go 0.23.0 also does not read generic type aliases (Go 1.24), so
+  those files use the regex reader; `prove` still holds Go findings.
 
 ---
 

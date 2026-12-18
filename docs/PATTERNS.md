@@ -1251,7 +1251,10 @@ What syntax alone does not establish, so the findings do not claim it:
   function only: a local declaration anywhere in the function hides every use of the name in it
   (a missed finding, never an extra one), and package-level declarations are not resolved;
 - a `panic` is critical from the third in a file, so its severity depends on the panics before it;
-- syntax the parser does not support yet sends the whole file to the regex reader.
+- syntax the parser does not support yet sends the whole file to the regex reader; what
+  that covers depends on the tree-sitter-go version: the oldest the `go` extra allows
+  (0.23.0) also does not read generic type aliases (`type A[T any] = B[T]`, Go 1.24),
+  which 0.25.0 reads.
 
 ```go
 // go_ignored_error:

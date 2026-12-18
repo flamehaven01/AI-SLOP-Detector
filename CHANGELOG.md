@@ -50,7 +50,9 @@ Names (`panic`, `fmt`, `os`) are checked against declarations in the enclosing
 function, not per block or position, and package-level declarations are not
 resolved. Call-shaped conversions (`io.Writer(nil)`) need types. Syntax the
 parser does not support yet (Go 1.26 `new(expr)`) sends the file to the regex
-reader. `prove` still holds gone Go findings.
+reader; on tree-sitter-go 0.23.0 that also includes generic type aliases
+(`type A[T any] = B[T]`, Go 1.24), so an older tree-sitter-go can send more
+files to the regex reader than 0.25.0. `prove` still holds gone Go findings.
 
 ### CI
 

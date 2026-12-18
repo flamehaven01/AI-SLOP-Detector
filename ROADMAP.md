@@ -327,7 +327,9 @@ Still open, each with the point where it is taken up again:
 - Call-shaped conversions (`io.Writer(nil)`) need types to tell from calls:
   Go L2.
 - Syntax the parser does not support yet (Go 1.26 `new(expr)`) sends the file to
-  the regex reader: resolved when tree-sitter-go supports it.
+  the regex reader: resolved when tree-sitter-go supports it. tree-sitter-go
+  0.23.0 also does not read generic type aliases (Go 1.24), which 0.25.0 reads:
+  raising the `[go]` minimum is reviewed with the next Go step.
 - Each `fmt`, `os` or `panic` use walks its enclosing function again: optimized
   if a measurement shows it is a bottleneck.
 
