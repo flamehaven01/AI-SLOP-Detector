@@ -481,7 +481,9 @@ With the `[go]` extra (Python 3.10+) each file is read from the tree-sitter-go s
 tree (`ast_mode` true). Without it, or for a file the parser reports a syntax error in,
 the regex reader reads the file by text match and says why: `fallback_reason`
 `parser_unavailable` or `syntax_error`; `analysis_modes.go.mode` is `tree_sitter_ast`,
-`regex` or `mixed`. Rule ids, severities and scoring are the same for both readers;
+`regex` or `mixed`, `files` counts the files per reader and `fallback_reasons` says why.
+The terminal, HTML and AI reports name the files read without the syntax tree, also
+when they have no findings. Rule ids, severities and scoring are the same for both readers;
 what each rule reads, and what syntax alone cannot establish, is in
 [PATTERNS.md](PATTERNS.md#go).
 

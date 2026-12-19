@@ -329,4 +329,8 @@ class TestGoAnalysisModeIsWhatRan:
             "mode": "tree_sitter_ast" if ast else "regex",
             "ast_available": ast,
             "not_measured": [],
+            "files": (
+                {"syntax_tree": 1, "fallback": 0} if ast else {"syntax_tree": 0, "fallback": 1}
+            ),
+            "fallback_reasons": {} if ast else {"parser_unavailable": 1},
         }

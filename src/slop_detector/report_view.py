@@ -115,6 +115,8 @@ class ReportView:
     file_rows: List[Tuple[str, Optional[float], str, int]] = field(default_factory=list)
     # Analyzed files per language, in registry order, languages with none left out.
     languages: List[Tuple[str, int]] = field(default_factory=list)
+    # 3.23.2: scan_coverage.analysis_modes (which reader read each language), {} for a file
+    analysis_modes: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def build_report_view(result: Any) -> ReportView:
@@ -149,6 +151,11 @@ def build_report_view(result: Any) -> ReportView:
         coverage=_coverage(result, is_project),
         coverage_notes=_coverage_notes(result) if is_project else [],
         languages=_languages(result) if is_project else [],
+        analysis_modes=(
+            dict((getattr(result, "scan_coverage", None) or {}).get("analysis_modes") or {})
+            if is_project
+            else {}
+        ),
         metrics=(
             (project_metric_rows(result) if is_project else file_metric_rows(result))
             if score_is_valid(result)

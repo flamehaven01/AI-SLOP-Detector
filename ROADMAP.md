@@ -314,7 +314,9 @@ reader on real Go repositories.
 the parser cannot read goes to the regex reader, and the result says which
 reader ran and why (`fallback_reason`). Rule ids, severities and scoring are
 unchanged. What each rule reads and what syntax cannot establish is in
-[PATTERNS.md](docs/PATTERNS.md#go).
+[PATTERNS.md](docs/PATTERNS.md#go). Every report (terminal, HTML, AI work
+order) says how many files of each language were read without the syntax tree
+and why, also when they have no findings. The VS Code extension is 3.23.2.
 
 Still open, each with the point where it is taken up again:
 

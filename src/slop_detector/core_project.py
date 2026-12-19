@@ -588,6 +588,9 @@ def set_analysis_modes(
     The per-file `ast_mode`, summarized. The JS regex fallback finds no god
     functions, dead code or complexity, so two scores of one project are
     comparable only in the same mode; `not_measured` names what is missing.
+    Since 3.23.2 `files` counts the files per reader and `fallback_reasons` why
+    each file was read without the syntax tree (the result's `fallback_reason`,
+    else `parser_unavailable` when the parser is missing, else `not_recorded`).
     """
     modes: Dict[str, Any] = {}
     for adapter in registry.languages():
@@ -597,12 +600,23 @@ def set_analysis_modes(
         seen = {bool(getattr(result, "ast_mode", False)) for result in results}
         fallback = adapter.fallback_mode
         mode = "tree_sitter_ast" if seen == {True} else fallback if seen == {False} else "mixed"
+        available = bool(adapter.ast_available())
+        reasons: Dict[str, int] = {}
+        for result in results:
+            if not getattr(result, "ast_mode", False):
+                reason = getattr(result, "fallback_reason", None) or (
+                    "not_recorded" if available else "parser_unavailable"
+                )
+                reasons[reason] = reasons.get(reason, 0) + 1
+        fell_back = sum(reasons.values())
         modes[adapter.name] = {
             "mode": mode,
-            "ast_available": bool(adapter.ast_available()),
+            "ast_available": available,
             "not_measured": (
                 [] if mode == "tree_sitter_ast" else list(adapter.fallback_not_measured())
             ),
+            "files": {"syntax_tree": len(results) - fell_back, "fallback": fell_back},
+            "fallback_reasons": dict(sorted(reasons.items())),
         }
     scan_coverage["analysis_modes"] = modes
 

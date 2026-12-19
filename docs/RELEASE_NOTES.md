@@ -26,6 +26,11 @@ regex reader runs and the result says why. Details in the
   the function; function size from signature to closing brace.
 - **Messages**: no claim that a discarded value is an error or that stdout
   output is debugging; regex messages say they come from a text match.
+- **Reader in every report**: terminal, HTML, markdown, text, the AI report
+  header (`analysis_modes`) and the work order (`reader:` rows) say how many
+  files were read without the syntax tree and why, also when they have no
+  findings.
+- **VS Code extension 3.23.2**: runs the 3.23.2 backend when none is installed.
 - **Limits**: names are checked per function, not per block; package-level
   names, call-shaped conversions and Go 1.26 `new(expr)` are not resolved;
   tree-sitter-go 0.23.0 also does not read generic type aliases (Go 1.24), so

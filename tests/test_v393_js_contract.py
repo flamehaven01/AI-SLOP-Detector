@@ -118,6 +118,9 @@ def test_regex_fallback_is_disclosed(tmp_path, monkeypatch):
         "ast_available": False,
         # v3.10: the checks the fallback cannot run
         "not_measured": ["js_dead_code", "js_god_function", "max_complexity"],
+        # 3.23.2: files per reader and why each fell back
+        "files": {"syntax_tree": 0, "fallback": 1},
+        "fallback_reasons": {"parser_unavailable": 1},
     }
 
 

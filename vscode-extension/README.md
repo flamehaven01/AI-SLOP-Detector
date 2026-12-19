@@ -206,7 +206,7 @@ code --install-extension ai-slop-detector-<version>.vsix
 ```bash
 pip install ai-slop-detector          # core
 pip install "ai-slop-detector[js]"    # + JS/TS tree-sitter patterns (Python 3.10+)
-pip install "ai-slop-detector[go]"    # tree-sitter-go (Python 3.10+); Go is read by regex either way
+pip install "ai-slop-detector[go]"    # + Go syntax tree (Python 3.10+); without it Go is read by regex
 pip install "ai-slop-detector[rust]"  # + Rust tree-sitter parsing (Python 3.10+)
 pip install "ai-slop-detector[full]"  # JS/TS extra + REST API dependencies (Python 3.10+)
 ```
@@ -308,7 +308,8 @@ provider supplies the name; HIGH at most), `undeclared_dependency`,
 **JS/TS**: `js_var_usage`, `js_console_log`, `js_any_type`, `js_empty_arrow`,
 `js_double_equals`, `js_god_function`, `js_dead_code`, `js_callback_hell`
 
-**Go** (`.go`, any install): `go_empty_func`, `go_panic`, `go_fmt_print`,
+**Go** (`.go`, any install; with a 3.23.2 or newer backend `ai-slop-detector[go]` reads
+the syntax tree): `go_empty_func`, `go_panic`, `go_fmt_print`,
 `go_ignored_error`, `go_todo_comment`, `go_god_function`
 
 **Rust** (`.rs`, any install; `ai-slop-detector[rust]` adds tree-sitter): `rust_todo_macro`,

@@ -217,6 +217,7 @@ def _measurement(header: Dict[str, Any], view: Any) -> List[str]:
         + (f" ({undecided})" if undecided else "")
         + f", contradicted {claims['contradicted']} (candidates {claims['candidates']}, merged {claims['merged']}), "
         f"not evaluated {claims['not_evaluated']}, unmeasured {claims['unmeasured']} |",
+        *_reader_rows(header.get("analysis_modes") or {}),
     ]
     nulls = []
     if header["candidates"] == 0:
@@ -229,6 +230,23 @@ def _measurement(header: Dict[str, Any], view: Any) -> List[str]:
                 f"[NULL] {name} channel {state}: its items are HOLD; 0 there means NOT-MEASURED"
             )
     return rows + [""] + nulls
+
+
+def _reader_rows(modes: Dict[str, Any]) -> List[str]:
+    """One channel row per non-Python language: the reader and the files it read
+    (3.23.2), also when the files read without the syntax tree have no findings."""
+    rows = []
+    for language, info in sorted(modes.items()):
+        files = info.get("files") or {}
+        tree, fell_back = int(files.get("syntax_tree", 0)), int(files.get("fallback", 0))
+        reasons = ", ".join(f"{k} {v}" for k, v in (info.get("fallback_reasons") or {}).items())
+        rows.append(
+            f"| reader: {language} | {info.get('mode')} | {tree + fell_back} files; "
+            f"syntax tree {tree}, without it {fell_back}"
+            + (f" ({reasons})" if reasons else "")
+            + " |"
+        )
+    return rows
 
 
 def _mode_lines(rules: Ruleset, mode: str) -> List[str]:

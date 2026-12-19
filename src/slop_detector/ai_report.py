@@ -109,6 +109,9 @@ class Header(_Strict):
     # 3.21: the hollow channel per language ({state, files, reasons}); `measurement.hollow`
     # stays the total
     hollow_by_language: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    # 3.23.2: which reader read each non-Python language (scan_coverage.analysis_modes:
+    # mode, files per reader, fallback_reasons); {} for a single-file report
+    analysis_modes: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     claims: Claims
     emitted: int
     truncated: int
@@ -255,6 +258,7 @@ def build_records(
             name: {"state": lang["state"], "files": lang["files"], "reasons": lang["reasons"]}
             for name, lang in view.semantic.languages.items()
         },
+        "analysis_modes": view.analysis_modes,
         "claims": dict(
             view.claims.counts, undecided_by_reason=dict(view.claims.undecided_by_reason)
         ),

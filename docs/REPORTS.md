@@ -40,6 +40,11 @@ full-fidelity record; the view and the AI report are derived from it.
    language ("By language" in report.md / html, `hollow_by_language` in the
    AI report header). JS/TS test, mock, fixture and generated files are
    `NOT_APPLICABLE` and do not lower the total.
+   Since 3.23.2 the reports also say which reader read each JS/TS, Go and Rust
+   file: a line in the terminal, HTML, markdown and text reports when files were
+   read without the syntax tree (how many, and why: `parser_unavailable`,
+   `syntax_error`), `analysis_modes` in the AI report header and a `reader:` row
+   in the work order's MEASUREMENT section, also when those files have no findings.
 4. **UNKNOWN is shown with its denominator.** For the semantic channel:
    functions analyzed, how many reached a definite effect state, how many are
    `EFFECT_UNKNOWN` and the main open-call reasons (`external`, `dynamic`,

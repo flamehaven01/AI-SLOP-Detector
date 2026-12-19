@@ -220,7 +220,8 @@ pip install "ai-slop-detector[js]"     # or [go], [rust]; on Python 3.8/3.9 the 
 
 Rule counts come from the pattern registry in [docs/PATTERNS.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md)
 (57 rules), which a test keeps in line with the analyzers. A scan says which reader ran for each language
-(`scan_coverage.analysis_modes`).
+(`scan_coverage.analysis_modes`), and every report (terminal, HTML, AI work order) names the files read without
+the syntax tree and why.
 
 ## What It Detects
 
@@ -482,7 +483,7 @@ False alarms and misses both help.
 
 | Version | What changed for you |
 |---|---|
-| **v3.23.2** | **Go read from the syntax tree**: with the `[go]` extra (Python 3.10+) the six Go rules read each file's tree-sitter-go syntax tree, so `struct{}` in a signature is no longer an empty function, writes to stderr or another writer are no longer reported as prints, non-call values sent to `_` are no longer ignored results, and `v, _ := f()` is now found. Rule ids, severities and scoring are unchanged. Without the extra, or for a file the parser cannot read, the regex reader runs and `fallback_reason` says why; its messages say they come from a text match. Take a new snapshot after upgrading. |
+| **v3.23.2** | **Go read from the syntax tree**: with the `[go]` extra (Python 3.10+) the six Go rules read each file's tree-sitter-go syntax tree, so `struct{}` in a signature is no longer an empty function, writes to stderr or another writer are no longer reported as prints, non-call values sent to `_` are no longer ignored results, and `v, _ := f()` is now found. Rule ids, severities and scoring are unchanged. Without the extra, or for a file the parser cannot read, the regex reader runs and `fallback_reason` says why; its messages say they come from a text match. Every report (terminal, HTML, AI work order) says how many files were read without the syntax tree and why, also when they have no findings. The VS Code extension 3.23.2 runs this backend. Take a new snapshot after upgrading. |
 | **v3.23.1** | **`prove` for JS/TS fixes**: a gone JS/TS finding can now be a fix candidate when its function is found again in the same file (matched by qualified name, not full symbol resolution) and, for a review candidate, when its rule judged that function again; otherwise it is held with the reason (`symbol_removed`, `symbol_ambiguous`, `symbol_unverifiable`, `rule_not_decided`). Go and Rust fixes stay held. The opt-in JS/TS check for a catch that answers `true` now also counts success objects (`{ status: "ok" }`), as in Python. A fix compared with a snapshot of another version stays held, and the receipt keeps what the comparison gives as advice (`comparison`, never a verdict). Take a new snapshot after upgrading. |
 | **v3.23.0** | **Reviewed configuration proposals**: `config propose` turns `phantom_import` findings a person reviewed as false positives into a proposed `phantom_import_allowlist` entry, and shows with two scans of the same bytes everything it would remove; it writes nothing. `--init` no longer edits `.gitignore`. A catch-all handler that answers a bare `True` can now be a review candidate, so `prove` no longer calls that rewrite a fix. Take a new snapshot after upgrading (`prove` holds across versions). |
 | **v3.22.1** | The AI report, the work order and `snapshot` no longer refuse a project that has dead code after `raise` / `return` in an `except` handler (it was reported twice) or two identical lines with a finding in one class, module, decorator or statement (they shared one id). |

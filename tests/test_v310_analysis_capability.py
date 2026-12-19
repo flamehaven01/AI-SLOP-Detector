@@ -51,6 +51,9 @@ def test_fallback_states_what_it_did_not_measure(tmp_path, monkeypatch):
         "mode": "regex_fallback",
         "ast_available": False,
         "not_measured": JS_FALLBACK_GAPS,
+        # 3.23.2: files per reader and why each fell back
+        "files": {"syntax_tree": 0, "fallback": 1},
+        "fallback_reasons": {"parser_unavailable": 1},
     }
 
 

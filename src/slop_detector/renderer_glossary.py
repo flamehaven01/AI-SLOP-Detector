@@ -51,15 +51,31 @@ _MEASURE_WITH = {"javascript": "ai-slop-detector[js]", "go": "ai-slop-detector[g
 
 
 def capability_notes(scan_coverage: Dict[str, Any]) -> List[str]:
-    """One line per language whose analysis mode left checks unmeasured."""
+    """One line per language whose analysis mode left checks unmeasured, and
+    (3.23.2) per language with files read without the syntax tree although
+    every check ran, so a fallback with no findings is not read as a clean
+    syntax-tree result."""
     notes = []
     for language, info in sorted((scan_coverage.get("analysis_modes") or {}).items()):
         missing = info.get("not_measured") or []
+        install = _MEASURE_WITH.get(language, "the language extra")
         if missing:
             notes.append(
                 f"{language}: {info.get('mode')} (not measured: {', '.join(missing)}; "
-                f"install {_MEASURE_WITH.get(language, 'the language extra')} for AST analysis)"
+                f"install {install} for AST analysis)"
             )
+            continue
+        files = info.get("files") or {}
+        fell_back = int(files.get("fallback", 0) or 0)
+        if not fell_back:
+            continue
+        total = fell_back + int(files.get("syntax_tree", 0) or 0)
+        reasons = ", ".join(f"{k} {v}" for k, v in (info.get("fallback_reasons") or {}).items())
+        hint = "" if info.get("ast_available") else f"; install {install} for syntax-tree analysis"
+        notes.append(
+            f"{language}: {info.get('mode')}; {fell_back} of {total} files read without the "
+            f"syntax tree ({reasons}); every check still runs{hint}"
+        )
     return notes
 
 

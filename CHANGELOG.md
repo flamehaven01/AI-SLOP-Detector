@@ -43,6 +43,17 @@ six Go rules keep their ids, severities and scoring; what they read changes.
   it does not establish; its detection is unchanged.
 - **Scores across versions:** a snapshot taken with 3.23.1 holds with
   `measurement_changed` in `prove`; take a new snapshot after upgrading.
+- **Every report says which reader ran.** `scan_coverage.analysis_modes` now
+  counts the files per reader (`files`: `syntax_tree`, `fallback`) and why each
+  file was read without the syntax tree (`fallback_reasons`, e.g.
+  `syntax_error 1`). The terminal screen, HTML, markdown and text reports print
+  a line such as `go: mixed; 1 of 2 files read without the syntax tree
+  (syntax_error 1); every check still runs`, also when those files have no
+  findings, with an install hint when the parser is missing. The AI report
+  header carries `analysis_modes` and the work order a `reader:` row per
+  language. New keys only; existing keys are unchanged.
+- **VS Code extension 3.23.2**: it runs the 3.23.2 backend when none is
+  installed, and its README describes the Go syntax tree.
 
 ### Known limits
 

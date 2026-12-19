@@ -169,6 +169,8 @@ def test_clean_project_says_tree_sitter(tmp_path):
         "mode": "tree_sitter_ast",
         "ast_available": True,
         "not_measured": [],
+        "files": {"syntax_tree": 1, "fallback": 0},
+        "fallback_reasons": {},
     }
 
 

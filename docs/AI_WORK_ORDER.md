@@ -65,7 +65,7 @@ backlog and response form.
 | AUTHORITY, PRECONDITIONS | `[NORM]` | what the mode allows; the agent's P1-P4 |
 | HARD-STOP, FORBID, INVARIANTS, ALLOWED | `[NORM]` | when to stop, what never to do (suppression comments, threshold or config changes, deleting a function to make its item vanish), what always holds |
 | LIMITS | `[FACT]` | what the document cannot show |
-| MEASUREMENT | `[FACT]` | per channel: state and denominator (files, functions, docstring promises) |
+| MEASUREMENT | `[FACT]` | per channel: state and denominator (files, functions, docstring promises); per JS/TS, Go or Rust language a `reader:` row: the mode and the files read with and without the syntax tree, with the reasons (3.23.2) |
 | RULES | `[NORM]` | one VERIFY question per rule present in the work order |
 | FILES | `[FACT]` | every file of the work order once: `B01`, its scan-time SHA-256 and its binding; items point to their file's row |
 | WORK-ORDER | | families in order (critical, high, review candidates, medium, low); in each family, one block per item |
