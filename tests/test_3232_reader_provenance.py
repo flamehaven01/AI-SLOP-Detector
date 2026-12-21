@@ -18,10 +18,11 @@ import json
 import pytest
 from rich.console import Console
 
+from slop_detector import renderer_glossary
 from slop_detector.ai_report import render_ai_report
 from slop_detector.ai_report_md import render_ai_report_md
 from slop_detector.core import SlopDetector
-from slop_detector.languages import go_analyzer, rust_analyzer
+from slop_detector.languages import go_analyzer, js_analyzer, rust_analyzer
 from slop_detector.renderer_html import generate_html_report
 from slop_detector.renderer_markdown import generate_markdown_report
 from slop_detector.renderer_terminal import print_summary
@@ -82,6 +83,7 @@ def test_syntax_tree_only_counts_files_and_adds_no_reader_line(tmp_path):
 
 def test_without_the_parser_every_report_names_the_regex_reader(tmp_path, monkeypatch):
     monkeypatch.setattr(go_analyzer, "_TS_AVAILABLE", False)
+    monkeypatch.setattr(renderer_glossary, "_parsers_supported", lambda: True)
     result = _scan(tmp_path, {"a.go": CLEAN_GO, "b.go": CLEAN_GO})
 
     go = result.scan_coverage["analysis_modes"]["go"]
@@ -150,6 +152,7 @@ def test_a_rust_syntax_error_is_named_as_one(tmp_path):
 
 def test_without_the_rust_parser_the_hint_names_the_extra(tmp_path, monkeypatch):
     monkeypatch.setattr(rust_analyzer, "_TS_AVAILABLE", False)
+    monkeypatch.setattr(renderer_glossary, "_parsers_supported", lambda: True)
     result = _scan(tmp_path, {"a.rs": CLEAN_RS})
 
     assert result.scan_coverage["analysis_modes"]["rust"]["fallback_reasons"] == {
@@ -158,6 +161,29 @@ def test_without_the_rust_parser_the_hint_names_the_extra(tmp_path, monkeypatch)
     for name, report in _human_reports(result).items():
         assert "install ai-slop-detector[rust] for syntax-tree analysis" in report, name
         assert "the language extra" not in report, name
+
+
+def test_parsers_are_supported_from_python_310():
+    assert renderer_glossary._parsers_supported((3, 9, 18)) is False
+    assert renderer_glossary._parsers_supported((3, 10, 0)) is True
+
+
+def test_below_python_310_no_report_says_to_install_an_extra(tmp_path, monkeypatch):
+    # the extras install no parser before Python 3.10 ([js] and [go] fail to
+    # resolve, [rust] installs nothing), so an install hint there cannot be followed
+    for module in (go_analyzer, js_analyzer, rust_analyzer):
+        monkeypatch.setattr(module, "_TS_AVAILABLE", False)
+    monkeypatch.setattr(renderer_glossary, "_parsers_supported", lambda: False)
+    result = _scan(tmp_path, {"a.go": CLEAN_GO, "a.rs": CLEAN_RS, "a.js": "var a = 1;\n"})
+
+    for name, report in _human_reports(result).items():
+        assert "install ai-slop-detector[" not in report, name
+        assert (
+            "go: regex; 1 of 1 files read without the syntax tree (parser_unavailable 1); "
+            "every check still runs; syntax-tree analysis needs Python 3.10+" in report
+        ), name
+        assert "rust: token_scanner; 1 of 1 files" in report, name
+        assert "AST analysis needs Python 3.10+)" in report, name
 
 
 def test_a_single_file_report_has_an_empty_reader_map(tmp_path):

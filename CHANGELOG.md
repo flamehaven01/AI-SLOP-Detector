@@ -53,7 +53,9 @@ six Go rules keep their ids, severities and scoring; what they read changes.
   header carries `analysis_modes` and the work order a `reader:` row per
   language. A Rust file the parser rejects says `syntax_error` too
   (`rust_file_results[].fallback_reason`, new key), and the Rust install hint
-  names `ai-slop-detector[rust]`. New keys only; existing keys are unchanged.
+  names `ai-slop-detector[rust]`. On Python 3.8/3.9, where the extras install
+  no parser, these lines say syntax-tree analysis needs Python 3.10+ instead of an
+  install hint. New keys only; existing keys are unchanged.
 - **VS Code extension 3.23.2**: it runs the 3.23.2 backend when none is
   installed, and its README describes the Go syntax tree.
 

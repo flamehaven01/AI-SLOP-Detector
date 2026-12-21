@@ -9,8 +9,9 @@ ASCII-only (cp949 safety): no emoji or non-ASCII characters in this module.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from slop_detector.clone_signals import (
     is_clone_pattern,
@@ -54,6 +55,20 @@ _MEASURE_WITH = {
 }
 
 
+def _parsers_supported(version: Optional[Tuple[int, ...]] = None) -> bool:
+    """The language extras install a parser from Python 3.10 on ([js] and [go]
+    fail to resolve before it, [rust] installs nothing), so an install hint is
+    only useful there."""
+    return tuple(version or sys.version_info) >= (3, 10)
+
+
+def _parser_hint(install: str, analysis: str) -> str:
+    """How to get the syntax tree here: the extra on 3.10+, else the version."""
+    if _parsers_supported():
+        return f"install {install} for {analysis}"
+    return f"{analysis} needs Python 3.10+"
+
+
 def capability_notes(scan_coverage: Dict[str, Any]) -> List[str]:
     """One line per language whose analysis mode left checks unmeasured, and
     (3.23.2) per language with files read without the syntax tree although
@@ -66,7 +81,7 @@ def capability_notes(scan_coverage: Dict[str, Any]) -> List[str]:
         if missing:
             notes.append(
                 f"{language}: {info.get('mode')} (not measured: {', '.join(missing)}; "
-                f"install {install} for AST analysis)"
+                f"{_parser_hint(install, 'AST analysis')})"
             )
             continue
         files = info.get("files") or {}
@@ -75,7 +90,11 @@ def capability_notes(scan_coverage: Dict[str, Any]) -> List[str]:
             continue
         total = fell_back + int(files.get("syntax_tree", 0) or 0)
         reasons = ", ".join(f"{k} {v}" for k, v in (info.get("fallback_reasons") or {}).items())
-        hint = "" if info.get("ast_available") else f"; install {install} for syntax-tree analysis"
+        hint = (
+            ""
+            if info.get("ast_available")
+            else f"; {_parser_hint(install, 'syntax-tree analysis')}"
+        )
         notes.append(
             f"{language}: {info.get('mode')}; {fell_back} of {total} files read without the "
             f"syntax tree ({reasons}); every check still runs{hint}"

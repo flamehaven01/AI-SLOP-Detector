@@ -20,6 +20,7 @@ from pathlib import Path
 
 from rich.console import Console
 
+from slop_detector import renderer_glossary
 from slop_detector.core import SlopDetector
 from slop_detector.languages import js_analyzer
 from slop_detector.renderer_markdown import generate_markdown_report
@@ -66,6 +67,8 @@ def test_go_is_described_with_nothing_missing(tmp_path, monkeypatch):
 
 
 def test_reports_name_the_unmeasured_checks(tmp_path, monkeypatch):
+    # the install hint is the Python 3.10+ wording (3.23.2 test covers 3.8/3.9)
+    monkeypatch.setattr(renderer_glossary, "_parsers_supported", lambda version=None: True)
     result = _analyze_fallback(tmp_path, monkeypatch)
 
     text = generate_text_report(result)

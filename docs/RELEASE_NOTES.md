@@ -29,7 +29,8 @@ regex reader runs and the result says why. Details in the
 - **Reader in every report**: terminal, HTML, markdown, text, the AI report
   header (`analysis_modes`) and the work order (`reader:` rows) say how many
   files were read without the syntax tree and why, also when they have no
-  findings. Rust results carry `fallback_reason` too.
+  findings. Rust results carry `fallback_reason` too. On Python 3.8/3.9 the
+  line says syntax-tree analysis needs Python 3.10+ instead of an install hint.
 - **VS Code extension 3.23.2**: runs the 3.23.2 backend when none is installed.
 - **Limits**: names are checked per function, not per block; package-level
   names, call-shaped conversions and Go 1.26 `new(expr)` are not resolved;
