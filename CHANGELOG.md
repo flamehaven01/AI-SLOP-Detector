@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [3.23.2] - Unreleased
+## [3.23.2] - 2026-12-21
 
 Go files are read from the syntax tree when the `[go]` extra is installed. The
 six Go rules keep their ids, severities and scoring; what they read changes.
