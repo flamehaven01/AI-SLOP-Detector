@@ -1234,7 +1234,7 @@ def _with_effect(graph: _Graph):
         f: (own_reasons or {"unknown_callee"}) if states[f] == EFFECT_UNKNOWN else set()
         for f, (_, _, own_reasons, _) in local.items()
     }
-    details = {
+    details: Dict[FunctionNode, Set[str]] = {
         f: own if states[f] == EFFECT_UNKNOWN else set() for f, (_, _, _, own) in local.items()
     }
     return states, {f: callees for f, (_, callees, _, _) in local.items()}, reasons, details
