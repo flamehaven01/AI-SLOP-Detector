@@ -47,7 +47,11 @@ _MEANS_CLONE_CLUSTER = (
 )
 
 
-_MEASURE_WITH = {"javascript": "ai-slop-detector[js]", "go": "ai-slop-detector[go]"}
+_MEASURE_WITH = {
+    "javascript": "ai-slop-detector[js]",
+    "go": "ai-slop-detector[go]",
+    "rust": "ai-slop-detector[rust]",
+}
 
 
 def capability_notes(scan_coverage: Dict[str, Any]) -> List[str]:

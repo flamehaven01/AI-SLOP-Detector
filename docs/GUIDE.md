@@ -499,7 +499,8 @@ reached), `dbg!()` calls (medium) and TODO/FIXME/HACK/XXX comments (low, reporte
 scored). Calls inside strings, comments and `macro_rules!` bodies are not calls; items under
 `#[cfg(test)]`, `#[test]` or an attribute ending in `::test` are test code. The token scanner
 measures every Rust rule, so results are the same with or without the extra
-(`analysis_modes` says which reader ran). Cargo's `target/` is skipped for Rust files and
+(`analysis_modes` says which reader ran; a file the parser rejects carries
+`fallback_reason: syntax_error`). Cargo's `target/` is skipped for Rust files and
 listed as excluded in scan coverage. Results appear under `rust_file_results`.
 
 ---

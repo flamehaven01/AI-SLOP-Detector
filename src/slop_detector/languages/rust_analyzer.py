@@ -153,6 +153,8 @@ class RustFileAnalysis:
     status: str = "clean"  # clean | suspicious | critical_deficit
     source_sha256: str = ""
     content_origin: str = ""
+    # why the token scanner read the file: syntax_error / parser_unavailable
+    fallback_reason: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -163,6 +165,7 @@ class RustFileAnalysis:
             "blank_lines": self.blank_lines,
             "ldr_equivalent": round(self.ldr_equivalent, 4),
             "ast_mode": self.ast_mode,
+            "fallback_reason": self.fallback_reason,
             "slop_score": round(self.slop_score, 2),
             "status": self.status,
             "issues": [i.to_dict() for i in self.issues],
@@ -179,6 +182,7 @@ class RustAnalyzer:
         result = self._analyze_ast(file_path, content) if _TS_AVAILABLE else None
         if result is None:
             result = self._analyze_tokens(file_path, content)
+            result.fallback_reason = "syntax_error" if _TS_AVAILABLE else "parser_unavailable"
         return bind_lines(result, content, digest)
 
     def _analyze_tokens(self, file_path: str, content: str) -> RustFileAnalysis:

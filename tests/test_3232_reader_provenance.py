@@ -21,7 +21,7 @@ from rich.console import Console
 from slop_detector.ai_report import render_ai_report
 from slop_detector.ai_report_md import render_ai_report_md
 from slop_detector.core import SlopDetector
-from slop_detector.languages import go_analyzer
+from slop_detector.languages import go_analyzer, rust_analyzer
 from slop_detector.renderer_html import generate_html_report
 from slop_detector.renderer_markdown import generate_markdown_report
 from slop_detector.renderer_terminal import print_summary
@@ -118,6 +118,46 @@ def test_a_zero_finding_fallback_is_still_named(tmp_path):
     assert _ai_header(result)["analysis_modes"]["go"] == go
     md = render_ai_report_md(result)
     assert "| reader: go | mixed | 2 files; syntax tree 1, without it 1 (syntax_error 1) |" in md
+
+
+CLEAN_RS = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n"
+BROKEN_RS = "fn main( {\n    let x = 1;\n}\n"
+
+needs_rust_parser = pytest.mark.skipif(
+    not rust_analyzer._TS_AVAILABLE, reason="needs the [rust] extra (tree-sitter-rust)"
+)
+
+
+@needs_rust_parser
+def test_a_rust_syntax_error_is_named_as_one(tmp_path):
+    # the Rust reader recorded no reason, so reports printed the internal
+    # placeholder `not_recorded` for a file the parser rejected
+    result = _scan(tmp_path, {"a.rs": CLEAN_RS, "broken.rs": BROKEN_RS})
+
+    broken = [r for r in result.rust_file_results if r.file_path.endswith("broken.rs")][0]
+    assert broken.ast_mode is False and broken.fallback_reason == "syntax_error"
+    assert broken.to_dict()["fallback_reason"] == "syntax_error"
+    rust = result.scan_coverage["analysis_modes"]["rust"]
+    assert rust["files"] == {"syntax_tree": 1, "fallback": 1}
+    assert rust["fallback_reasons"] == {"syntax_error": 1}
+    for name, report in _human_reports(result).items():
+        assert (
+            "rust: mixed; 1 of 2 files read without the syntax tree (syntax_error 1)" in report
+        ), name
+        assert "not_recorded" not in report, name
+    assert "not_recorded" not in render_ai_report_md(result)
+
+
+def test_without_the_rust_parser_the_hint_names_the_extra(tmp_path, monkeypatch):
+    monkeypatch.setattr(rust_analyzer, "_TS_AVAILABLE", False)
+    result = _scan(tmp_path, {"a.rs": CLEAN_RS})
+
+    assert result.scan_coverage["analysis_modes"]["rust"]["fallback_reasons"] == {
+        "parser_unavailable": 1
+    }
+    for name, report in _human_reports(result).items():
+        assert "install ai-slop-detector[rust] for syntax-tree analysis" in report, name
+        assert "the language extra" not in report, name
 
 
 def test_a_single_file_report_has_an_empty_reader_map(tmp_path):

@@ -51,7 +51,9 @@ six Go rules keep their ids, severities and scoring; what they read changes.
   (syntax_error 1); every check still runs`, also when those files have no
   findings, with an install hint when the parser is missing. The AI report
   header carries `analysis_modes` and the work order a `reader:` row per
-  language. New keys only; existing keys are unchanged.
+  language. A Rust file the parser rejects says `syntax_error` too
+  (`rust_file_results[].fallback_reason`, new key), and the Rust install hint
+  names `ai-slop-detector[rust]`. New keys only; existing keys are unchanged.
 - **VS Code extension 3.23.2**: it runs the 3.23.2 backend when none is
   installed, and its README describes the Go syntax tree.
 
