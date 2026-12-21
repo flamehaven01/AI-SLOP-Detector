@@ -8,7 +8,9 @@ path cannot read fails, it is never a file with no findings.
 
 import pytest
 
+from slop_detector.ai_report_md import render_ai_report_md
 from slop_detector.languages import rust_analyzer
+from tests.test_3232_reader_provenance import _human_reports, _scan
 
 POS = """pub fn parse(input: &str) -> Result<u8, Error> {
     todo!("parse the header")
@@ -314,3 +316,29 @@ def test_a_macro_written_in_a_comment_is_not_a_todo_marker(kind, tmp_path, monke
         ("rust_todo_comment", 7),
         ("rust_todo_comment", 8),
     ]
+
+
+# 3.23.2 reader provenance, here so the Rust job (parser installed, no skips) runs it
+CLEAN_RS = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n"
+BROKEN_RS = "fn main( {\n    let x = 1;\n}\n"
+
+
+def test_a_rust_syntax_error_is_named_as_one(tmp_path):
+    if not rust_analyzer._TS_AVAILABLE:
+        pytest.skip("needs the [rust] extra (tree-sitter-rust)")
+    # the Rust reader recorded no reason, so reports printed the internal
+    # placeholder `not_recorded` for a file the parser rejected
+    result = _scan(tmp_path, {"a.rs": CLEAN_RS, "broken.rs": BROKEN_RS})
+
+    broken = [r for r in result.rust_file_results if r.file_path.endswith("broken.rs")][0]
+    assert broken.ast_mode is False and broken.fallback_reason == "syntax_error"
+    assert broken.to_dict()["fallback_reason"] == "syntax_error"
+    rust = result.scan_coverage["analysis_modes"]["rust"]
+    assert rust["files"] == {"syntax_tree": 1, "fallback": 1}
+    assert rust["fallback_reasons"] == {"syntax_error": 1}
+    for name, report in _human_reports(result).items():
+        assert (
+            "rust: mixed; 1 of 2 files read without the syntax tree (syntax_error 1)" in report
+        ), name
+        assert "not_recorded" not in report, name
+    assert "not_recorded" not in render_ai_report_md(result)

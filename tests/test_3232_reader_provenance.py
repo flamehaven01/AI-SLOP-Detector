@@ -123,31 +123,6 @@ def test_a_zero_finding_fallback_is_still_named(tmp_path):
 
 
 CLEAN_RS = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n"
-BROKEN_RS = "fn main( {\n    let x = 1;\n}\n"
-
-needs_rust_parser = pytest.mark.skipif(
-    not rust_analyzer._TS_AVAILABLE, reason="needs the [rust] extra (tree-sitter-rust)"
-)
-
-
-@needs_rust_parser
-def test_a_rust_syntax_error_is_named_as_one(tmp_path):
-    # the Rust reader recorded no reason, so reports printed the internal
-    # placeholder `not_recorded` for a file the parser rejected
-    result = _scan(tmp_path, {"a.rs": CLEAN_RS, "broken.rs": BROKEN_RS})
-
-    broken = [r for r in result.rust_file_results if r.file_path.endswith("broken.rs")][0]
-    assert broken.ast_mode is False and broken.fallback_reason == "syntax_error"
-    assert broken.to_dict()["fallback_reason"] == "syntax_error"
-    rust = result.scan_coverage["analysis_modes"]["rust"]
-    assert rust["files"] == {"syntax_tree": 1, "fallback": 1}
-    assert rust["fallback_reasons"] == {"syntax_error": 1}
-    for name, report in _human_reports(result).items():
-        assert (
-            "rust: mixed; 1 of 2 files read without the syntax tree (syntax_error 1)" in report
-        ), name
-        assert "not_recorded" not in report, name
-    assert "not_recorded" not in render_ai_report_md(result)
 
 
 def test_without_the_rust_parser_the_hint_names_the_extra(tmp_path, monkeypatch):
