@@ -28,6 +28,7 @@ https://github.com/flamehaven01/Flamehaven-MICA.
 | History and self-calibration | `history.py`, `ml/self_calibrator.py`, `ml/calibration_evidence.py` |
 | CLI | `cli.py`, options `cli_parsers.py`; terminal screen `renderer_terminal.py` |
 | Reports | `renderer_html.py`, `renderer_markdown.py`; AI work order `ai_report_md.py`, JSON Lines `ai_report.py` |
+| Fix verification (snapshot, prove) | `service/prove.py`, `cli_prove.py` |
 | VS Code extension, npm wrapper | `vscode-extension/`, `npm-wrapper/` |
 
 ## Making a change
@@ -55,6 +56,8 @@ https://github.com/flamehaven01/Flamehaven-MICA.
    ruff check src/ tests/
    mypy src/
    ```
+   CI installs the newest mypy, so a new mypy release can fail a push that
+   passed locally.
 3. The full suite on the newest Python you have and on Python 3.8, the
    oldest supported: `pytest -q`.
 4. If output could have changed: run the same targets with the previous
@@ -87,7 +90,9 @@ prepares and verifies, then stops and asks.
 2. `CHANGELOG.md`: a dated section with "Changes you see when upgrading";
    `docs/RELEASE_NOTES.md`: the release section and its highlights row.
    State what changes results apart from what does not (DI-001).
-3. Push to `main` as a fast-forward (no force push) and wait for every CI job.
+3. Push to `main` without force and wait for every CI job. If `main` moved
+   (a bot commits the download chart there), merge it instead of rebasing,
+   so commits that were already verified keep their hashes.
 4. Annotated tag `vX.Y.Z` with the message `release X.Y.Z`, on the commit CI
    passed.
 5. A GitHub Release publishes PyPI and npm (the workflow checks the versions).

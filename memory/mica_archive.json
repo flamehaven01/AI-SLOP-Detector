@@ -3,7 +3,7 @@
   "mica_schema_version": "0.2.9",
   "project": {
     "name": "ai-slop-detector",
-    "version": "3.19.0",
+    "version": "3.23.2",
     "version_note": "the latest release; an invariant with an 'unreleased' status applies only to the development line after it",
     "status": "active",
     "summary": "Static analyzer for warning signs of unfinished code in Python, JS/TS, Go and Rust. Runs locally; reports for people (terminal, HTML, Markdown) and for AI agents (work order, JSON Lines, JSON, MCP)."
@@ -254,9 +254,54 @@
       "held_by": [
         "tests/test_mcp_docs_match_framing.py::test_the_docs_match_the_server_on_newline_framing"
       ]
+    },
+    {
+      "id": "DI-020",
+      "label": "prove-holds-what-it-cannot-show",
+      "statement": "prove calls a finding that disappeared a fix candidate only when it can show the fix: the file was measured the same way before and after, nothing was suppressed, and the function that held the finding is found again (Python by qualified name; JS/TS by name, exactly once, with the same node kind). Everything else is held for a person, never passed: a deleted or renamed function, a suppression, a lost or changed measurement, a name defined twice, and every Go finding, since Go has no names yet. A future Go name check keys methods by receiver type plus name and has no bare-name fallback.",
+      "severity": "critical",
+      "held_by": [
+        "tests/test_319_prove_loop.py::test_b3_deleted_or_renamed_function_is_held",
+        "tests/test_319_prove_loop.py::test_b4_suppression_is_not_a_fix",
+        "tests/test_319_prove_loop.py::test_b6_a_measurement_lost_after_the_change_is_held",
+        "tests/test_3231_js_prove_symbols.py::test_two_functions_of_the_same_name_after_the_change_are_ambiguous",
+        "tests/test_3231_js_prove_symbols.py::test_a_go_finding_that_is_gone_is_still_unverifiable"
+      ],
+      "binding": {
+        "origin_episode": "v3.19.0 (2026-11-29): snapshot/prove added; 26 deliberately fake fixes (deleting, renaming or suppressing instead of fixing) were all held and none was reported as fixed",
+        "lesson_ref": "tests/test_319_prove_loop.py"
+      }
+    },
+    {
+      "id": "DI-021",
+      "label": "every-file-says-which-reader-read-it",
+      "statement": "Every analyzed file records which reader produced its result: the syntax tree, or the text fallback with its reason (parser_unavailable or syntax_error). Every report carries the per-language counts, also for files with no findings. The fallback is taken only for the user's file (no parser, or a syntax error); an exception inside our own tree code is raised, never hidden behind the fallback.",
+      "severity": "critical",
+      "held_by": [
+        "tests/test_3232_reader_provenance.py::test_without_the_parser_every_report_names_the_regex_reader",
+        "tests/test_3232_reader_provenance.py::test_a_zero_finding_fallback_is_still_named",
+        "tests/test_3232_go_l1.py::test_an_error_inside_the_parser_path_is_not_hidden",
+        "tests/test_rust_analyzer.py::test_a_rust_syntax_error_is_named_as_one"
+      ],
+      "binding": {
+        "origin_episode": "v3.23.2 (2026-12-21): the release-day check, run as a user on every language, found a Rust file the parser rejected reported with an internal placeholder instead of syntax_error; fixed before the release",
+        "lesson_ref": "tests/test_3232_reader_provenance.py"
+      }
+    },
+    {
+      "id": "DI-022",
+      "label": "the-snapshot-stores-what-prove-reads",
+      "statement": "The snapshot stores what prove reads and nothing else. For a JS/TS file that is only the names holding a finding's line, each with all its definitions, so every lookup prove makes answers as it would with the full table. Names for the files prove scans again are read when an item asks, once per file and digest. A new snapshot field needs a reader; the size is measured in the format the CLI writes.",
+      "severity": "high",
+      "held_by": [
+        "tests/test_3231_prove_snapshot_scope.py::test_the_kept_names_place_every_line_as_all_the_names_do",
+        "tests/test_3231_prove_snapshot_scope.py::test_prove_reads_the_names_of_a_changed_file_once",
+        "tests/test_3232_snapshot_shape.py::test_the_snapshot_file_has_only_the_keys_prove_reads",
+        "tests/test_3232_snapshot_shape.py::test_only_the_name_holding_a_finding_is_written"
+      ]
     }
   ],
   "operation_meta": {
-    "last_updated": "2026-11-19"
+    "last_updated": "2026-12-21"
   }
 }
