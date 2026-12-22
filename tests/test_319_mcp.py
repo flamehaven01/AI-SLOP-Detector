@@ -333,6 +333,10 @@ def test_b12_the_server_tells_an_agent_the_loop(root):
     instructions, tools, schema = _session("cli", root, steps)
     order = [instructions.index(n) for n in ("slop_work_order", "slop_snapshot", "slop_prove")]
     assert order == sorted(order), instructions
+    # 3.24: the short list and one item at a time come first; the work order is
+    # every finding in one document.
+    assert instructions.index("detail='summary'") < instructions.index("item_id")
+    assert instructions.index("item_id") < instructions.index("slop_work_order")
     assert "slop_ai_report" in instructions
     manifest = _shown(schema)
     assert instructions in manifest  # the tool names alone are in the endpoint list
@@ -340,3 +344,4 @@ def test_b12_the_server_tells_an_agent_the_loop(root):
     assert "JSON text plus structuredContent" not in manifest
     for name in ("slop_analyze_file", "slop_analyze_project"):
         assert "slop_work_order" in tools[name], tools[name]
+        assert "slop_ai_report" in tools[name], tools[name]

@@ -146,8 +146,9 @@ def test_dependency_noise_is_a_flag_not_a_status(root):
     mods = ["os", "sys", "json", "re", "csv", "math", "time", "glob", "shutil", "string"]
     source = "".join(f"import {m}\n" for m in mods) + "def f():\n    pass\n\n\ndef g():\n    pass\n"
     result = _analyze(_write(root / "c.py", source))
-    assert result.deficit_score >= 70.0
-    assert result.status is SlopStatus.CRITICAL_DEFICIT
+    # 3.24: ten unused imports are scored 1/11, not as a ratio of 0.
+    assert 50.0 <= result.deficit_score < 70.0
+    assert result.status is SlopStatus.INFLATED_SIGNAL
     assert "dependency_noise" in getattr(result, "flags", []), "flags missing"
     assert "dependency_noise" in result.to_dict().get("flags", [])
 

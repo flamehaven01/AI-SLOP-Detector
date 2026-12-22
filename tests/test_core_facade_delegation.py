@@ -50,4 +50,4 @@ def test_analyze_project_delegates_aggregation_to_project_helper(monkeypatch, tm
     assert captured["args"][0] == str(tmp_path)
     assert captured["args"][1] == str(tmp_path)
     assert len(captured["args"][2]) == 1
-    assert captured["kwargs"] == {"analysis_failures": []}
+    assert captured["kwargs"] == {"analysis_failures": [], "ldr_acceptable": 0.6}

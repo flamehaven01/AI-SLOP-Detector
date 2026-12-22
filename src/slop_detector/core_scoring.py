@@ -24,6 +24,13 @@ class SkipProxy:
         return getattr(self._wrapped, name)
 
 
+def scored_usage_ratio(ddc: Any) -> float:
+    """The DDC ratio the score and the gates read (DDCResult); a stand-in that
+    carries only the measured ratio is read as that ratio."""
+    scored = getattr(ddc, "scored_usage_ratio", None)
+    return float(ddc.usage_ratio if scored is None else scored)
+
+
 def compute_gqg(
     weights: Mapping[str, float], ldr: Any, inflation_normalized: float, ddc: Any, purity: float
 ) -> float:
@@ -37,7 +44,7 @@ def compute_gqg(
         (
             w_ldr * log(max(1e-4, ldr.ldr_score))
             + w_inf * log(max(1e-4, 1.0 - inflation_normalized))
-            + w_ddc * log(max(1e-4, ddc.usage_ratio))
+            + w_ddc * log(max(1e-4, scored_usage_ratio(ddc)))
             + w_pur * log(max(1e-4, purity))
         )
         / total_w
@@ -60,9 +67,9 @@ def build_metric_warnings(
         elif inflation.inflation_score > 0.5:
             warnings.append(f"WARNING: High inflation ratio {inflation.inflation_score:.2f}")
     if "ddc" not in skip:
-        if ddc.usage_ratio < 0.50:
+        if scored_usage_ratio(ddc) < 0.50:
             warnings.append(f"CRITICAL: Only {ddc.usage_ratio:.2%} of imports used")
-        elif ddc.usage_ratio < 0.70:
+        elif scored_usage_ratio(ddc) < 0.70:
             warnings.append(f"WARNING: Low import usage {ddc.usage_ratio:.2%}")
         if ddc.fake_imports:
             warnings.append(f"FAKE IMPORTS: {', '.join(ddc.fake_imports)}")
@@ -145,7 +152,7 @@ def compute_deficit_breakdown(
 
     ldr_loss = -w_ldr * log(max(1e-4, ldr.ldr_score))
     inf_loss = -w_inf * log(max(1e-4, 1.0 - inflation_normalized))
-    ddc_loss = -w_ddc * log(max(1e-4, ddc.usage_ratio))
+    ddc_loss = -w_ddc * log(max(1e-4, scored_usage_ratio(ddc)))
     pur_loss = -w_pur * log(max(1e-4, purity))
     total_loss = (ldr_loss + inf_loss + ddc_loss + pur_loss) / total_w
 
@@ -190,7 +197,9 @@ def calculate_slop_status(
     high_patterns = [issue for issue in pattern_issues if issue.severity.value == "high"]
     purity = exp(-0.5 * len(critical_patterns))
     effective_ldr = SkipProxy(ldr, ldr_score=1.0) if "ldr" in skip else ldr
-    effective_ddc = SkipProxy(ddc, usage_ratio=1.0) if "ddc" in skip else ddc
+    effective_ddc = (
+        SkipProxy(ddc, usage_ratio=1.0, scored_usage_ratio=1.0) if "ddc" in skip else ddc
+    )
 
     gqg = compute_gqg(weights, effective_ldr, inflation_normalized, effective_ddc, purity)
     base_deficit_score = 100 * (1 - gqg)

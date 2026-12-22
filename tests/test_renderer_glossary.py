@@ -29,12 +29,15 @@ def test_project_metric_rows_shape_and_directions():
         "Average Deficit Score",
         "Weighted Deficit Score",
         "Logic Density Ratio (LDR)",
+        "Low-Density Share",
         "Inflation-to-Code Ratio (ICR)",
         "Dependency Usage Ratio (DDC)",
     ]
-    assert [r["direction"] for r in rows] == ["Lower", "Lower", "Higher", "Lower", "Higher"]
+    directions = [r["direction"] for r in rows]
+    assert directions == ["Lower", "Lower", "Higher", "Lower", "Lower", "Higher"]
     for r in rows:
-        assert r["health"] in {"good", "warn", "bad"}
+        expected = {"info"} if r["label"] == "Low-Density Share" else {"good", "warn", "bad"}
+        assert r["health"] in expected
         assert r["means"]  # every metric has a plain-language explanation
 
 

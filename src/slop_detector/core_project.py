@@ -681,6 +681,23 @@ def project_ldr(
     return average, sum(entry["share"] for entry in low), low
 
 
+def project_inflation(results: List[Any]) -> float:
+    """The line-weighted mean inflation; the plain mean without lines to weigh."""
+    rows = [(result_total_lines(r), r.inflation.inflation_score) for r in results]
+    total = sum(lines for lines, _ in rows)
+    if total <= 0:
+        return sum(score for _, score in rows) / max(1, len(rows))
+    return sum(score * lines for lines, score in rows) / total
+
+
+def project_ddc(results: List[Any]) -> float:
+    """The used share of the files' runtime imports, each file's imports counted
+    once; 1.0 when no file has any. A file without imports carries no weight."""
+    total = sum(r.ddc.runtime_import_count for r in results)
+    unused = sum(len(r.ddc.unused) for r in results)
+    return (total - unused) / total if total else 1.0
+
+
 def build_project_analysis(
     project_path: str,
     prioritization_path: str,
@@ -724,10 +741,8 @@ def build_project_analysis(
     with_code = [r for r in measured if "no_executable_code" not in getattr(r, "flags", [])]
     average_ldr, low_density_share, low_density_files = project_ldr(with_code, ldr_acceptable)
     with_inflation, with_ddc = python_metric_files(python_results)
-    average_inflation = sum(r.inflation.inflation_score for r in with_inflation) / max(
-        1, len(with_inflation)
-    )
-    average_ddc = sum(result.ddc.usage_ratio for result in with_ddc) / max(1, len(with_ddc))
+    average_inflation = project_inflation(with_inflation)
+    average_ddc = project_ddc(with_ddc) if with_ddc else 0.0
 
     weighted_results = aggregation_weighted_results(
         all_results, use_weighted_analysis, scan_coverage

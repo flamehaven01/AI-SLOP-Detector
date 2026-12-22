@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
+from slop_detector.core_scoring import scored_usage_ratio
 from slop_detector.gate.models import (
     GateMode,
     GateResult,
@@ -310,7 +311,7 @@ class CIGate:
         ):
             return GateVerdict.FAIL
 
-        if "ddc" not in skipped and file_result.ddc.usage_ratio < self.thresholds.ddc_fail:
+        if "ddc" not in skipped and scored_usage_ratio(file_result.ddc) < self.thresholds.ddc_fail:
             return GateVerdict.FAIL
 
         # Check WARN conditions

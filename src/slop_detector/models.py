@@ -25,6 +25,9 @@ class LDRResult:
     is_abc_interface: bool = False
     is_type_stub: bool = False
     is_packaging_init: bool = False  # empty __init__.py — Python packaging convention
+    # Those of empty_lines that declare rather than leave out: an empty abstract
+    # method, a .pyi stub (3.24).
+    declaration_lines: int = 0
 
     def __post_init__(self) -> None:
         if not (0.0 <= self.ldr_score <= 1.0):
@@ -41,6 +44,7 @@ class LDRResult:
             "is_abc_interface": self.is_abc_interface,
             "is_type_stub": self.is_type_stub,
             "is_packaging_init": self.is_packaging_init,
+            "declaration_lines": self.declaration_lines,
         }
 
 
@@ -88,11 +92,23 @@ class DDCResult:
     type_checking_imports: List[str]
     usage_ratio: float
     grade: str
+    runtime_import_count: Optional[int] = None  # the ratio's denominator
+    scored_usage_ratio: Optional[float] = None  # always derived, see below
 
     def __post_init__(self) -> None:
         if not (0.0 <= self.usage_ratio <= 1.0):
             _logger.warning("DDCResult.usage_ratio %.4f out of [0,1] — clamped", self.usage_ratio)
             self.usage_ratio = max(0.0, min(1.0, self.usage_ratio))
+        if self.runtime_import_count is None:
+            used = set(self.actually_used) - set(self.type_checking_imports)
+            self.runtime_import_count = len(used) + len(self.unused)
+        # What the score and the gates read (3.24). A ratio of 0 says the same for
+        # one unused import and for twenty, and its logarithm made either one a
+        # critical file. With none used it is 1 / (n + 1), the ratio with one used
+        # import more; any other ratio is scored as measured.
+        count = self.runtime_import_count
+        none_used = self.usage_ratio == 0.0 and count > 0
+        self.scored_usage_ratio = 1.0 / (count + 1) if none_used else self.usage_ratio
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -103,6 +119,8 @@ class DDCResult:
             "type_checking_imports": self.type_checking_imports,
             "usage_ratio": self.usage_ratio,
             "grade": self.grade,
+            "runtime_import_count": self.runtime_import_count,
+            "scored_usage_ratio": self.scored_usage_ratio,
         }
 
 

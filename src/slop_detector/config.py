@@ -322,7 +322,7 @@ class Config:
             ".claude/**",
         ],
         "exceptions": {
-            "abc_interface": {"enabled": True, "penalty_reduction": 0.5},
+            "abc_interface": {"enabled": True, "penalty_reduction": 1.0},
             "config_files": {
                 "enabled": True,
                 "patterns": [

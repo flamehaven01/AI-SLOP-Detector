@@ -112,6 +112,7 @@ class DDCCalculator:
             type_checking_imports=sorted(list(type_checking_imports)),
             usage_ratio=usage_ratio,
             grade=grade,
+            runtime_import_count=total_runtime,
         )
 
     def _collect_imports(self, tree: ast.AST, content: str) -> tuple[dict[str, str], Set[str]]:

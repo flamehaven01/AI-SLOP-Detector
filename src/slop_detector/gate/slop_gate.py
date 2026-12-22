@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass
 from typing import List, Mapping, Optional, Sequence, Tuple
 
-from slop_detector.core_scoring import calculate_pattern_penalty
+from slop_detector.core_scoring import calculate_pattern_penalty, scored_usage_ratio
 
 HALT_THRESHOLD_LDR = 0.60
 HALT_THRESHOLD_DDC = 0.50
@@ -219,7 +219,7 @@ class SlopGate:
     def evaluate_from_file_analysis(self, file_analysis) -> SlopGateDecision:
         """Convenience: evaluate directly from a FileAnalysis object."""
         ldr = getattr(file_analysis.ldr, "ldr_score", 0.0)
-        ddc = getattr(file_analysis.ddc, "usage_ratio", 0.0)
+        ddc = scored_usage_ratio(file_analysis.ddc)
         inflation = getattr(file_analysis.inflation, "inflation_score", 0.0)
 
         pattern_penalty = calculate_pattern_penalty(getattr(file_analysis, "pattern_issues", []))

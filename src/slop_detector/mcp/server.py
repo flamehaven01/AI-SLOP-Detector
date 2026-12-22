@@ -42,15 +42,17 @@ EVIDENCE = "ai-slop-detector/evidence"
 CATALOG = "ai-slop-detector/catalog"
 # What an agent is told on connect (MCP instructions) and by slop_schema.
 _LOOP = (
-    "To review or fix code: call slop_work_order for the findings with their evidence "
-    "and rules; call slop_snapshot before any edit; fix; then call slop_prove with that "
-    "snapshot. Its receipt is a candidate for a person to review, never an approval. "
-    "slop_ai_report gives the same findings as JSON Lines records with their ids. "
-    "slop_analyze_file and slop_analyze_project return metric snapshots without "
-    "finding ids, not a work list."
+    "To review or fix code: call slop_ai_report with detail='summary' for the rules and "
+    "one short row per finding, then with item_id for one finding's evidence and code "
+    "(detail='items' gives a page of them); slop_work_order is every finding in one "
+    "markdown document. Call slop_snapshot before any edit; fix; then call slop_prove "
+    "with that snapshot. Its receipt is a candidate for a person to review, never an "
+    "approval. slop_analyze_file and slop_analyze_project return metric snapshots "
+    "without finding ids, not a work list."
 )
 _SNAPSHOT_NOTE = (
-    " A metric snapshot without finding ids; to review or fix code use slop_work_order."
+    " A metric snapshot without finding ids; to review or fix code use slop_ai_report "
+    "(detail='summary' first) or slop_work_order."
 )
 _TOOLS = {
     "slop_schema": "Return the AI-SLOP Detector agent surface manifest: the tools and their order.",

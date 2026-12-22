@@ -56,10 +56,10 @@ consent_complexity:
 
 # Exception handling
 exceptions:
-  # ABC interfaces get reduced LDR penalty
+  # Empty abstract methods and .pyi stubs are declarations, not missing code
   abc_interface:
     enabled: true
-    penalty_reduction: 0.5  # 50% reduction
+    penalty_reduction: 1.0  # share of their lines that counts as code
     
   # Config files get BCR exemption
   config_files:

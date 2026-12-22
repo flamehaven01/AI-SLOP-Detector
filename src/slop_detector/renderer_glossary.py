@@ -25,6 +25,10 @@ DEFICIT_BANDS = bands_text()
 
 # Plain-language meanings shared by project- and file-level metric rows.
 _MEANS_LDR = "Share of code lines that contain real implementation."
+_MEANS_LOW_DENSITY = (
+    "Code lines that sit in files below the acceptable LDR: where to look first, "
+    "not the share of empty code."
+)
 _MEANS_ICR = "Unjustified jargon compared with average cyclomatic complexity."
 _MEANS_DDC = "Imported libraries that are referenced by runtime code."
 # The value of a Python-only metric in a project where no Python file has it.
@@ -157,7 +161,8 @@ def project_metric_rows(result: Any) -> List[Dict[str, str]]:
     """Return ordered metric descriptors for a ProjectAnalysis result.
 
     Each row: label, value (display), direction ("Lower"/"Higher"), health
-    ("good"/"warn"/"bad", or "n/a" when nothing was measured), means.
+    ("good"/"warn"/"bad", "info" for a row that is not judged, or "n/a" when
+    nothing was measured), means.
     """
     rows = _project_metric_rows(result)
     if not score_is_valid(result):
@@ -178,6 +183,23 @@ def project_metric_rows(result: Any) -> List[Dict[str, str]]:
                 row = next(r for r in rows if r["label"] == label)
                 row["value"], row["health"] = _NOT_MEASURED_PYTHON, "n/a"
     return rows
+
+
+def _low_density_value(result: Any) -> str:
+    """The share, and the files that make up most of it."""
+    files = list(getattr(result, "ldr_low_density_files", None) or [])
+    text = f"{getattr(result, 'ldr_low_density_share', 0.0):.1%}"
+    if not files:
+        return text
+    root = Path(str(getattr(result, "project_path", "")))
+    named = []
+    for entry in sorted(files, key=lambda e: (-e["share"], e["file"]))[:3]:
+        shown = Path(entry["file"])
+        if root in shown.parents:
+            shown = shown.relative_to(root)
+        named.append(f"{shown.as_posix()} {entry['share']:.1%}")
+    more = f", +{len(files) - 3} more" if len(files) > 3 else ""
+    return f"{text} in {len(files)} file{'s' if len(files) > 1 else ''}: {', '.join(named)}{more}"
 
 
 def _project_metric_rows(result: Any) -> List[Dict[str, str]]:
@@ -202,6 +224,13 @@ def _project_metric_rows(result: Any) -> List[Dict[str, str]]:
             "direction": "Higher",
             "health": _ldr_health(result.avg_ldr),
             "means": _MEANS_LDR,
+        },
+        {
+            "label": "Low-Density Share",
+            "value": _low_density_value(result),
+            "direction": "Lower",
+            "health": "info",  # locates files; the LDR row above is the judged value
+            "means": _MEANS_LOW_DENSITY,
         },
         {
             "label": "Inflation-to-Code Ratio (ICR)",

@@ -51,6 +51,72 @@ def is_empty_function(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool
     return False
 
 
+def _is_declaration_body(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether a body only declares: empty, or nothing but raise NotImplementedError."""
+    if is_empty_function(func_node):
+        return True
+    body = [node for node in func_node.body if not _is_docstring_stmt(node)]
+    if len(body) != 1 or not isinstance(body[0], ast.Raise):
+        return False
+    raised = body[0].exc
+    raised = raised.func if isinstance(raised, ast.Call) else raised
+    return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
+
+
+def _abc_names(tree: ast.AST) -> tuple[set[str], set[str]]:
+    """The names this file gives to abc.abstractmethod and to the abc module."""
+    methods: set[str] = set()
+    modules: set[str] = set()
+    for node in walk_nodes(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "abc" and not node.level:
+            methods.update(a.asname or a.name for a in node.names if a.name == "abstractmethod")
+        elif isinstance(node, ast.Import):
+            modules.update(a.asname or a.name for a in node.names if a.name == "abc")
+    return methods, modules
+
+
+def _is_abstract_decorator(decorator: ast.expr, methods: set[str], modules: set[str]) -> bool:
+    """Whether a decorator is abc.abstractmethod under one of the names of _abc_names."""
+    if isinstance(decorator, ast.Name):
+        return decorator.id in methods
+    return (
+        isinstance(decorator, ast.Attribute)
+        and decorator.attr == "abstractmethod"
+        and isinstance(decorator.value, ast.Name)
+        and decorator.value.id in modules
+    )
+
+
+def _is_declared_method(item: ast.stmt, methods: set[str], modules: set[str]) -> bool:
+    """Whether a class member is an abstract method whose body only declares."""
+    return (
+        isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(_is_abstract_decorator(d, methods, modules) for d in item.decorator_list)
+        and _is_declaration_body(item)
+    )
+
+
+def declared_line_numbers(tree: ast.AST) -> set[int]:
+    """Lines of the abstract methods that only declare (3.24).
+
+    The decorator must be abc's, and the class needs a base or a metaclass:
+    without one abstractmethod has no effect, the class can be instantiated and
+    the empty body runs. Methods of a Protocol are not read here.
+    """
+    methods, modules = _abc_names(tree)
+    rows: set[int] = set()
+    if not methods and not modules:
+        return rows
+
+    for node in walk_nodes(tree):
+        if not isinstance(node, ast.ClassDef) or not (node.bases or node.keywords):
+            continue
+        for item in node.body:
+            if _is_declared_method(item, methods, modules):
+                rows.update(range(item.lineno, (item.end_lineno or item.lineno) + 1))
+    return rows
+
+
 def docstring_line_numbers(tree: ast.AST) -> set[int]:
     """Line numbers of module, class, and function docstrings.
 
@@ -125,8 +191,10 @@ class LDRCalculator:
                     ):
                         empty_func_lines.update(range(node.lineno, node.end_lineno + 1))
 
+        declared = declared_line_numbers(tree)
         total_lines = 0
         logic_lines = 0
+        declaration_lines = 0
 
         # Use enumerate to get 1-based line numbers matching AST
         lines = content.split("\n")
@@ -144,19 +212,20 @@ class LDRCalculator:
             is_inside_empty_func = i in empty_func_lines
 
             if is_empty_pattern or is_inside_empty_func:
-                # Count as empty line (do not increment logic_lines)
-                pass
+                # An empty line; of these, some only declare.
+                if is_type_stub or i in declared:
+                    declaration_lines += 1
             else:
                 logic_lines += 1
 
         empty_lines = total_lines - logic_lines
         ldr_score = logic_lines / total_lines if total_lines > 0 else 0.0
 
-        # Apply penalty reduction for ABC interfaces
-        if (is_abc_interface or is_type_stub) and self.config.is_abc_exception_enabled():
-            penalty_reduction = self.config.get("exceptions.abc_interface.penalty_reduction", 0.5)
-            adjusted_logic_lines = logic_lines + (empty_lines * penalty_reduction)
-            ldr_score = adjusted_logic_lines / total_lines if total_lines > 0 else 0.0
+        # A declaration is not a missing body. It excuses its own lines only: an
+        # empty function beside it in the same file stays empty.
+        if declaration_lines and self.config.is_abc_exception_enabled():
+            reduction = self.config.get("exceptions.abc_interface.penalty_reduction", 1.0)
+            ldr_score = (logic_lines + declaration_lines * reduction) / total_lines
 
         # Determine grade
         thresholds = self.config.get_ldr_thresholds()
@@ -174,6 +243,7 @@ class LDRCalculator:
             grade=grade,
             is_abc_interface=is_abc_interface,
             is_type_stub=is_type_stub,
+            declaration_lines=declaration_lines,
         )
 
     @staticmethod
@@ -184,6 +254,11 @@ class LDRCalculator:
         if isinstance(base, ast.Name) and base.id == "ABC":
             return True
         return False
+
+    @staticmethod
+    def _is_abc_meta(value: ast.expr) -> bool:
+        """Return True if a class's metaclass refers to ABCMeta."""
+        return getattr(value, "attr", getattr(value, "id", "")) == "ABCMeta"
 
     @staticmethod
     def _has_abstract_decorator(
@@ -221,7 +296,10 @@ class LDRCalculator:
 
         for node in walk_nodes(tree):
             if isinstance(node, ast.ClassDef):
-                if any(self._is_abc_base(base) for base in node.bases):
+                if any(self._is_abc_base(base) for base in node.bases) or any(
+                    keyword.arg == "metaclass" and self._is_abc_meta(keyword.value)
+                    for keyword in node.keywords
+                ):
                     abstract, total = self._count_abc_class_methods(node)
                     abstract_method_count += abstract
                     total_method_count += total
