@@ -401,6 +401,10 @@ class ProjectAnalysis:
     # Python files that could not be parsed: scored 100, weighted by their line
     # count, and left out of the metric averages.
     parse_error_files: int = 0
+    # Since 3.24.0: the share of code lines in files whose LDR is below
+    # thresholds.ldr.acceptable, and those files ({file, lines, ldr, share}).
+    ldr_low_density_share: float = 0.0
+    ldr_low_density_files: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         # Local import keeps the data model free of presentation deps at module
@@ -418,6 +422,8 @@ class ProjectAnalysis:
             "avg_deficit_score": self.avg_deficit_score,
             "weighted_deficit_score": self.weighted_deficit_score,
             "avg_ldr": self.avg_ldr,
+            "ldr_low_density_share": self.ldr_low_density_share,
+            "ldr_low_density_files": self.ldr_low_density_files,
             "avg_inflation": self.avg_inflation,
             "avg_ddc": self.avg_ddc,
             "overall_status": self.overall_status.value,

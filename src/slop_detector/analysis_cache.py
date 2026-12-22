@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, is_dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -37,7 +38,7 @@ from slop_detector.models import (
 from slop_detector.patterns.base import Axis, Issue, Severity
 from slop_detector.semantic import SemanticFinding
 
-CACHE_ENGINE_VERSION = "analysis-cache-v60"
+CACHE_ENGINE_VERSION = "analysis-cache-v61"
 DEFAULT_CACHE_DB = Path.home() / ".slop-detector" / "analysis_cache.db"
 
 
@@ -205,6 +206,46 @@ class FileAnalysisCache:
                     payload,
                 ),
             )
+
+
+class SessionAnalysisCache(FileAnalysisCache):
+    """The same cache in memory, for one process's lifetime (the MCP server's): it
+    writes no file, and like the file it holds the newest result per path."""
+
+    def __init__(self) -> None:
+        # The server may answer from worker threads; scans are serialized (ScanService).
+        self._memory = sqlite3.connect(":memory:", check_same_thread=False)
+        self._init_db()
+
+    @contextmanager
+    def _conn(self) -> Iterator[sqlite3.Connection]:
+        with self._memory:  # commits, or rolls back on an error
+            yield self._memory
+
+
+_SESSION: ContextVar[Optional[SessionAnalysisCache]] = ContextVar(
+    "slop_session_analysis_cache", default=None
+)
+
+
+@contextmanager
+def session_cache_scope(cache: SessionAnalysisCache) -> Iterator[None]:
+    """Read-only detectors created inside reuse the results `cache` holds."""
+    token = _SESSION.set(cache)
+    try:
+        yield
+    finally:
+        _SESSION.reset(token)
+
+
+def session_cache() -> Optional[SessionAnalysisCache]:
+    return _SESSION.get()
+
+
+def names_another_file(result: FileAnalysis) -> bool:
+    """Whether a finding carries the sha256 of another project file (a same-named
+    sibling). The cache key does not cover that file, so the result is not stored."""
+    return any("same_named_sibling" in (i.evidence or {}) for i in result.pattern_issues)
 
 
 def fingerprint_config(config_dict: Dict[str, Any]) -> str:

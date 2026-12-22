@@ -5,7 +5,8 @@ engine, evaluates the gate and the exit policy (service.policy), and reports
 progress. It adds no analysis of its own.
 
 The CLI scan, the MCP tools and the REST routes all scan through it. Guarantees:
-- READ_ONLY (the default) builds no analysis cache and records no history;
+- READ_ONLY (the default) writes no analysis cache and records no history (the MCP
+  server's scans reuse results in memory, analysis_cache.session_cache_scope);
   RECORD_HISTORY is the explicit opt-in. Exports are separate, explicit writes.
 - One scan per process, across instances; a second concurrent run is refused.
 - Failures are typed (ScanFailedError.kind). A cancel takes effect at a file
@@ -44,7 +45,7 @@ _SCAN_LOCK = threading.Lock()
 
 
 class WritePolicy(enum.Enum):
-    READ_ONLY = "read_only"  # no analysis cache, no history
+    READ_ONLY = "read_only"  # no analysis cache on disk, no history
     RECORD_HISTORY = "record_history"  # analysis cache and local history
     CACHE_ONLY = "cache_only"  # analysis cache; the caller records history (the CLI does)
 

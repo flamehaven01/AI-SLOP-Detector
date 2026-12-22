@@ -795,6 +795,24 @@ def prove(
 ) -> Dict[str, Any]:
     """The receipt of a re-scan of `target` (with `config_path`, as take_snapshot)
     against the snapshot at `before_path`."""
+    return prove_scan(target, before_path, decisions_path, config_path, config_resolved)[0]
+
+
+def inventory_files(snapshot: Dict[str, Any]) -> Dict[str, str]:
+    """Path -> SHA-256 of the files a snapshot measured (evidence_binding.generation)."""
+    return {rel: entry["sha256"] for rel, entry in snapshot["inventory"].items()}
+
+
+def prove_scan(
+    target: Path,
+    before_path: Path,
+    decisions_path: Optional[Path] = None,
+    config_path: Optional[Path] = None,
+    config_resolved: bool = False,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """prove, with the state of the re-scan it compared (scan_snapshot)."""
+    from slop_detector.evidence_binding import generation
+
     root = Path(target).resolve()
     before = load_snapshot(before_path)
     decisions = load_decisions(decisions_path, before) if decisions_path is not None else None
@@ -838,9 +856,14 @@ def prove(
         held, rejected = _decision_reasons(items, decisions, before, _changed_files(before, after))
         reasons += list(held)
     reasons = sorted(set(reasons))
-    return {
+    receipt = {
         "schema": RECEIPT_SCHEMA,
         "before_sha256": before["self_digest"],
+        # the analyzed files each side measured, by path and SHA-256
+        "generations": {
+            "before": generation(inventory_files(before)),
+            "after": generation(inventory_files(after)),
+        },
         "acceptance": "HOLD" if reasons else "REVIEWABLE",
         "reasons": reasons,
         "reason_meanings": {
@@ -855,3 +878,4 @@ def prove(
         "tests": "NOT_MEASURED",
         "limits": LIMITS,
     }
+    return receipt, after

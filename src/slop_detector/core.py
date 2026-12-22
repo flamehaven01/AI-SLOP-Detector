@@ -10,7 +10,13 @@ from typing import Any, Callable, Dict, List, Optional
 
 from slop_detector import language_registry as registry
 from slop_detector import semantic
-from slop_detector.analysis_cache import CACHE_ENGINE_VERSION, FileAnalysisCache, fingerprint_config
+from slop_detector.analysis_cache import (
+    CACHE_ENGINE_VERSION,
+    FileAnalysisCache,
+    fingerprint_config,
+    names_another_file,
+    session_cache,
+)
 from slop_detector.ast_index import shared_walks
 from slop_detector.claim_findings import claim_analysis, fully_measured
 from slop_detector.config import Config
@@ -151,7 +157,8 @@ class SlopDetector:
             model_path:  Path to a JSON threshold model (optional). No default:
                          without it no model is read and ML scoring is disabled.
             read_only:   Build no analysis cache (not even an empty database), so the
-                         detector creates and changes none of its own state.
+                         detector creates and changes none of its own state. Inside a
+                         session_cache_scope it reuses that in-memory cache.
             read_environment: False when the caller already applied SLOP_CONFIG.
         """
         self.config = Config(config_path, read_environment)
@@ -188,11 +195,13 @@ class SlopDetector:
         # Analyzers of the registered languages (language_registry), created
         # on first use only.
         self._language_analyzers: Dict[str, Any] = {}
-        self._analysis_cache = (
-            FileAnalysisCache(self.config.get_analysis_cache_db())
-            if self.config.use_analysis_cache() and not read_only
-            else None
-        )
+        self._analysis_cache: Optional[FileAnalysisCache] = None
+        if self.config.use_analysis_cache():
+            self._analysis_cache = (
+                session_cache()
+                if read_only
+                else FileAnalysisCache(self.config.get_analysis_cache_db())
+            )
         self.project_prioritizer = ProjectPrioritizer(self.config)
 
     def _get_language_analyzer(self, adapter: registry.LanguageSpec):
@@ -292,12 +301,14 @@ class SlopDetector:
         )
         # A partially measured result (a pattern raised) is not reused: the
         # failure may be transient, and a cache hit would hide the next answer.
-        unmeasured = (
+        # Nor is one that names another file's bytes (names_another_file).
+        not_reusable = (
             result.pattern_errors
             or result.semantic_coverage.get("state") == "UNMEASURED"
             or not fully_measured(result.claim_coverage)
+            or names_another_file(result)
         )
-        if self._analysis_cache is not None and not unmeasured:
+        if self._analysis_cache is not None and not not_reusable:
             self._analysis_cache.put(
                 file_path=file_path,
                 file_size=stat.st_size,
@@ -495,6 +506,7 @@ class SlopDetector:
             self.project_prioritizer.prioritize_project,
             self._ml_scoring,
             analysis_failures=failures,
+            ldr_acceptable=float(self.config.get("thresholds.ldr.acceptable", 0.60)),
         )
 
     def _build_file_analysis(

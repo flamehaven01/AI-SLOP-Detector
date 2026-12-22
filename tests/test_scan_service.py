@@ -331,10 +331,11 @@ def test_mcp_scans_run_through_the_service(targets, tool, key, target):
 
     lock = _hold_scan_lock()
     try:
-        with pytest.raises(Exception, match="another scan is running"):
-            _call_tool(tool, {key: str(targets[target])})
+        answer = _call_tool(tool, {key: str(targets[target])})
     finally:
         lock.release()
+    assert answer["isError"] is True
+    assert "another scan is running" in answer["structuredContent"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -377,10 +378,13 @@ def test_mcp_discovery_rejects_a_broken_project_slopconfig(tmp_path, monkeypatch
 
     monkeypatch.delenv("SLOP_CONFIG", raising=False)
     project = _project_with_broken_slopconfig(tmp_path)
-    with pytest.raises(Exception, match="invalid configuration"):
-        _call_tool("slop_analyze_project", {"project_path": str(project)})
-    with pytest.raises(Exception, match="invalid configuration"):
-        _call_tool("slop_analyze_file", {"file_path": str(project / "a.py")})
+    for tool, arguments in (
+        ("slop_analyze_project", {"project_path": str(project)}),
+        ("slop_analyze_file", {"file_path": str(project / "a.py")}),
+    ):
+        answer = _call_tool(tool, arguments)
+        assert answer["isError"] is True
+        assert "invalid configuration" in answer["structuredContent"]["message"]
 
 
 def test_api_does_not_discover_a_project_slopconfig(tmp_path):
@@ -400,11 +404,11 @@ def test_mcp_config_error_keeps_the_config_message(targets, tmp_path):
 
     bad = tmp_path / "bad.yaml"
     bad.write_text("thresholds:\n  ldr: abc\n", encoding="utf-8")
-    with pytest.raises(Exception) as info:
-        _call_tool(
-            "slop_analyze_file", {"file_path": str(targets["file"]), "config_path": str(bad)}
-        )
-    assert str(info.value).startswith(f"{bad}: invalid configuration")
+    answer = _call_tool(
+        "slop_analyze_file", {"file_path": str(targets["file"]), "config_path": str(bad)}
+    )
+    assert answer["isError"] is True
+    assert answer["structuredContent"]["message"].startswith(f"{bad}: invalid configuration")
 
 
 def test_api_config_error_is_a_500_with_the_config_message(targets, tmp_path):
@@ -432,9 +436,9 @@ def test_mcp_and_api_analysis_failure_keep_the_underlying_text(targets, monkeypa
         raise ValueError("boom from the engine")
 
     monkeypatch.setattr(SlopDetector, "analyze_project", boom)
-    with pytest.raises(Exception) as info:
-        _call_tool("slop_analyze_project", {"project_path": str(targets["project"])})
-    assert str(info.value) == "boom from the engine"
+    answer = _call_tool("slop_analyze_project", {"project_path": str(targets["project"])})
+    assert answer["isError"] is True
+    assert answer["structuredContent"]["detail"] == "boom from the engine"
 
     pytest.importorskip("fastapi", reason="requires api extra")
     from fastapi.testclient import TestClient

@@ -141,10 +141,7 @@ def test_resolved_defaults_do_not_rediscover_config_in_snapshot(root, monkeypatc
 
 
 def _refused(tool, arguments, root):
-    try:
-        result = _call_tool(tool, arguments, root)
-    except Exception as exc:  # the analysis tools raise the scan's config error
-        return "config" in str(exc) or "not found" in str(exc)
+    result = _call_tool(tool, arguments, root)
     return result["isError"] and result["structuredContent"]["error"] == "config"
 
 

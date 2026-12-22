@@ -12,19 +12,34 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional, overload
+from typing import Any, Dict, List, Optional, overload
 
 from slop_detector import __version__
 from slop_detector.api.models import AgentFileResponse, AgentProjectResponse, AgentSurfaceManifest
+from slop_detector.evidence_binding import evidence, scan_evidence
+from slop_detector.mcp.contract import (
+    OUTPUT_SCHEMAS,
+    ToolFailureError,
+    catalog_digest,
+    failure,
+    tool_hints,
+)
 from slop_detector.service.scan import ScanFailedError, ScanRequest, ScanService, WritePolicy
+
+logger = logging.getLogger(__name__)
 
 NEEDS_SDK = (
     "[!] the MCP server needs the official MCP SDK on Python 3.10+: "
     "pip install 'ai-slop-detector[mcp]'"
 )
+# `_meta` keys: of every answer built from a scan (evidence_binding), and of every answer
+# of the server (the digest of the tools/list it serves).
+EVIDENCE = "ai-slop-detector/evidence"
+CATALOG = "ai-slop-detector/catalog"
 # What an agent is told on connect (MCP instructions) and by slop_schema.
 _LOOP = (
     "To review or fix code: call slop_work_order for the findings with their evidence "
@@ -41,12 +56,15 @@ _TOOLS = {
     "slop_schema": "Return the AI-SLOP Detector agent surface manifest: the tools and their order.",
     "slop_analyze_file": "Analyze a single file and return its structured snapshot."
     + _SNAPSHOT_NOTE,
-    "slop_analyze_project": "Analyze a project and return its structured snapshot."
-    + _SNAPSHOT_NOTE,
+    "slop_analyze_project": "Analyze a project and return its structured snapshot; "
+    "detail='summary' leaves out the per-file bodies (one short row per file)." + _SNAPSHOT_NOTE,
     "slop_ai_report": (
         "Return the AI report ai-slop-report/1 (JSON Lines) of a file or project: a header "
         "with measurement state and the shared verify / forbid / prove rules, then one "
-        "record per finding or hollow review candidate bound to its file's SHA-256."
+        "record per finding or hollow review candidate bound to its file's SHA-256. "
+        "For less at a time: detail='summary' (the header and one short row per item), "
+        "detail='items' with offset and limit (a page of records), or item_id (one record "
+        "with its code)."
     ),
     "slop_work_order": (
         "Return the markdown work order of a file or project (mode auditor: read-only, "
@@ -114,19 +132,31 @@ def _surface_manifest() -> AgentSurfaceManifest:
     )
 
 
-def _tool_result(payload: Dict[str, Any], is_error: bool = False) -> Dict[str, Any]:
-    return {
-        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
+def _tool_result(
+    payload: Dict[str, Any],
+    is_error: bool = False,
+    bound: Optional[Dict[str, Any]] = None,
+    compact: bool = False,
+) -> Dict[str, Any]:
+    """`payload` as text and structuredContent; `bound`: the evidence it was computed from."""
+    form: Dict[str, Any] = {"separators": (",", ":")} if compact else {"indent": 2}
+    answer: Dict[str, Any] = {
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, **form)}],
         "structuredContent": payload,
         "isError": is_error,
     }
+    return _bound(answer, bound) if bound is not None else answer
+
+
+def _bound(answer: Dict[str, Any], bound: Dict[str, Any]) -> Dict[str, Any]:
+    return dict(answer, _meta={EVIDENCE: bound})
 
 
 def _scan(target: Path, mode: str, config_path: Optional[str]) -> Any:
-    """Read-only scan with the request's resolved config: no analysis cache, no history.
+    """The ScanOutcome of a read-only scan with the request's resolved config: nothing
+    written, no history.
 
-    An unsupported language is raised as ScanFailedError; any other failure is
-    raised with the underlying error's text.
+    A failure is a ScanFailedError.
     """
     request = ScanRequest(
         target=target,
@@ -135,93 +165,96 @@ def _scan(target: Path, mode: str, config_path: Optional[str]) -> Any:
         config_resolved=True,
         writes=WritePolicy.READ_ONLY,
     )
-    try:
-        return ScanService().run(request).result
-    except ScanFailedError as exc:
-        if exc.kind == "unsupported_language":
-            raise
-        raise RuntimeError(exc.detail) from None
+    return ScanService().run(request)
 
 
 def _analyze_file(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     file_path = _inside(arguments["file_path"], root)
     if not file_path.exists():
-        return _tool_result({"error": "file_not_found", "file_path": str(file_path)}, is_error=True)
-    try:
-        result = _scan(file_path, "python_file", arguments.get("config_path"))
-    except ScanFailedError as exc:
-        return _tool_result(
-            {
-                "error": "unsupported_language",
-                "file_path": str(file_path),
-                "detail": exc.detail,
-                "hint": "use slop_analyze_project on the file's folder",
-            },
-            is_error=True,
+        raise ToolFailureError(
+            "file_not_found", f"{file_path} does not exist", file_path=str(file_path)
         )
-    return _tool_result(AgentFileResponse.from_result(result).model_dump())
+    outcome = _scan(file_path, "python_file", arguments.get("config_path"))
+    return _tool_result(
+        AgentFileResponse.from_result(outcome.result).model_dump(), bound=scan_evidence(outcome)
+    )
+
+
+def _no_project(path: Path) -> ToolFailureError:
+    return ToolFailureError(
+        "project_not_found", f"{path} is not an existing folder", project_path=str(path)
+    )
+
+
+def _no_target(path: Path) -> ToolFailureError:
+    return ToolFailureError("target_not_found", f"{path} does not exist", target=str(path))
 
 
 def _analyze_project(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
+    from slop_detector.mcp import tiers
+
     project_path = _inside(arguments["project_path"], root)
+    tiers.check_project_selection(arguments)
     if not project_path.exists():
-        return _tool_result(
-            {"error": "project_not_found", "project_path": str(project_path)}, is_error=True
-        )
-    result = _scan(project_path, "project", arguments.get("config_path"))
-    return _tool_result(AgentProjectResponse.from_result(result).model_dump())
+        raise _no_project(project_path)
+    outcome = _scan(project_path, "project", arguments.get("config_path"))
+    snapshot = AgentProjectResponse.from_result(outcome.result).model_dump()
+    if arguments.get("detail") is None:
+        return _tool_result(snapshot, bound=scan_evidence(outcome))
+    return _tool_result(
+        tiers.project_summary(snapshot, outcome.result), bound=scan_evidence(outcome), compact=True
+    )
 
 
 def _ai_report(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    """The validated AI report: JSON Lines as text, the records as structuredContent."""
-    from slop_detector.ai_report import AiReportInvalidError, render_ai_report
+    """The validated AI report: JSON Lines as text, the records as structuredContent; or
+    the part of it that `detail` or `item_id` selects (tiers)."""
+    from slop_detector.ai_report import render_ai_report
+    from slop_detector.mcp import tiers
 
     target = _inside(arguments["target"], root)
+    tiers.check_report_selection(arguments)
+    detail, item_id = arguments.get("detail"), arguments.get("item_id")
+    selected = detail is not None or item_id is not None
     if not target.exists():
-        return _tool_result({"error": "target_not_found", "target": str(target)}, is_error=True)
+        raise _no_target(target)
     mode = "project" if target.is_dir() else "python_file"
-    try:
-        text = render_ai_report(
-            _scan(target, mode, arguments.get("config_path")), arguments.get("limit")
-        )
-    except ScanFailedError as exc:
-        return _tool_result(
-            {"error": "unsupported_language", "target": str(target), "detail": exc.detail},
-            is_error=True,
-        )
-    except AiReportInvalidError as exc:
-        return _tool_result({"error": "ai_report_invalid", "detail": str(exc)}, is_error=True)
+    outcome = _scan(target, mode, arguments.get("config_path"))
+    text = render_ai_report(outcome.result, None if selected else arguments.get("limit"))
     records = [json.loads(line) for line in text.splitlines()]
-    return {
-        "content": [{"type": "text", "text": text}],
-        "structuredContent": {"schema": records[0]["schema"], "records": records},
-        "isError": False,
-    }
+    bound = scan_evidence(outcome)
+    if not selected:
+        full = {
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": {"schema": records[0]["schema"], "records": records},
+            "isError": False,
+        }
+        return _bound(full, bound)
+    if item_id is not None:
+        part = tiers.one_item(records, item_id, target if mode == "project" else target.parent)
+    elif detail == "summary":
+        part = tiers.report_summary(records, outcome.result)
+    else:
+        part = tiers.report_page(records, arguments.get("offset"), arguments.get("limit"))
+    return _tool_result(part, bound=bound, compact=True)
 
 
 def _work_order(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     """The markdown work order as text (the same document as `scan --format ai-md`)."""
-    from slop_detector.ai_report import AiReportInvalidError
     from slop_detector.ai_report_md import render_ai_report_md
 
     target = _inside(arguments["target"], root)
     mode = arguments.get("mode") or "auditor"
     if not target.exists():
-        return _tool_result({"error": "target_not_found", "target": str(target)}, is_error=True)
+        raise _no_target(target)
     if mode not in ("auditor", "agent"):
-        return _tool_result({"error": "unknown_mode", "mode": mode}, is_error=True)
+        raise ToolFailureError("unknown_mode", f"unknown work-order mode {mode!r}", mode=mode)
     kind = "project" if target.is_dir() else "python_file"
-    try:
-        text = render_ai_report_md(_scan(target, kind, arguments.get("config_path")), mode=mode)
-    except ScanFailedError as exc:
-        return _tool_result(
-            {"error": "unsupported_language", "target": str(target), "detail": exc.detail},
-            is_error=True,
-        )
-    except AiReportInvalidError as exc:
-        return _tool_result({"error": "ai_report_invalid", "detail": str(exc)}, is_error=True)
+    outcome = _scan(target, kind, arguments.get("config_path"))
+    text = render_ai_report_md(outcome.result, mode=mode)
     # Text only: a client that shows structuredContent instead of the text would drop the document.
-    return {"content": [{"type": "text", "text": text}], "isError": False}
+    answer = {"content": [{"type": "text", "text": text}], "isError": False}
+    return _bound(answer, scan_evidence(outcome))
 
 
 def _effective_config(
@@ -247,56 +280,52 @@ def _config(arguments: Dict[str, Any]) -> Optional[Path]:
     return Path(raw) if raw else None
 
 
+def _check_output(output: Path) -> None:
+    from slop_detector.service.prove import ProveInputError, check_output
+
+    try:
+        check_output(output)
+    except ProveInputError as exc:
+        raise ToolFailureError("output_refused", str(exc), detail=str(exc)) from None
+
+
 def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    from slop_detector.service.prove import ProveInputError, check_output, take_snapshot
+    from slop_detector.service.prove import inventory_files, take_snapshot
 
     project = _inside(arguments["project_path"], root)
     output = _inside(arguments["output"], root)
     if not project.is_dir():
-        return _tool_result(
-            {"error": "project_not_found", "project_path": str(project)}, is_error=True
-        )
-    try:
-        check_output(output)
-    except ProveInputError as exc:
-        return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
-    try:
-        snap = take_snapshot(project, _config(arguments), config_resolved=True)
-    except ScanFailedError as exc:
-        return _tool_result({"error": exc.kind, "detail": exc.detail}, is_error=True)
+        raise _no_project(project)
+    _check_output(output)
+    snap = take_snapshot(project, _config(arguments), config_resolved=True)
     output.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return _tool_result(
-        {"output": str(output), "self_digest": snap["self_digest"], "items": len(snap["items"])}
+        {"output": str(output), "self_digest": snap["self_digest"], "items": len(snap["items"])},
+        bound=evidence(inventory_files(snap), snap["measurement"]["fingerprint"]),
     )
 
 
 def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    from slop_detector.service.prove import ProveInputError, check_output, prove
+    from slop_detector.service.prove import inventory_files, prove_scan
 
     project = _inside(arguments["project_path"], root)
     before = _inside(arguments["before"], root)
     decisions = _inside(arguments.get("decisions"), root)
     output = _inside(arguments.get("output"), root)
     if not project.is_dir():
-        return _tool_result(
-            {"error": "project_not_found", "project_path": str(project)}, is_error=True
-        )
-    try:
-        if output is not None:
-            check_output(output)
-    except ProveInputError as exc:
-        return _tool_result({"error": "output_refused", "detail": str(exc)}, is_error=True)
-    try:
-        receipt = prove(project, before, decisions, _config(arguments), config_resolved=True)
-    except ProveInputError as exc:
-        return _tool_result({"error": "input_refused", "detail": str(exc)}, is_error=True)
-    except ScanFailedError as exc:
-        return _tool_result({"error": exc.kind, "detail": exc.detail}, is_error=True)
+        raise _no_project(project)
+    if output is not None:
+        _check_output(output)
+    receipt, after = prove_scan(
+        project, before, decisions, _config(arguments), config_resolved=True
+    )
     if output is not None:
         output.write_text(
             json.dumps(receipt, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-    return _tool_result(receipt)
+    return _tool_result(
+        receipt, bound=evidence(inventory_files(after), after["measurement"]["fingerprint"])
+    )
 
 
 _HANDLERS = {
@@ -309,6 +338,30 @@ _HANDLERS = {
 }
 
 
+def _failure_of(exc: Exception, root: Optional[Path]) -> Optional[Dict[str, Any]]:
+    """The failure a known exception stands for; None for one nobody expected."""
+    from slop_detector.ai_report import AiReportInvalidError
+    from slop_detector.mcp.tiers import ItemNotFoundError, SelectionError
+    from slop_detector.service.prove import ProveInputError
+
+    text = str(exc)
+    if isinstance(exc, ToolFailureError):
+        return failure(exc.code, text, **exc.context)
+    if isinstance(exc, _OutsideRootError):
+        return failure("outside_root", f"{text} is outside {root}", path=text, root=str(root))
+    if isinstance(exc, SelectionError):
+        return failure("invalid_argument", text)
+    if isinstance(exc, ItemNotFoundError):
+        return failure("item_not_found", f"no item {text} in this report", item_id=text)
+    if isinstance(exc, ProveInputError):
+        return failure("input_refused", text, detail=text)
+    if isinstance(exc, AiReportInvalidError):
+        return failure("ai_report_invalid", text, detail=text)
+    if isinstance(exc, ScanFailedError):
+        return failure(exc.kind, exc.message, detail=exc.detail)
+    return None
+
+
 def _call_tool(
     name: str, arguments: Optional[Dict[str, Any]], root: Optional[Path] = None
 ) -> Dict[str, Any]:
@@ -316,36 +369,86 @@ def _call_tool(
     if name == "slop_schema":
         return _tool_result(_surface_manifest().model_dump())
     if name not in _HANDLERS:
-        return _tool_result({"error": "unknown_tool", "tool_name": name}, is_error=True)
+        unknown = failure("unknown_tool", f"no tool named {name!r}", tool_name=name)
+        return _tool_result(unknown, is_error=True)
     required, handler = _HANDLERS[name]
-    if required not in arguments:
-        return _tool_result({"error": f"missing_{required}"}, is_error=True)
     try:
+        if required not in arguments:
+            raise ToolFailureError("invalid_argument", f"{required}: a required argument")
         target = _inside(arguments[required], root)
         config = _effective_config(target, arguments.get("config_path"), root)
         # Every handler scans with exactly this file (or defaults): the one that was checked.
         arguments = dict(arguments, config_path=str(config) if config is not None else None)
         return handler(arguments, root)
-    except _OutsideRootError as exc:
-        return _tool_result(
-            {"error": "outside_root", "path": str(exc), "root": str(root)}, is_error=True
-        )
+    except Exception as exc:
+        known = _failure_of(exc, root)
+        if known is None:
+            raise
+        return _tool_result(known, is_error=True)
+
+
+def _sdk_failure(name: str, exc: Exception, known: List[str]) -> Dict[str, Any]:
+    """A failure the SDK found. The text of an unexpected exception goes to the server's
+    log (stderr), not into the answer."""
+    from pydantic import ValidationError
+
+    cause = exc.__cause__
+    if name not in known:
+        return failure("unknown_tool", f"no tool named {name!r}", tool_name=name)
+    if isinstance(cause, ValidationError):
+        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in cause.errors()]
+        return failure("invalid_argument", "; ".join(problems))
+    logger.error("tool %s failed", name, exc_info=cause)
+    return failure("internal", f"{name} failed: {type(cause).__name__}")
 
 
 def _build_server(root: Path) -> Any:
     """The SDK server: one tool per handler, each answering with _call_tool's result."""
     from mcp.server.mcpserver import MCPServer
-    from mcp.types import CallToolResult, TextContent
+    from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
-    server = MCPServer(name="ai-slop-detector", version=__version__, instructions=_LOOP)
+    from slop_detector.analysis_cache import SessionAnalysisCache, session_cache_scope
 
-    def answer(name: str, arguments: Dict[str, Any]) -> CallToolResult:
-        payload = _call_tool(name, {k: v for k, v in arguments.items() if v is not None}, root)
+    cache = SessionAnalysisCache()  # unchanged files are not analyzed again in this session
+
+    def result(payload: Dict[str, Any]) -> CallToolResult:
         return CallToolResult(
             content=[TextContent(type="text", text=payload["content"][0]["text"])],
             structured_content=payload.get("structuredContent"),
             is_error=payload["isError"],
+            _meta=payload.get("_meta"),
         )
+
+    class Server(MCPServer):
+        """MCPServer with the published output schemas, and its own failures (an unknown
+        tool, rejected arguments, a crash) in the form of every other one."""
+
+        async def list_tools(self):
+            return [
+                tool.model_copy(update={"output_schema": OUTPUT_SCHEMAS.get(tool.name)})
+                for tool in await super().list_tools()
+            ]
+
+        async def call_tool(self, name, arguments, context=None):
+            try:
+                answered = await super().call_tool(name, arguments, context)
+            except ToolError as exc:
+                known = [tool.name for tool in await self.list_tools()]
+                answered = result(_tool_result(_sdk_failure(name, exc, known), is_error=True))
+            tools = [
+                tool.model_dump(mode="json", by_alias=True, exclude_none=True)
+                for tool in await self.list_tools()
+            ]
+            meta = dict(answered.meta or {}, **{CATALOG: catalog_digest(tools)})
+            return answered.model_copy(update={"meta": meta})
+
+    server = Server(name="ai-slop-detector", version=__version__, instructions=_LOOP)
+
+    def answer(name: str, arguments: Dict[str, Any]) -> CallToolResult:
+        with session_cache_scope(cache):
+            given = {k: v for k, v in arguments.items() if v is not None}
+            return result(_call_tool(name, given, root))
 
     def slop_schema():
         return answer("slop_schema", {})
@@ -353,14 +456,32 @@ def _build_server(root: Path) -> Any:
     def slop_analyze_file(file_path: str, config_path: Optional[str] = None):
         return answer("slop_analyze_file", {"file_path": file_path, "config_path": config_path})
 
-    def slop_analyze_project(project_path: str, config_path: Optional[str] = None):
+    def slop_analyze_project(
+        project_path: str, config_path: Optional[str] = None, detail: Optional[str] = None
+    ):
         return answer(
-            "slop_analyze_project", {"project_path": project_path, "config_path": config_path}
+            "slop_analyze_project",
+            {"project_path": project_path, "config_path": config_path, "detail": detail},
         )
 
-    def slop_ai_report(target: str, config_path: Optional[str] = None, limit: Optional[int] = None):
+    def slop_ai_report(
+        target: str,
+        config_path: Optional[str] = None,
+        limit: Optional[int] = None,
+        detail: Optional[str] = None,
+        offset: Optional[int] = None,
+        item_id: Optional[str] = None,
+    ):
         return answer(
-            "slop_ai_report", {"target": target, "config_path": config_path, "limit": limit}
+            "slop_ai_report",
+            {
+                "target": target,
+                "config_path": config_path,
+                "limit": limit,
+                "detail": detail,
+                "offset": offset,
+                "item_id": item_id,
+            },
         )
 
     def slop_work_order(target: str, mode: str = "auditor", config_path: Optional[str] = None):
@@ -402,7 +523,11 @@ def _build_server(root: Path) -> Any:
         slop_prove,
     ):
         server.add_tool(
-            fn, name=fn.__name__, description=_TOOLS[fn.__name__], structured_output=False
+            fn,
+            name=fn.__name__,
+            description=_TOOLS[fn.__name__],
+            annotations=ToolAnnotations(**tool_hints(fn.__name__)),
+            structured_output=False,
         )
     return server
 

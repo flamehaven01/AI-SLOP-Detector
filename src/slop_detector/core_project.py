@@ -656,6 +656,31 @@ def aggregation_weighted_results(
     return all_results if not_applied else rest
 
 
+def project_ldr(
+    with_code: List[Any], acceptable: float
+) -> Tuple[float, float, List[Dict[str, Any]]]:
+    """(avg_ldr, low density share, low density files) of the files with code.
+
+    avg_ldr is the line-weighted mean, sum(ldr * lines) / sum(lines): copying
+    every file leaves it unchanged, and a file moves it by its share of lines.
+    The share is the part of those lines in files below `acceptable`; each
+    listed file carries its own share, and the shares add up to it. Without
+    lines to weigh, avg_ldr is the plain mean (0.0 for no file).
+    """
+    rows = [(r.file_path, result_total_lines(r), result_ldr_score(r)) for r in with_code]
+    total = sum(lines for _, lines, _ in rows)
+    if total <= 0:
+        mean = sum(score for _, _, score in rows) / len(rows) if rows else 0.0
+        return mean, 0.0, []
+    average = sum(score * lines for _, lines, score in rows) / total
+    low = [
+        {"file": path, "lines": lines, "ldr": score, "share": lines / total}
+        for path, lines, score in rows
+        if score < acceptable
+    ]
+    return average, sum(entry["share"] for entry in low), low
+
+
 def build_project_analysis(
     project_path: str,
     prioritization_path: str,
@@ -667,6 +692,7 @@ def build_project_analysis(
     prioritize_project: Callable[[str, List[FileAnalysis]], tuple[List[Any], bool, bool]],
     ml_scoring: Dict[str, Any],
     analysis_failures: Optional[List[Dict[str, str]]] = None,
+    ldr_acceptable: float = 0.60,
 ) -> ProjectAnalysis:
     """Aggregate analyzed language results into the stable project contract.
 
@@ -696,8 +722,7 @@ def build_project_analysis(
     measured = [result for result in all_results if not is_parse_error(result)]
     # A module without executable code has no LDR or DDC to average.
     with_code = [r for r in measured if "no_executable_code" not in getattr(r, "flags", [])]
-    ldr_scores = [result_ldr_score(result) for result in with_code] or [0.0]
-    average_ldr = 0.6 * min(ldr_scores) + 0.4 * (sum(ldr_scores) / len(ldr_scores))
+    average_ldr, low_density_share, low_density_files = project_ldr(with_code, ldr_acceptable)
     with_inflation, with_ddc = python_metric_files(python_results)
     average_inflation = sum(r.inflation.inflation_score for r in with_inflation) / max(
         1, len(with_inflation)
@@ -739,6 +764,8 @@ def build_project_analysis(
         avg_deficit_score=average_deficit,
         weighted_deficit_score=weighted_deficit,
         avg_ldr=average_ldr,
+        ldr_low_density_share=low_density_share,
+        ldr_low_density_files=low_density_files,
         avg_inflation=average_inflation,
         avg_ddc=average_ddc,
         overall_status=overall_status,
