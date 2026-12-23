@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.24.2] - 2026-12-24
+
+`prove` could still call one more hidden warning a fix, and it could not check a Go fix
+at all. No rule, weight, severity or status band changes.
+
+### Fixed: calling a class an interface hid its findings
+
+- **Adding `(ABC)` or `(Protocol)` to a class is not a fix.** When every top-level class
+  of a file named such a base and the file had no top-level function, no pattern rule ran
+  on it: a swallowed error went from the report and `prove` said `REVIEWABLE` for code
+  that had not changed. The rules, the review candidates and the docstring promises now
+  read these files. They know a declaration, so a file of declarations only stays clean.
+  Earlier versions have this defect too.
+- **A finding that goes because its function or class was newly made an interface is
+  `HOLD` with `suppressed`** (Python: an `ABC` or `Protocol` base, `metaclass=ABCMeta`,
+  `@abstractmethod`, `@overload`, or a subclass in the file that overrides the method).
+  The rules rightly exempt an empty method of an interface, so whether it is one is for
+  a person to say. A real fix made together with that change is held too; make the two
+  changes one after the other, with a new snapshot in between.
+
+### Added: `prove` for Go fixes
+
+- **A gone Go finding can be a fix candidate** when its function is found again, once, in
+  the same file (needs the `[go]` extra, before and after). A method is named by its
+  receiver type and name (`Store.Close`), without the pointer and the type parameters;
+  a finding in a function literal belongs to the function around it.
+- Deleted, renamed, or moved to another file or receiver type: `symbol_removed`. One of
+  several functions of the same name in a file (`init`, `_`): `symbol_ambiguous`. No
+  parser, a syntax error, or a function literal outside any function:
+  `symbol_unverifiable`, as before. A bare method name is never enough.
+- Gone Rust findings stay held.
+
+### Changes you see when upgrading
+
+- Take a new snapshot before `prove`: one of an earlier version holds with
+  `measurement_changed`, its Go items with `symbol_unverifiable`.
+- A Python file whose classes all name `ABC` or `Protocol` can show findings, and a
+  score, it did not show before. `skipped_metrics` of such a file no longer lists
+  `patterns`, and its hollow-code and promise coverage is measured instead of `SKIPPED`.
+
+### Known limits
+
+- LDR is still skipped for such a file, so empty ordinary methods in it do not count in its
+  score.
+- That a function is found again does not say its behavior is right: run the tests.
+
+---
+
 ## [3.24.1] - 2026-12-23
 
 A review of 3.24.0 found that `prove` could call a hidden warning a fix, and that

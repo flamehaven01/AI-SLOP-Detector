@@ -141,7 +141,9 @@ hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
   a review candidate, checks that its rule judged that function again.
   Otherwise the item is held with the reason (`symbol_removed`,
   `symbol_ambiguous`, `symbol_unverifiable`, `rule_not_decided`); Show Fix
-  Loop lists what each reason means. Go and Rust fixes stay held.
+  Loop lists what each reason means. With a 3.24.2 or newer backend and its
+  `[go]` extra, a Go fix is checked by function too (`Store.Close`). Rust fixes
+  stay held.
 - `REVIEWABLE` is a candidate for you to review, not an approval.
 - **Show Fix Loop** (3.20) shows a prove receipt you pick, read-only: whether
   the snapshot and verify record you pick declare its snapshot digest (a

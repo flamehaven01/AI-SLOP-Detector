@@ -1,6 +1,6 @@
 # Architecture
 
-**Current contract:** v3.24.1 (score contract `3.24`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
+**Current contract:** v3.24.2 (score contract `3.24`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
 
 ## Purpose And Boundary
 

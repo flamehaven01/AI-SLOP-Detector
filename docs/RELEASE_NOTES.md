@@ -5,6 +5,27 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.24.2 — 2026-12-24
+
+### Summary
+
+`prove` no longer calls a warning fixed because its class was turned into an
+interface, and it can check Go fixes. Rules, weights, severities and bands are
+unchanged. Details in the [Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **Interface files**: a Python file whose classes all name `ABC` or `Protocol`
+  is read by the pattern rules; a file of declarations only stays clean.
+- **prove (Python)**: a finding that goes while its function or class is newly
+  made an interface is held as `suppressed`.
+- **prove (Go, with `[go]`)**: a gone finding is a fix candidate when its
+  function is found again, by receiver type and name; deleted, renamed or moved
+  functions are held.
+- **After upgrading**: take a new snapshot before `prove`.
+
+---
+
 ## v3.24.1 — 2026-12-23
 
 ### Summary

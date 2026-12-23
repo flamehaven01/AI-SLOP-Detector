@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-23 (v3.24.1)
+> Last updated: 2026-12-24 (v3.24.2)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.24.1)
+## Where it stands (v3.24.2)
 
 How deeply each language is read today:
 
@@ -52,7 +52,7 @@ How deeply each language is read today:
 |---|---|---|---|
 | Python | `ast` | — | L1, with bounded L2/L3: hollow review channel (effects within a module), call resolution, import provider resolution |
 | JavaScript / TypeScript | regex | `[js]`: tree-sitter, all 8 rules; an experimental hollow review, off by default (3.21); `prove` checks the function of a fixed finding (3.23.1) | L0 / L1, with an opt-in bounded L2/L3 |
-| Go | regex | `[go]`: tree-sitter, all 6 rules from the syntax tree; a file it cannot parse goes to the regex reader (3.23.2) | L0 / L1 |
+| Go | regex | `[go]`: tree-sitter, all 6 rules from the syntax tree; a file it cannot parse goes to the regex reader (3.23.2); `prove` checks the function of a fixed finding (3.24.2) | L0 / L1 |
 | Rust | token scanner (measures every Rust rule) | `[rust]`: tree-sitter, same results | L0 / L1 |
 
 The remediation loop exists: the AI work order, source binding by SHA-256,
@@ -280,7 +280,7 @@ does. `prove` takes a gone JS/TS finding as a fix candidate only when its
 function is found again in the same file, once and of the same kind (matched
 by qualified name, not full symbol resolution), and, for a review candidate,
 when its rule judged that function again; anything it cannot show stays held.
-Go and Rust findings stay held as before.
+Go and Rust findings stayed held (Go until 3.24.2).
 
 Still open:
 
@@ -320,10 +320,13 @@ unchanged. What each rule reads and what syntax cannot establish is in
 order) says how many files of each language were read without the syntax tree
 and why, also when they have no findings. The VS Code extension is 3.23.2.
 
+**Done in 3.24.2:** `prove` takes a gone Go finding as a fix candidate only when
+its function is found again in the same file, once, by receiver type and name
+(`Store.Close`). A method moved to another file or a renamed type is held, and
+so is everything in a file the syntax tree does not read.
+
 Still open, each with the point where it is taken up again:
 
-- `prove` on Go findings: gone Go findings stay held (`symbol_unverifiable`);
-  the next Go step.
 - A `panic`'s severity depends on the panics before it in the file (critical
   from the third): reviewed before Go is closed.
 - Names are checked per function, not per block or position, and package-level

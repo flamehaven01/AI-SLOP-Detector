@@ -1,6 +1,6 @@
 # Mathematical Models Reference — AI-SLOP Detector
 
-**Current contract:** v3.24.1 (score contract `3.24`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`:
+**Current contract:** v3.24.2 (score contract `3.24`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`:
 which findings add to the penalty). 3.24.0 changed what LDR, DDC and the project metrics read and
 which import findings add to the penalty, not the weights, the severity penalties or the bands; see
 Appendix A. Historical rows below describe prior releases; current defaults and formulas are
@@ -709,6 +709,7 @@ training without requiring a real codebase:
 
 | Version | Signal    | Change                                                          |
 |---------|-----------|-----------------------------------------------------------------|
+| v3.24.2 | Pattern | Files whose classes all name `Protocol` / `ABC` / `ABCMeta` as a base (STUB) are read by the pattern rules; LDR is still skipped |
 | v3.24.1 | LDR | An abstract method declares only in a class that can have `ABCMeta`; `abstractmethod`, `Protocol` and `overload` are followed by module binding |
 | v3.24.1 | Project | `avg_ddc` leaves out files whose role skips DDC (re-export modules, `__init__.py`) |
 | v3.24.0 | LDR (proj) | Line-weighted mean instead of `0.6*min + 0.4*mean`; low-density share and files added |
@@ -772,7 +773,7 @@ for the complete configuration surface.
 ---
 
 *This document reflects the implementation in `src/slop_detector/` at
-v3.24.1. It documents deterministic mechanics, not independent validation
+v3.24.2. It documents deterministic mechanics, not independent validation
 of the composite score.
 For source-level detail see `metrics/ldr.py`, `metrics/inflation.py`,
 `metrics/ddc.py`, `core_scoring.py`, `core_project.py`, `file_role.py`,
