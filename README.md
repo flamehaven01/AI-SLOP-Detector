@@ -15,8 +15,8 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.23.2" alt="PyPI version"/></a>
-  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.23.2" alt="npm version"/></a>
+  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.24.0" alt="PyPI version"/></a>
+  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.24.0" alt="npm version"/></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=Flamehaven.vscode-slop-detector"><img src="https://vsmarketplacebadges.dev/version-short/Flamehaven.vscode-slop-detector.svg" alt="VS Code Marketplace version"/></a>
   <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/pyversions/ai-slop-detector.svg" alt="Python versions"/></a>
   <a href="https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md"><img src="https://img.shields.io/badge/languages-Python%20%7C%20JS%2FTS%20%7C%20Go%20%7C%20Rust-informational" alt="Languages: Python, JS/TS, Go, Rust"/></a>
@@ -79,7 +79,7 @@ warning; only one of them fixes the code, and `prove` tells them apart:
 | A `# slop-disable-next-line empty_except` comment hides it | `HOLD`: `suppressed` | 1 |
 | The function `send` is deleted | `HOLD`: `symbol_removed` | 1 |
 
-Run it yourself (no API key; the receipts above were measured with v3.23.2):
+Run it yourself (no API key; the receipts above were measured with v3.24.0):
 
 ```bash
 pip install ai-slop-detector
@@ -337,7 +337,7 @@ more: [CI/CD in the guide](https://github.com/flamehaven01/AI-SLOP-Detector/blob
 |---|---|
 | **Claude Code skill** | `cp -r claude-skills/slop-detector ~/.claude/skills/`: a review loop of `review`, `pulse`, `sweep` with JSON output |
 | **AI work order** | `--format ai-md`, bound to the SHA-256 of each scanned file (see [What You Get](#what-you-get)) |
-| **MCP server** | `slop-detector mcp --root .` on the official MCP SDK (`[mcp]` extra, Python 3.10+): the AI report, the work order and the snapshot / prove loop as tools; on connect it tells the agent their order; every path stays inside the root |
+| **MCP server** | `slop-detector mcp --root .` on the official MCP SDK (`[mcp]` extra, Python 3.10+): the AI report (a summary first, then one finding at a time), the work order and the snapshot / prove loop as tools; on connect it tells the agent their order; every path stays inside the root |
 | **Fix loop (CLI)** | `slop-detector snapshot . -o before.json`, fix, then `slop-detector prove . --before before.json` (`--format md` for a person) |
 | **REST** | A local FastAPI server (`[api]` extra) that binds `127.0.0.1` |
 | **Node** | `npx ai-slop-detector` runs the same Python backend; typed results at `ai-slop-detector/types` |
@@ -347,7 +347,7 @@ detector measures before and after, a person approves.
 
 ```mermaid
 flowchart TD
-    W["slop_work_order<br/>findings, evidence, one VERIFY question per rule"] --> V{"Agent checks each item"}
+    W["slop_ai_report, detail=summary, then item_id<br/>(or slop_work_order: every finding at once)"] --> V{"Agent checks each item"}
     V -->|"REJECT, with the evidence"| D["verify record<br/>ACK / REJECT / UNSURE"]
     V -->|ACK| S["slop_snapshot<br/>before.json, before any edit"]
     D --> S
@@ -360,7 +360,7 @@ flowchart TD
 | Tool (MCP) | CLI | Use it for |
 |---|---|---|
 | `slop_work_order` | `--format ai-md` | starting a review or a fix: the work list with evidence and rules |
-| `slop_ai_report` | `--format ai` | the same findings as JSON Lines records with their ids |
+| `slop_ai_report` | `--format ai` | the same findings as records with their ids; over MCP `detail='summary'` lists them in short rows and `item_id` returns one with its code |
 | `slop_snapshot` | `snapshot` | recording the project before any edit (`config_path` / `--config` to scan with a given config) |
 | `slop_prove` | `prove` | the receipt after the fix (`output` keeps it in a file) |
 | `slop_analyze_file`, `slop_analyze_project` | - | metric snapshots; no finding ids, not a work list |
@@ -474,7 +474,7 @@ False alarms and misses both help.
 |---|---|
 | **Deterministic** | The same input gives byte-identical JSON across cache, hash seed, Rust helper and working directory; `--read-only` writes nothing to the project or the home directory. |
 | **Says when it measured nothing** | Every project result carries `measurement_state` (`COMPLETE`, `PARTIAL`, `NO_MEASUREMENT`) and `score_valid`. When nothing was measured, human reports read `NOT EVALUATED` instead of a clean verdict, and a scan whose files all failed to analyze fails `--fail-threshold`. |
-| **Its own tests are tested** | v3.23.2 has 3,358 tests: with the JS/TS and Go parsers on Python 3.14, 3,339 pass, 18 skip and 1 is an expected failure. CI runs them on Python 3.8 to 3.12; the 3.12 run installs the JS/TS and Go parsers and fails if a test that needs them skips, and the other versions run without them. Behavior changes are checked against deliberately broken copies of the code (mutation testing): in v3.23.2, 33 of 33 breakages of the Go syntax-tree reader were caught, on the newest and the oldest supported tree-sitter-go; in v3.23.1, 38 of 38 breakages of the JS/TS `prove` checks were caught; in v3.14.0, 133 of 133 breakages of the item identity, binding, work-order and docstring-promise rules were caught; in v3.15.0, 24 of 24 breakages of the work-order families, file table, read-back check and budget (v3.12.0: 21 of 21). |
+| **Its own tests are tested** | v3.24.0 has 3,507 tests: with the JS/TS, Go and Rust parsers on Python 3.14, 3,488 pass, 18 skip and 1 is an expected failure. CI runs them on Python 3.8 to 3.12; the 3.12 run installs the JS/TS and Go parsers and fails if a test that needs them skips, and the other versions run without them. Behavior changes are checked against deliberately broken copies of the code (mutation testing): in v3.24.0, 53 of 53 breakages of the metric, declaration and import-charge rules and of the refusal of unreadable files were caught; in v3.23.2, 33 of 33 breakages of the Go syntax-tree reader were caught, on the newest and the oldest supported tree-sitter-go; in v3.23.1, 38 of 38 breakages of the JS/TS `prove` checks were caught; in v3.14.0, 133 of 133 breakages of the item identity, binding, work-order and docstring-promise rules were caught; in v3.15.0, 24 of 24 breakages of the work-order families, file table, read-back check and budget (v3.12.0: 21 of 21). |
 | **Rules state their reasons** | Each rule ships with tests that name the code shape it reports and the shapes it leaves alone; the [CHANGELOG](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/CHANGELOG.md) records every behavior change. |
 
 ---
@@ -483,6 +483,7 @@ False alarms and misses both help.
 
 | Version | What changed for you |
 |---|---|
+| **v3.24.0** | **Fairer core metrics and smaller MCP answers**: one forgotten import no longer makes a small file `CRITICAL_DEFICIT`; a declared package that is only missing on your machine is no longer charged, and an import problem is charged once per file and package; empty abstract methods, `Protocol` methods and `overload` signatures count as declarations, while other empty functions still count as empty; the project's LDR, inflation and DDC are weighted by what they measure, and reports name the low-density files. Over MCP an agent reads a summary and then one finding at a time, unchanged files are not analyzed again while the server runs, and every failure says what to do next. Findings, weights and bands are unchanged; many scores are lower because less is charged, not because the code is better. Take a new snapshot after upgrading (`prove` holds across versions). |
 | **v3.23.2** | **Go read from the syntax tree**: with the `[go]` extra (Python 3.10+) the six Go rules read each file's tree-sitter-go syntax tree, so `struct{}` in a signature is no longer an empty function, writes to stderr or another writer are no longer reported as prints, non-call values sent to `_` are no longer ignored results, and `v, _ := f()` is now found. Rule ids, severities and scoring are unchanged. Without the extra, or for a file the parser cannot read, the regex reader runs and `fallback_reason` says why; its messages say they come from a text match. Every report (terminal, HTML, AI work order) says how many files were read without the syntax tree and why, also when they have no findings. The VS Code extension 3.23.2 runs this backend. Take a new snapshot after upgrading. |
 | **v3.23.1** | **`prove` for JS/TS fixes**: a gone JS/TS finding can now be a fix candidate when its function is found again in the same file (matched by qualified name, not full symbol resolution) and, for a review candidate, when its rule judged that function again; otherwise it is held with the reason (`symbol_removed`, `symbol_ambiguous`, `symbol_unverifiable`, `rule_not_decided`). Go and Rust fixes stay held. The opt-in JS/TS check for a catch that answers `true` now also counts success objects (`{ status: "ok" }`), as in Python. A fix compared with a snapshot of another version stays held, and the receipt keeps what the comparison gives as advice (`comparison`, never a verdict). Take a new snapshot after upgrading. |
 | **v3.23.0** | **Reviewed configuration proposals**: `config propose` turns `phantom_import` findings a person reviewed as false positives into a proposed `phantom_import_allowlist` entry, and shows with two scans of the same bytes everything it would remove; it writes nothing. `--init` no longer edits `.gitignore`. A catch-all handler that answers a bare `True` can now be a review candidate, so `prove` no longer calls that rewrite a fix. Take a new snapshot after upgrading (`prove` holds across versions). |

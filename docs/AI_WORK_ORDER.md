@@ -227,6 +227,8 @@ Reading the receipt:
   file, so a fix elsewhere in that file holds it too),
   `unverified_change` (changed without a decision),
   `unrelated_change` (a file with no ACKed item changed), `unsure`.
+- `generations` (since 3.24): the digest and number of the files `before` (the
+  snapshot) and `after` (this scan), so a receipt says which bytes it compared.
 - `comparison` (since 3.23.1): on an item held only by `measurement_changed`
   (a snapshot of another detector version or configuration), what its
   comparison gives when the two measurements are read as equal, such as

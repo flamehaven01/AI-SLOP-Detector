@@ -74,3 +74,26 @@ def test_mcp_analyze_file_on_js_is_a_tool_error_not_a_score(tmp_path: Path):
     result = _call_tool("slop_analyze_file", {"file_path": str(path)})
     assert result["isError"] is True
     assert result["structuredContent"]["error"] == "unsupported_language"
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "README.md", "data.json", "tool.rb"])
+def test_a_file_no_reader_reads_is_refused_not_scored(tmp_path: Path, capsys, name: str):
+    """Found by using 3.24.0 as a new user: notes.txt was 0.0 CLEAN and README.md was
+    100.0 CRITICAL_DEFICIT, both read as Python, with exit code 0."""
+    path = tmp_path / name
+    path.write_text("plain words here\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Python, JS/TS, Go and Rust"):
+        SlopDetector(read_only=True).analyze_file(str(path))
+    assert main([str(path)]) != 0
+    printed = capsys.readouterr()
+    assert "CLEAN" not in printed.out and "CRITICAL" not in printed.out
+    assert name in printed.out + printed.err
+    result = _call_tool("slop_analyze_file", {"file_path": str(path)})
+    assert result["structuredContent"]["error"] == "unsupported_language"
+
+
+@pytest.mark.parametrize("name", ["mod.py", "MOD.PY", "win.pyw", "stub.pyi", "script"])
+def test_python_files_and_scripts_without_an_extension_are_read(tmp_path: Path, name: str):
+    path = tmp_path / name
+    path.write_text("def f(x):\n    return x + 1\n", encoding="utf-8")
+    assert SlopDetector(read_only=True).analyze_file(str(path)).ldr.total_lines == 2

@@ -74,7 +74,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
 `examples/demo_project` (since 3.17.0):
 
 ```text
-╭─ AI SLOP Detector 3.23.2 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.24.0 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -131,7 +131,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
   save: --interactive`, is left out when the run already has `--interactive`.
 
 ```text
-╭─ AI SLOP Detector 3.23.2 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.24.0 ────────────────────────────────────────────────────────────────────╮
 │  ✓  Find files  3 files · Python 2 · JS/TS 1                                                 │
 │  ▸  Analyze     ━━━━━━━━━━━━━━━━────────  2/3  store.py                                      │
 │  ·  Score                                                                                    │
@@ -189,7 +189,7 @@ Sections, in this order: Summary (score, status, counts, measurement state) /
 Findings by severity (file:line, rule and its id, evidence, suggestion) / Hollow review
 candidates (with the denominator of rule 4) / Coverage (what was and was not
 measured) / Next steps. Then, after a rule, the diagnostics earlier releases
-printed (metrics, ML scoring, coherence, suppressions, test files, hotspots,
+printed (metrics, since 3.24 with the low-density share and its files, ML scoring, coherence, suppressions, test files, hotspots,
 jargon); they read the result only. Tables stay narrow (at most 4-5 columns); long text
 goes into the row below, not into a wide column.
 
@@ -287,7 +287,7 @@ abridged (`...` marks cut fields):
 |---|---|
 | CLI | sections 3-7 |
 | npm wrapper | `npx ai-slop-detector ...` passes every flag through; `aiReport(target, { limit })` returns the parsed records (typed in `types.d.ts`) |
-| MCP | tool `slop_ai_report` (`target`, `limit`): the JSON Lines as text and the records as `structuredContent`; the JSON snapshots stay on `slop_analyze_file` / `slop_analyze_project` |
+| MCP | tool `slop_ai_report` (`target`, `limit`): the JSON Lines as text and the records as `structuredContent`; since 3.24 also in parts with `detail`, `offset` and `item_id` ([GUIDE.md](GUIDE.md#mcp-answers-and-failures)); the JSON snapshots stay on `slop_analyze_file` / `slop_analyze_project` |
 | VS Code extension | findings as diagnostics as today; hollow candidates as a separate, lower-level "review" list, never as errors |
 
 ## 9. Build order

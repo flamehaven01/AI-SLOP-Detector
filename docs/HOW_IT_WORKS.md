@@ -12,11 +12,11 @@ Every diagram below uses the same short names. Here is what each one actually me
 |---|---|---|
 | **LDR** (Logic Density Ratio) | Share of code lines that contain real implementation, not stubs / `pass` / `TODO`. | Higher |
 | **Inflation / ICR** | How many unsupported claim words (scalable, robust, state-of-the-art, ...) the text carries relative to how complex the code actually is. Domain vocabulary is not counted. | Lower |
-| **DDC** (Dependency Usage) | Of the libraries you import, how many are actually referenced by runtime code. | Higher |
+| **DDC** (Dependency Usage) | Of the libraries you import, how many are actually referenced by runtime code. When none of n is used, the score reads `1/(n+1)` instead of 0, so one forgotten import does not look like ten. | Higher |
 | **Purity** | A penalty that drops sharply each time a *critical*-severity pattern is found. | Higher |
 | **GQG** (weighted geometric mean) | How the four numbers above are blended: one very low score drags the whole result down, so a serious problem can't be averaged away. | combiner |
 | **Deficit Score** | The final 0-100 risk number for a file. 0 is clean, 100 is severe. | Lower |
-| **SR9** (project LDR) | Project logic density leans on the worst file, not just the average (`0.6 x worst + 0.4 x mean`), so a few hollow files can't hide behind many dense ones. The project deficit score itself is the line-weighted average of file scores; modules that hold only static data carry no line weight (`scan_coverage.aggregation_exclusions`). | Higher |
+| **Project LDR** | The line-weighted average of the files' logic density. The low-density share next to it names the files below the acceptable LDR, so hollow files can't hide behind many dense ones. The project deficit score itself is the line-weighted average of file scores; modules that hold only static data carry no line weight (`scan_coverage.aggregation_exclusions`). | Higher |
 
 Bands: **CLEAN < 30  |  SUSPICIOUS 30-50  |  INFLATED 50-70  |  CRITICAL >= 70**.
 
@@ -327,8 +327,9 @@ flowchart TD
 Local history feeds an advisory self-calibration report; nothing writes the
 weights it suggests. The project deficit is the line-weighted average of file
 deficits (static data modules carry no weight), and its status is the band of
-that score. Project LDR uses SR9
-conservative weighting: `0.6 × min_file + 0.4 × mean`.
+that score. Project LDR is the
+line-weighted mean of the files, and the low-density share names the files
+below the acceptable LDR.
 
 ---
 
@@ -596,7 +597,7 @@ flowchart TD
 
 The analysis cache holds Python and, since 3.22, JS/TS results. The CLI keeps
 it; read-only scans (`--read-only`, MCP, `snapshot`, `prove`) neither read nor
-write it. No speed figure is claimed here: runtime depends on the source, the
+write it. While it runs, an MCP server keeps the same results in memory (3.24). No speed figure is claimed here: runtime depends on the source, the
 optional analyzers and the cache state.
 
 ---

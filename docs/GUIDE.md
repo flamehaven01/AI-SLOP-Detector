@@ -183,7 +183,7 @@ and never move the score.
 `--quiet` one line):
 
 ```text
-╭─ AI SLOP Detector 3.23.2 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.24.0 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -280,11 +280,48 @@ stays inside `--root` (default: the working directory), and so does the config
 a scan reads, `SLOP_CONFIG` included. Tools: `slop_ai_report`,
 `slop_work_order`, `slop_snapshot` and `slop_prove` (the fix loop), plus
 `slop_analyze_file`, `slop_analyze_project` and `slop_schema`. On connect the
-server tells the agent that order (work order, snapshot, fix, prove). Every
+server tells the agent the order: the AI report's summary, one finding at a
+time, snapshot, fix, prove (the work order is every finding at once). Every
 scanning tool reads one config, in the CLI's order: `SLOP_CONFIG`, else
 `config_path`, else the project's `.slopconfig.yaml` (since 3.22; on an older
 server the work order reads a config only from `config_path`, so pass the same
 one to the work order, snapshot and prove).
+
+#### MCP answers and failures
+
+Since 3.24.0 an agent can read a large report in parts. Without these arguments
+the answers keep the content they had:
+
+| Call | Answer |
+|---|---|
+| `slop_ai_report` with `detail='summary'` | the header, the rules and one short row per finding, with its `item_id` |
+| `slop_ai_report` with `detail='items'`, `offset`, `limit` | a page of full records; `next_offset` is null on the last page |
+| `slop_ai_report` with `item_id` | one record with its code; the code is null when the file changed after the scan |
+| `slop_analyze_project` with `detail='summary'` | the project values and one short row per file, without the per-file bodies |
+
+Every answer built from a scan carries, in `_meta["ai-slop-detector/evidence"]`,
+a digest of the analyzed files, their number, the detector versions and the
+measurement fingerprint: two answers with the same digest read the same bytes.
+`_meta["ai-slop-detector/catalog"]` is the digest of the tool list.
+
+A failure is `isError` with `{error, message, hint, retryable}`; some codes add
+a key such as the path. `retryable` is true only for `busy`:
+
+| `error` | When |
+|---|---|
+| `unknown_tool` | no tool of that name |
+| `invalid_argument` | an argument is missing, of the wrong type, or combined with one it excludes |
+| `outside_root` | a path is outside the server's root |
+| `file_not_found`, `project_not_found`, `target_not_found` | the path does not exist |
+| `unsupported_language` | `slop_analyze_file` on a JS/TS, Go or Rust file, or any single file no reader reads (text, data) |
+| `unknown_mode` | a work-order mode other than `auditor` or `agent` |
+| `item_not_found` | no finding of this report has that id: the code changed, or it is of another target |
+| `output_refused` | the output path is an existing file of another kind |
+| `input_refused` | the snapshot or the verify record given to `slop_prove` cannot be used |
+| `config` | the configuration file is invalid; the message says where |
+| `invalid_request` | the scan options contradict each other |
+| `busy` | another scan is running in this server |
+| `ai_report_invalid`, `internal` | a defect of the detector |
 
 Adoption and observability surfaces are intentionally separate from scoring:
 
@@ -360,7 +397,7 @@ pattern_penalty = min(Σ severity points, 50)   — critical 10, high 5, medium 
 | < 30 | `CLEAN` |
 
 Default weights: `ldr=0.40 · inflation=0.30 · ddc=0.20 · purity=0.10` — sum is 1.00; GQG divides by `total_w` so exact normalization is not required (all four appear in the advisory `--self-calibrate` report)
-Project LDR uses SR9 conservative weighting: `0.6 × min + 0.4 × mean`. The project deficit score is the line-weighted average of file scores (modules holding only static data carry no weight), and its status is the band of that score.
+Project LDR and inflation are line-weighted means; project DDC is the used share of all runtime imports. When none of a file's n imports is used, the score and the gates read `1/(n+1)` instead of 0. The project deficit score is the line-weighted average of file scores (modules holding only static data carry no weight), and its status is the band of that score.
 
 Full specification: [docs/MATH_MODELS.md](MATH_MODELS.md)
 
@@ -375,7 +412,8 @@ Project Metrics  (slop-detector --project examples/demo_project --details)
   Metric                          Value      Healthy   What It Means
   Average Deficit Score           13.7/100   Lower     Mean file risk; 0 is clean, 100 is severe.
   Weighted Deficit Score          13.5/100   Lower     Same risk score, weighted by each file's lines of code.
-  Logic Density Ratio (LDR)       81.04%     Higher    Share of code lines that contain real implementation.
+  Logic Density Ratio (LDR)       84.85%     Higher    Share of code lines that contain real implementation.
+  Low-Density Share               0.0%       Lower     Code lines that sit in files below the acceptable LDR: where to look first, not the share of empty code.
   Inflation-to-Code Ratio (ICR)   0.00x      Lower     Unjustified jargon compared with average cyclomatic complexity.
   Dependency Usage Ratio (DDC)    100.00%    Higher    Imported libraries that are referenced by runtime code.
   Deficit bands: CLEAN <30  |  SUSPICIOUS 30-50  |  INFLATED 50-70  |  CRITICAL >=70
@@ -414,6 +452,14 @@ five penalty fields equals `total` within `0.01` when `deficit_score < 100`.
 | `vr_structural` | Vietoris-Rips H0 persistence over file DCFs (MST max edge) | At least two parsed Python files with non-empty DCFs |
 | `vr_structural_approx` | Deterministic approximation of the same signal above the exact topology ceiling | At least two parsed Python files, with file count above `advanced.exact_topology_ceiling` |
 | `none` | No coherence computed | Empty project, single file, or all files unparseable |
+
+**Limits.** The value is one minus the largest distance on the minimum spanning
+tree, so the single most unusual file sets it. In the projects checked for
+3.24.0 that was always a very small file, such as a module of a few statements:
+do not read a low value as a badly structured project. Above the ceiling the
+value comes from a sample of the files and can differ from the exact one (by
+0.23 in the worst of those projects); `topology_mode_above_ceiling: exact`
+measures all files. It does not feed the deficit score.
 
 `mst_persistence` and `not_applicable` are **not** emitted — they were
 proposed in the v3.7.5 audit but never wired in. Verify the actual value
@@ -654,7 +700,7 @@ would analyze it.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/flamehaven01/AI-SLOP-Detector
-    rev: v3.23.2
+    rev: v3.24.0
     hooks:
       - id: slop-detector          # hard gate — fails on CRITICAL_DEFICIT >= 70
       # - id: slop-detector-warn   # soft mode — reports only, never blocks

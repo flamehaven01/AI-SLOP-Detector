@@ -347,7 +347,7 @@ For `phantom_member`:
 | `PROVIDER_CONFLICT`: installed provider differs from the declared one | no HIGH; `provider_conflict` MEDIUM naming both distributions, reported as environment evidence |
 | `PROVIDER_UNKNOWN` | listed in `unverified_imports` (existing channel, no score effect) |
 
-**Score contract (`SCORE_CONTRACT_VERSION = "3.18"`, `core_scoring.py`).**
+**Score contract `3.18` (the current one is `3.24`, below; `SCORE_CONTRACT_VERSION` in `core_scoring.py`).**
 Severity weights are unchanged, and every finding is still reported. Three
 rules decide which findings add to the pattern penalty (`_scored`). One is not
 part of this contract: since 3.10.0, a `deep_nesting` finding at the location
@@ -361,6 +361,20 @@ moved it next to the two rules it adds for provider findings:
 - `undeclared_dependency` counts once per (file, provider): one missing
   declaration is one cause, however many lines import it. Every location stays
   in the finding list.
+
+**Score contract `3.24`** applies both rules to every import finding they fit:
+
+- `runtime_unavailable_dependency` seen only in the analyzer's environment adds
+  nothing, for the reason above: the declaration is right, the machine lacks the
+  package. With a target environment it adds as before;
+- `phantom_import`, `undeclared_optional_dependency`,
+  `runtime_unavailable_dependency` and `declared_outside_primary_metadata` count
+  once per rule, file and package too. Without an identified provider the
+  package is the top-level import name (`pkg` for `pkg.a` and `pkg.b`), also for
+  `undeclared_dependency`; below a namespace marked in `known_deps.yaml` it is
+  the full import name.
+
+Changes to these rules, by version:
 
 - 3.18.2: an import whose provider is unknown but whose name is listed in
   `config/known_deps.yaml` (a well-known import name, such as `numpy`) is
@@ -382,7 +396,7 @@ moved it next to the two rules it adds for provider findings:
   fewer defects, and is not reported as an improvement.
 
 Scores therefore differ from 3.17 where these findings occur; a finding that
-did not change keeps its weight. The contract version is `3.18`, released with
+did not change keeps its weight. That contract version was `3.18`, released with
 3.18.0; the `phantom_import` severity was changed under it before that release.
 
 **Compatibility.** Existing pattern IDs keep their meaning; new situations get
@@ -437,7 +451,7 @@ projects, with results compared per finding before any verdict changes.
 | R13. A target environment's METADATA edited in place (same dist-info directory and version) | a new context: the cache is keyed by the content of the files read, not the directory listing |
 | R14. Target environment without the module, analyzer environment with it | not checked against the analyzer's copy; declared but unavailable in the target |
 | R15. `import cv2` / `import faiss` undeclared (several known providers) | no provider named, `candidates` listed, MEDIUM |
-| R16. Score contract | an analyzer-only `provider_conflict` adds 0; `undeclared_dependency` adds once per (file, provider) |
+| R16. Score contract | an analyzer-only `provider_conflict` adds 0; `undeclared_dependency` adds once per (file, provider); 3.24 extends both rules (section 8) |
 | R17. `[tool.uv] dev-dependencies` (same name, another name) | declared: `runtime_unavailable_dependency` |
 | R18. `[build-system] requires` | declares for the `setup.py` beside the `pyproject.toml`, not for the package's modules |
 | R19. A name no source knows | `phantom_import` HIGH |

@@ -7,6 +7,105 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.24.0] - 2026-12-23
+
+Three core metrics (LDR, DDC, and the project values of LDR, inflation and DDC)
+read what they claim to measure, import findings are charged by cause, and the
+MCP server answers in parts. Findings, weights, severity penalties and status
+bands are unchanged; many scores are lower because less is charged, not because
+the code is better.
+
+### Changes you see when upgrading
+
+- **DDC in the score.** When none of a file's n runtime imports is used, the
+  score, `--ci-mode` and `--gate` read `1/(n+1)` instead of 0. One unused import
+  alone scored 84.2 (`CRITICAL_DEFICIT`), the same as ten; it now scores 12.9,
+  and ten score 38.1. `usage_ratio` is still the measured value; new keys
+  `scored_usage_ratio` and `runtime_import_count`. Any other ratio is scored as
+  before.
+- **LDR and abstract methods.** An empty abstract method (`abstractmethod` from
+  `abc`, in a class with a base or a metaclass) is a declaration and counts as
+  logic. This is decided per method: an abstract class no longer excuses other
+  empty functions of its file. `exceptions.abc_interface.penalty_reduction`
+  applies to declaration lines only and defaults to 1.0 (was 0.5); new key
+  `declaration_lines`. `metaclass=ABCMeta` is recognized too.
+- **LDR and typing.** An empty method of a `Protocol` and an `overload` signature
+  are declarations too.
+- **A package missing on your machine is not charged.**
+  `runtime_unavailable_dependency` (declared, but not installed where the scan
+  runs) is still reported and adds nothing to the score unless it was seen in
+  the project's own environment. Until now each import cost 2 points, so a
+  project scored differently on a machine with its dependencies installed.
+- **An import problem is charged once per file and package.** `phantom_import`,
+  `undeclared_dependency`, `undeclared_optional_dependency`,
+  `runtime_unavailable_dependency` and `declared_outside_primary_metadata` are
+  reported on every line and add once: three imports from one unidentified
+  package cost 5 points, not 15. Score contract `3.24`.
+- **Project LDR** (`avg_ldr`) is the line-weighted mean instead of
+  `0.6 * min + 0.4 * mean`, which one file of a few lines could decide. New keys
+  `ldr_low_density_share` and `ldr_low_density_files` name the files below
+  `thresholds.ldr.acceptable`; the full terminal, text, Markdown and HTML reports
+  show them.
+- **Project inflation** is line-weighted, and **project DDC** is the used share
+  of all runtime imports; both were plain means over files.
+- **Gates.** The deprecated project `--gate` reads these project values, so its
+  verdict can change without a code change; so can `--ci-mode`, which reads file
+  scores.
+- **Scores across versions:** a snapshot of an earlier version holds with
+  `measurement_changed` in `prove`; take a new snapshot after upgrading.
+
+### Added
+
+- **MCP answers in parts.** `slop_ai_report` takes `detail='summary'`,
+  `detail='items'` with `offset` and `limit`, or `item_id` (one finding with its
+  code); `slop_analyze_project` takes `detail='summary'`. Without them the
+  answers keep their content. On connect the server recommends the summary
+  first.
+- **MCP reuse.** While it runs, a server reuses the results of unchanged Python
+  and JS/TS files, except those whose import evidence names a neighbouring file.
+  They are kept in memory; nothing is written.
+- **Evidence in MCP answers.** Every answer built from a scan names the digest
+  of the analyzed files, the versions and the measurement fingerprint in
+  `_meta`; a `prove` receipt names the files before and after (`generations`).
+- **MCP tool contract.** Output schemas (except for the work order, which is
+  text), read and write annotations, and a digest of the tool list.
+
+### Changed: MCP failures
+
+- Every failure is `isError` with `{error, message, hint, retryable}`, including
+  rejected arguments and unknown tools. The codes `missing_<argument>` are now
+  `invalid_argument`. A configuration error now reaches the client with its
+  message. The codes are listed in [GUIDE.md](docs/GUIDE.md#mcp-answers-and-failures).
+
+### Fixed
+
+- **A file no reader reads is refused instead of scored.** `slop-detector
+  notes.txt` read the text as Python: it scored 0.0 `CLEAN`, or 100.0
+  `CRITICAL_DEFICIT` for a README, with exit code 0. The command now names the
+  languages it reads and exits 1; `analyze_file` raises
+  `UnsupportedLanguageError`, and the MCP tool answers `unsupported_language`.
+  A file without an extension is still read as Python.
+- The CLI disk cache could serve the old `sha256` of a same-named sibling file
+  in import evidence after that sibling was edited. Findings and scores were not
+  affected.
+
+### Known limits
+
+- An empty default hook in an ordinary class still counts as empty.
+- `phantom_import` and `undeclared_dependency` still depend on what is installed
+  where the scan runs: an installed distribution can identify a provider.
+- The low-density share is where to look first, not the share of empty code.
+- On Windows, cutting the terminal report short (`slop-detector ... | head`) ends
+  in a traceback after the lines already shown, as in earlier versions; the
+  whole output and `-o` are not affected.
+- `--self-calibrate` recomputes past scores from the measured `usage_ratio`, so
+  a file with no import used is weighed there as before 3.24.0.
+- `structural_coherence` is set by the single most unusual file, often a very
+  small one, and is sampled above `exact_topology_ceiling`; it does not feed the
+  score.
+
+---
+
 ## [3.23.2] - 2026-12-21
 
 Go files are read from the syntax tree when the `[go]` extra is installed. The

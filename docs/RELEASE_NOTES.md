@@ -5,6 +5,36 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.24.0 — 2026-12-23
+
+### Summary
+
+The core metrics read what they claim to measure, and an agent can read an MCP
+report in parts. Findings, weights, severity penalties and bands are unchanged.
+Many scores are lower, mostly because import problems are charged by cause; that
+is a fairer charge, not better code. Details in the [Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **DDC**: a file with no import used is scored by how many it has: 12.9 for
+  one, 38.1 for ten (both were 84.2).
+- **LDR**: empty abstract methods, `Protocol` methods and `overload` signatures
+  are declarations, decided per function; other empty functions stay empty.
+- **Import findings**: a declared package that is only missing on the machine
+  that scans adds nothing; any other import problem adds once per file and
+  package. Every line is still reported.
+- **Project values**: LDR and inflation weighted by lines, DDC by imports;
+  reports name the low-density files.
+- **MCP**: summary first, then one finding by `item_id`; unchanged files are not
+  analyzed again while the server runs; answers name the files they read; every
+  failure has a code, a hint and whether to retry.
+- **Single files**: a file no reader reads (`notes.txt`) is refused with exit
+  code 1; it was scored as Python.
+- **After upgrading**: take a new snapshot before `prove`; check a project
+  `--gate`, whose inputs changed.
+
+---
+
 ## v3.23.2 — 2026-12-21
 
 ### Summary

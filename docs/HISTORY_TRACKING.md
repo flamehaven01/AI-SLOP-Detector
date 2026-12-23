@@ -164,6 +164,9 @@ Project Trends (last 7 days)
   2026-03-06         34.1    0.701       58     15
 ```
 
+These are plain averages over the day's file rows (history keeps no line
+counts), so `Avg LDR` differs from a report's line-weighted project LDR.
+
 ### Opt-out (single run)
 
 ```bash

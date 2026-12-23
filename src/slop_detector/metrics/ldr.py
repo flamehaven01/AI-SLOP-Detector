@@ -63,57 +63,65 @@ def _is_declaration_body(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> b
     return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
 
 
-def _abc_names(tree: ast.AST) -> tuple[set[str], set[str]]:
-    """The names this file gives to abc.abstractmethod and to the abc module."""
-    methods: set[str] = set()
-    modules: set[str] = set()
-    for node in walk_nodes(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "abc" and not node.level:
-            methods.update(a.asname or a.name for a in node.names if a.name == "abstractmethod")
-        elif isinstance(node, ast.Import):
-            modules.update(a.asname or a.name for a in node.names if a.name == "abc")
-    return methods, modules
+class _ImportedName:
+    """The names a file gives to one object of a standard module (typing.overload, ...)."""
+
+    def __init__(self, tree: ast.AST, modules: set[str], attr: str) -> None:
+        self.attr = attr
+        self.names: set[str] = set()
+        self.modules: set[str] = set()
+        for node in walk_nodes(tree):
+            if isinstance(node, ast.ImportFrom) and node.module in modules and not node.level:
+                self.names.update(a.asname or a.name for a in node.names if a.name == attr)
+            elif isinstance(node, ast.Import):
+                self.modules.update(a.asname or a.name for a in node.names if a.name in modules)
+
+    def is_named(self, node: ast.expr) -> bool:
+        """Whether an expression (subscripted or not) is that object."""
+        node = node.value if isinstance(node, ast.Subscript) else node
+        if isinstance(node, ast.Name):
+            return node.id in self.names
+        return (
+            isinstance(node, ast.Attribute)
+            and node.attr == self.attr
+            and isinstance(node.value, ast.Name)
+            and node.value.id in self.modules
+        )
 
 
-def _is_abstract_decorator(decorator: ast.expr, methods: set[str], modules: set[str]) -> bool:
-    """Whether a decorator is abc.abstractmethod under one of the names of _abc_names."""
-    if isinstance(decorator, ast.Name):
-        return decorator.id in methods
-    return (
-        isinstance(decorator, ast.Attribute)
-        and decorator.attr == "abstractmethod"
-        and isinstance(decorator.value, ast.Name)
-        and decorator.value.id in modules
-    )
+def _declared_methods(
+    node: ast.ClassDef, abstract: _ImportedName, protocol: _ImportedName
+) -> list[ast.stmt]:
+    """The methods of a class that only declare: of a Protocol, or abstract ones.
 
-
-def _is_declared_method(item: ast.stmt, methods: set[str], modules: set[str]) -> bool:
-    """Whether a class member is an abstract method whose body only declares."""
-    return (
-        isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and any(_is_abstract_decorator(d, methods, modules) for d in item.decorator_list)
-        and _is_declaration_body(item)
-    )
+    abstractmethod needs a base or a metaclass: without one it has no effect, the
+    class can be instantiated and the empty body runs.
+    """
+    methods = [n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    if not any(protocol.is_named(base) for base in node.bases):
+        if not (node.bases or node.keywords):
+            return []
+        methods = [m for m in methods if any(map(abstract.is_named, m.decorator_list))]
+    return [m for m in methods if _is_declaration_body(m)]
 
 
 def declared_line_numbers(tree: ast.AST) -> set[int]:
-    """Lines of the abstract methods that only declare (3.24).
-
-    The decorator must be abc's, and the class needs a base or a metaclass:
-    without one abstractmethod has no effect, the class can be instantiated and
-    the empty body runs. Methods of a Protocol are not read here.
-    """
-    methods, modules = _abc_names(tree)
+    """Lines of the signatures that only declare (3.24): abstract methods, methods of a
+    Protocol, and overload signatures. The names must be those of abc and typing."""
+    typing_modules = {"typing", "typing_extensions"}
+    abstract = _ImportedName(tree, {"abc"}, "abstractmethod")
+    protocol = _ImportedName(tree, typing_modules, "Protocol")
+    overload = _ImportedName(tree, typing_modules, "overload")
     rows: set[int] = set()
-    if not methods and not modules:
-        return rows
-
     for node in walk_nodes(tree):
-        if not isinstance(node, ast.ClassDef) or not (node.bases or node.keywords):
-            continue
-        for item in node.body:
-            if _is_declared_method(item, methods, modules):
-                rows.update(range(item.lineno, (item.end_lineno or item.lineno) + 1))
+        declared: list[ast.stmt] = []
+        if isinstance(node, ast.ClassDef):
+            declared = _declared_methods(node, abstract, protocol)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if any(map(overload.is_named, node.decorator_list)) and _is_declaration_body(node):
+                declared = [node]
+        for item in declared:
+            rows.update(range(item.lineno, (item.end_lineno or item.lineno) + 1))
     return rows
 
 

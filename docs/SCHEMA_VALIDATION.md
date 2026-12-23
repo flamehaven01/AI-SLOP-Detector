@@ -45,7 +45,7 @@ number; an integer is accepted where a float is expected.
 | `thresholds.ldr` | `excellent`, `good`, `acceptable`, `warning`, `critical`: float in `[0, 1]` |
 | `weights` | `ldr`, `inflation`, `ddc`, `purity`: float in `[0, 1]` |
 | `ignore`, `phantom_import_allowlist` | list of strings |
-| `exceptions.abc_interface` | `enabled`: bool; `penalty_reduction`: float in `[0, 1]` |
+| `exceptions.abc_interface` | `enabled`: bool; `penalty_reduction`: float in `[0, 1]`, the share of a declaration line that counts as logic (default 1.0; 0.5 until 3.23.2) |
 | `exceptions.config_files` | `enabled`: bool; `patterns`: list of strings |
 | `advanced` | bools (`use_radon`, `weighted_analysis`, `analysis_cache_enabled`, `patterns_only`, `js_hollow_enabled`); ints (`exact_topology_ceiling`, `churn_commit_window`, `hotspot_limit`); strings (`analysis_cache_db`, `coverage_data_file`); `topology_mode_above_ceiling` is `deterministic_approximate` or `exact`; `hotspot_weights.*` float >= 0 |
 | `architecture` | `enabled`: bool; `preset`: string; `layers`: list of `{name: str, patterns: [str], can_import?: [str], cannot_import?: [str]}` |
@@ -126,6 +126,9 @@ Condition:  usage_ratio < 0.0 or usage_ratio > 1.0
 Action:     usage_ratio = max(0.0, min(1.0, usage_ratio))
 Log:        WARNING  DDCResult.usage_ratio 1.0500 out of [0,1] — clamped
 ```
+
+`scored_usage_ratio` is always derived here from `usage_ratio` and
+`runtime_import_count` ([MATH_MODELS.md](MATH_MODELS.md#3-deep-dependency-check-ddc)).
 
 **Why `[0, 1]`:** DDC is `actually_used / total_imported`. Values > 1 are impossible
 (more used than imported) but can appear when annotation-only import accounting has a

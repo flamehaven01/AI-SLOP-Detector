@@ -37,7 +37,8 @@ Useful for judging the impact of a report:
 - No model file is read from the working directory and nothing is unpickled
   (since 3.9.0).
 - `--read-only` writes nothing: no history, no analysis cache. MCP and REST
-  scans are read-only by default, and the REST server binds `127.0.0.1`
+  scans are read-only by default (an MCP server keeps file results in memory
+  while it runs, since 3.24.0), and the REST server binds `127.0.0.1`
   (since 3.11.0).
 - The npm wrapper runs the Python CLI it finds (an explicit path, the active
   virtual environment, `PATH`, `python -m`) or, if none, the PyPI release of its

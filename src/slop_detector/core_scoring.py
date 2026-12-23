@@ -7,6 +7,7 @@ from math import exp, log
 from typing import Any, Dict, List, Mapping, Optional
 
 from slop_detector.diagnostic_bands import classify_deficit
+from slop_detector.metrics.hallucination_deps import namespace_import_names
 from slop_detector.models import SlopStatus
 from slop_detector.patterns.base import Issue
 
@@ -77,9 +78,35 @@ def build_metric_warnings(
 
 
 # Version of the rules below that decide which findings add to the pattern penalty.
-# 3.18: provider findings (docs/IMPORT_PROVIDER_RESOLUTION.md) as described in
-# calculate_pattern_penalty; every finding outside those rules weighs as before.
-SCORE_CONTRACT_VERSION = "3.18"
+# 3.18: provider_conflict and undeclared_dependency (docs/IMPORT_PROVIDER_RESOLUTION.md);
+# 3.24: the same two rules for every import-evidence finding they fit (_scored). Every
+# finding outside those rules weighs as before.
+SCORE_CONTRACT_VERSION = "3.24"
+
+# What these report is the environment a declared dependency is missing from or differs in.
+_ENVIRONMENT_RULES = frozenset({"provider_conflict", "runtime_unavailable_dependency"})
+# Reported on every line that imports the package; the cause is the package.
+_PACKAGE_RULES = frozenset(
+    {
+        "phantom_import",
+        "undeclared_dependency",
+        "undeclared_optional_dependency",
+        "runtime_unavailable_dependency",
+        "declared_outside_primary_metadata",
+    }
+)
+
+
+def _package(issue: Issue) -> str:
+    """The package an import finding is about: the identified distribution, else the
+    top-level import name (the full name below a namespace, where each submodule can
+    come from another distribution)."""
+    evidence = issue.evidence or {}
+    if evidence.get("provider"):
+        return re.sub(r"[-_.]+", "-", str(evidence["provider"])).lower()
+    name = str(evidence.get("import_name") or issue.subject)
+    top = name.split(".")[0]
+    return name if top in namespace_import_names() else top
 
 
 def _scored(issues: List[Issue]) -> List[Issue]:
@@ -87,33 +114,35 @@ def _scored(issues: List[Issue]) -> List[Issue]:
 
     - deep_nesting at the location of a nested_complexity finding (the same function) adds
       nothing: nested_complexity is that deep nesting plus a complexity condition;
-    - provider_conflict seen only in the analyzer's environment is diagnostic: an analysis
-      environment that differs from the project's is not a defect of the code;
-    - undeclared_dependency counts once per (file, provider): one missing declaration is one
-      cause, however many lines import it (provider None: per imported name).
+    - a finding about the environment (_ENVIRONMENT_RULES) seen only on the analyzer's
+      machine is diagnostic: a machine that differs from the project's is not a defect of
+      the code, and the score of one tree would depend on where it is analyzed;
+    - an import finding (_PACKAGE_RULES) counts once per rule, file and package: one
+      missing declaration is one cause, however many lines import it.
     """
     composite = {
         (issue.file, issue.line, issue.column)
         for issue in issues
         if issue.pattern_id == "nested_complexity"
     }
-    seen_providers = set()
+    charged = set()
     scored = []
     for issue in issues:
-        evidence = issue.evidence or {}
         if (
             issue.pattern_id == "deep_nesting"
             and (issue.file, issue.line, issue.column) in composite
         ):
             continue
-        if issue.pattern_id == "provider_conflict" and evidence.get("environment") == "analyzer":
+        if (
+            issue.pattern_id in _ENVIRONMENT_RULES
+            and (issue.evidence or {}).get("environment") == "analyzer"
+        ):
             continue
-        if issue.pattern_id == "undeclared_dependency":
-            who = evidence.get("provider") or evidence.get("import_name") or issue.subject
-            key = (str(issue.file), re.sub(r"[-_.]+", "-", str(who)).lower())
-            if key in seen_providers:
+        if issue.pattern_id in _PACKAGE_RULES:
+            cause = (issue.pattern_id, str(issue.file), _package(issue))
+            if cause in charged:
                 continue
-            seen_providers.add(key)
+            charged.add(cause)
         scored.append(issue)
     return scored
 

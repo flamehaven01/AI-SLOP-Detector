@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-18 (v3.23.2)
+> Last updated: 2026-12-23 (v3.24.0)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.23.2)
+## Where it stands (v3.24.0)
 
 How deeply each language is read today:
 
@@ -60,7 +60,9 @@ The remediation loop exists: the AI work order, source binding by SHA-256,
 or `HOLD` with its reasons), and an MCP server on the official SDK that serves
 them as tools, each scan reading one configuration (3.22). Since 3.23,
 `config propose` turns findings a person reviewed as false positives into a
-proposed allowlist entry, checked by two scans of the same bytes. What is not
+proposed allowlist entry, checked by two scans of the same bytes. Since 3.24 an
+agent can read an MCP report as a summary and then one finding at a time, and
+the core metrics of a project are weighted by what they measure. What is not
 published yet is how often the loop's verdict is right on code it was not
 built on (see Independent validation).
 

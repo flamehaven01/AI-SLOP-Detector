@@ -1,8 +1,9 @@
 # Mathematical Models Reference — AI-SLOP Detector
 
-**Current contract:** v3.23.0 (score contract `3.18`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`;
-the formulas have not changed since v3.18.0; findings that feed them changed in 3.18.2 and 3.22.1,
-see Appendix A). Historical rows below describe prior releases; current defaults and formulas are
+**Current contract:** v3.24.0 (score contract `3.24`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`:
+which findings add to the penalty). 3.24.0 changed what LDR, DDC and the project metrics read and
+which import findings add to the penalty, not the weights, the severity penalties or the bands; see
+Appendix A. Historical rows below describe prior releases; current defaults and formulas are
 identified explicitly.
 
 > **Audience:** Contributors, researchers, and integrators who need to understand
@@ -17,11 +18,11 @@ identified explicitly.
 3. [Deep Dependency Check (DDC)](#3-deep-dependency-check-ddc)
 4. [Deficit Score Composition](#4-deficit-score-composition)
 5. [Status Determination — Monotonic Axis](#5-status-determination)
-6. [Project-Level Aggregation (SR9)](#6-project-level-aggregation-sr9)
+6. [Project-Level Aggregation](#6-project-level-aggregation)
 7. [Python Advanced Patterns — AST Models](#7-python-advanced-patterns)
 8. [Function-Scoped Justification](#8-function-scoped-justification)
 9. [ML Feature Vector](#9-ml-feature-vector)
-10. [ML Secondary Signal (MLScore)](#10-ml-secondary-signal)
+10. [ML Secondary Signal (MLScore)](#10-ml-secondary-signal-mlscore)
 11. [Snapshot Audit Boundary](#11-snapshot-audit-boundary)
 
 ---
@@ -59,16 +60,36 @@ Grades come from the configured LDR thresholds (defaults shown):
 | critical   | ldr >= 0.30    |
 | F          | ldr < 0.30     |
 
-### Special Exemptions
+### Declarations
 
-For a file flagged `is_abc_interface = True` (ABC base classes with abstract-only
-methods) or `is_type_stub = True` (`.pyi` files), with the `abc_interface`
-exception enabled (the default), half of the empty lines count as logic:
+Some empty lines only declare an interface. With the `abc_interface` exception
+enabled (the default) they count as logic:
 
 ```
-ldr_score = (logic_lines + empty_lines * penalty_reduction) / total_lines
-# penalty_reduction = exceptions.abc_interface.penalty_reduction, default 0.5
+ldr_score = (logic_lines + declaration_lines * penalty_reduction) / total_lines
+# penalty_reduction = exceptions.abc_interface.penalty_reduction, default 1.0
+# (0.5 until 3.23.2)
 ```
+
+`declaration_lines` is the part of `empty_lines` that is:
+
+- an abstract method with an empty body (`pass`, `...`, `return None`,
+  `raise NotImplementedError`, or a docstring alone), decorated with
+  `abstractmethod` from `abc` (an alias counts), in a class with a base or a
+  metaclass. Without one the decorator has no effect and the empty body runs;
+- a method with an empty body in a class that names `Protocol` as a base (a
+  class that implements a protocol is not one);
+- an `overload` signature, whose body has to be empty;
+- an empty line of a type stub (`.pyi`).
+
+`Protocol` and `overload` must be those of `typing` or `typing_extensions`.
+The decision is made per function (since 3.24.0): an empty function next to an
+abstract class stays empty. Until 3.23.2 one abstract class excused half of
+every empty line of its file. `is_abc_interface` and `is_type_stub` describe
+the file; they no longer decide the count.
+
+**Limit:** an empty default hook in an ordinary class (`def on_start(self): pass`)
+counts as empty: the file does not say it is meant to be.
 
 `.pyi` files are also in the default `ignore` list, so they are not analyzed
 unless a project config removes that entry.
@@ -157,6 +178,30 @@ annotation-only modules such as `__future__`, `# noqa: F401` imports and names
 listed in `__all__` are left out of both counts:
 they are not unused, they are not expected to run.
 
+### The value the score reads
+
+`usage_ratio` is the measurement and is reported as measured. The score and
+the gates read `scored_usage_ratio` (since 3.24.0):
+
+```
+scored_usage_ratio = 1 / (n + 1)    if none of n > 0 runtime imports is used
+                   = usage_ratio    otherwise
+```
+
+A geometric mean turns a 0 into its floor `1e-4`, so one unused import alone
+scored 84.2 (`CRITICAL_DEFICIT`), the same as ten. With the other dimensions
+clean the score is now:
+
+| Unused, of all imports | Base deficit, 3.24.0 | Until 3.23.2 |
+|---|---|---|
+| 1 of 1 | 12.9 | 84.2 |
+| 5 of 5 | 30.1 | 84.2 |
+| 10 of 10 | 38.1 | 84.2 |
+
+`1 / (n + 1)` stays below `1 / n`, the ratio with one import used, and falls as
+unused imports are added. `runtime_import_count` is `n`. The `dependency_noise`
+flag, reports and history keep `usage_ratio`.
+
 ### Grade Table
 
 | Grade      | Condition      |
@@ -201,8 +246,10 @@ pattern_penalty = min(Sigma(severity_weight[sev] * count[sev]), 50)
 # over the scored findings (core_scoring._scored); every finding is still reported:
 # - a deep_nesting finding at the location of a nested_complexity finding
 #   (same function) adds 0 (v3.9.2);
-# - a provider_conflict seen only in the analyzer's environment adds 0 (3.18);
-# - undeclared_dependency adds once per (file, provider) (3.18).
+# - provider_conflict (3.18) and runtime_unavailable_dependency (3.24) seen only in
+#   the analyzer's environment add 0;
+# - an import finding adds once per (rule, file, package) (3.24; 3.18 for
+#   undeclared_dependency).
 
 deficit_score = min(base_deficit + pattern_penalty, 100)
 ```
@@ -251,12 +298,23 @@ writes nothing; see [SELF_CALIBRATION.md](SELF_CALIBRATION.md).
 | low      | 1.0                    |
 
 The penalty sum is capped at 50 points, and the final deficit at 100. It adds
-the scored findings only (`core_scoring._scored`, score contract `3.18`): a
-`deep_nesting` finding where a `nested_complexity` finding is (the same
-function) adds nothing, a `provider_conflict` seen only in the analyzer's
-environment adds nothing, and `undeclared_dependency` adds once per file and
-provider however many lines import it. Those findings are still reported;
-their severities and the purity dimension do not change.
+the scored findings only (`core_scoring._scored`, score contract `3.24`). The
+others are still reported, and severities and the purity dimension do not
+change:
+
+- a `deep_nesting` finding where a `nested_complexity` finding is (the same
+  function) adds nothing;
+- `provider_conflict` and `runtime_unavailable_dependency` seen only in the
+  analyzer's environment add nothing. A declared package that is not installed
+  where the scan runs is not a defect of the code, and the same project would
+  score differently on another machine. Seen in the project's own environment
+  they add as before;
+- `phantom_import`, `undeclared_dependency`, `undeclared_optional_dependency`,
+  `runtime_unavailable_dependency` and `declared_outside_primary_metadata` add
+  once per rule, file and package, however many lines import it. The package is
+  the identified distribution, else the top-level import name; below a
+  namespace such as `google`, where submodules come from different
+  distributions, it is the full import name.
 
 ---
 
@@ -304,34 +362,32 @@ finding produced it. Read `deficit_breakdown` and the findings for that.
 
 ---
 
-## 6. Project-Level Aggregation (SR9)
+## 6. Project-Level Aggregation
 
-**Purpose:** Aggregate per-file LDR scores into a single project-level metric
-without allowing a majority of clean files to mask a critically degraded one.
-
-### Formula
+### Project LDR
 
 ```
-project_ldr = 0.6 * min(file_ldr_scores) + 0.4 * mean(file_ldr_scores)
+avg_ldr = sum(file_ldr * file_lines) / sum(file_lines)
 ```
 
-`file_ldr_scores` covers the parsed files of every analyzed language that have
-executable code (a JS/TS, Go or Rust result contributes its LDR equivalent);
-files that could not be parsed and files flagged `no_executable_code` are left
-out.
+It covers the parsed files of every analyzed language that have executable
+code (a JS/TS, Go or Rust result contributes its LDR equivalent); files that
+could not be parsed and files flagged `no_executable_code` are left out. A file
+moves the value by its share of the lines, and copying a project leaves it
+unchanged. Until 3.23.2 it was `0.6 * min + 0.4 * mean` (SR9), where one file of
+a few lines could set most of the project value.
 
-### Rationale
+A weighted mean alone would hide a hollow file in a large project, so two keys
+name such files:
 
-SR9 is a **conservative aggregation**: the worst file sets most of the
-project value, where:
+```
+ldr_low_density_share = lines in files with ldr < thresholds.ldr.acceptable (0.60)
+                        / sum(file_lines)
+ldr_low_density_files = [{file, lines, ldr, share}]   (the shares add up to it)
+```
 
-- `min` captures the worst-case file (weighted 60%)
-- `mean` captures the central tendency (weighted 40%)
-
-Contrast with naive mean: a project with 99 clean files (LDR=0.8) and one
-empty wrapper file (LDR=0.05) would score 0.795 under mean — appearing healthy.
-Under this rule, it scores 0.6 * 0.05 + 0.4 * 0.795 = 0.348 — correctly flagging
-the dragging file.
+The share says where to look first. It is not the share of empty code: a
+listed file counts with all its lines, also its real ones.
 
 ### Other Project Aggregations
 
@@ -342,10 +398,16 @@ weighted_deficit_score   = sum(file.deficit_score * file.total_lines)
                            over files that are not literal_data_module (v3.10)
                            (= avg_deficit_score when advanced.weighted_analysis
                            is off or no file has lines)
-avg_inflation            = mean(finite file.inflation.inflation_score, parsed Python files)
-avg_ddc                  = mean(file.ddc.usage_ratio, parsed Python files
-                                with executable code)
+avg_inflation            = sum(inflation_score * lines) / sum(lines)
+                           over parsed Python files (v3.24)
+avg_ddc                  = used runtime imports / runtime imports, summed over
+                           parsed Python files with executable code (v3.24);
+                           1.0 when none has a runtime import
 ```
+
+`avg_ddc` counts an import once per file that imports it, and a file without
+imports carries no weight in it. `avg_inflation` is a mean of file values, not
+the inflation formula applied to the project as a whole.
 
 The deficit averages cover the files of every analyzed language (Python,
 JS/TS, Go, Rust); inflation and DDC exist only for Python files. The project
@@ -638,6 +700,11 @@ training without requiring a real codebase:
 
 | Version | Signal    | Change                                                          |
 |---------|-----------|-----------------------------------------------------------------|
+| v3.24.0 | LDR (proj) | Line-weighted mean instead of `0.6*min + 0.4*mean`; low-density share and files added |
+| v3.24.0 | Penalty | Score contract `3.24`: `runtime_unavailable_dependency` seen only in the analyzer's environment adds 0; every import finding adds once per (rule, file, package) |
+| v3.24.0 | LDR | Declarations decided per function: abstract methods, `Protocol` methods, `overload` signatures; `penalty_reduction` applies to declaration lines only, default 0.5 → 1.0 |
+| v3.24.0 | DDC | Score and gates read `scored_usage_ratio`: `1/(n+1)` when none of n imports is used; `usage_ratio` unchanged |
+| v3.24.0 | Project | `avg_inflation` line-weighted, `avg_ddc` over all runtime imports (both were plain means over files) |
 | v3.22.1 | Patterns | `dead_code`: a statement after `raise` / `return` inside an `except` handler is one finding (it was reported and charged twice); formulas unchanged |
 | v3.18.2 | Patterns | A well-known import name with no identified provider is `undeclared_dependency` MEDIUM (it was `phantom_import` HIGH); `ignored_parameter` counts a `locals()` / `vars()` snapshot that reaches the result as a use of every parameter; formulas unchanged |
 | v3.18.0 | Penalty | Score contract `3.18`: an analyzer-only `provider_conflict` adds 0; `undeclared_dependency` adds once per (file, provider); `phantom_import` is HIGH at most (it was CRITICAL), so it no longer counts toward purity |
@@ -694,7 +761,7 @@ for the complete configuration surface.
 ---
 
 *This document reflects the implementation in `src/slop_detector/` at
-v3.23.0. It documents deterministic mechanics, not independent validation
+v3.24.0. It documents deterministic mechanics, not independent validation
 of the composite score.
 For source-level detail see `metrics/ldr.py`, `metrics/inflation.py`,
 `metrics/ddc.py`, `core_scoring.py`, `core_project.py`, `file_role.py`,

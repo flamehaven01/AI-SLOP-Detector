@@ -3,7 +3,7 @@
   "mica_schema_version": "0.2.9",
   "project": {
     "name": "ai-slop-detector",
-    "version": "3.23.2",
+    "version": "3.24.0",
     "version_note": "the latest release; an invariant with an 'unreleased' status applies only to the development line after it",
     "status": "active",
     "summary": "Static analyzer for warning signs of unfinished code in Python, JS/TS, Go and Rust. Runs locally; reports for people (terminal, HTML, Markdown) and for AI agents (work order, JSON Lines, JSON, MCP)."
@@ -299,9 +299,24 @@
         "tests/test_3232_snapshot_shape.py::test_the_snapshot_file_has_only_the_keys_prove_reads",
         "tests/test_3232_snapshot_shape.py::test_only_the_name_holding_a_finding_is_written"
       ]
+    },
+    {
+      "id": "DI-023",
+      "label": "the-score-charges-causes-in-the-code",
+      "statement": "The pattern penalty charges a cause once: an import finding adds once per rule, file and package, however many lines import it. A finding about the analyzer's own machine (a declared package not installed there, another installed distribution) adds nothing. Every finding is still reported on every line. Which findings add is the score contract; a change to it raises SCORE_CONTRACT_VERSION and is named in the CHANGELOG.",
+      "severity": "high",
+      "held_by": [
+        "tests/test_324_score_rules.py::test_one_package_is_charged_once_per_file",
+        "tests/test_324_score_rules.py::test_different_causes_are_each_charged",
+        "tests/test_324_score_rules.py::test_a_package_missing_only_on_the_analyzer_machine_is_not_charged"
+      ],
+      "binding": {
+        "origin_episode": "v3.24.0 (2026-12-23): each import of a declared package cost points when the package was not installed where the scan ran, so one project scored differently on two machines",
+        "lesson_ref": "tests/test_324_score_rules.py"
+      }
     }
   ],
   "operation_meta": {
-    "last_updated": "2026-12-21"
+    "last_updated": "2026-12-23"
   }
 }

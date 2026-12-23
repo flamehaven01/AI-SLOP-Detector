@@ -759,9 +759,11 @@ finding adds no penalty: `nested_complexity` is that deep nesting plus a
 complexity condition, so the construct is charged once (10, not 15). Both
 findings are reported, and `nested_complexity` still counts as CRITICAL for
 purity. `god_function` (length or its own complexity limit) keeps its penalty.
-Two more findings are reported but do not all add: `provider_conflict` seen only
-in the analyzer's own environment adds nothing, and `undeclared_dependency`
-adds once per file and provider, however many lines import it.
+Import findings are reported on every line but do not all add:
+`provider_conflict` and `runtime_unavailable_dependency` seen only in the
+analyzer's own environment add nothing, and each import rule adds once per file
+and package, however many lines import it (since 3.24;
+[MATH_MODELS.md](MATH_MODELS.md#pattern-severity-penalties-added-after-the-0-100-base-deficit)).
 
 ---
 

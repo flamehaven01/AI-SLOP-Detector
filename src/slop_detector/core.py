@@ -136,8 +136,12 @@ PATTERNS_ONLY_SKIP = frozenset({"ldr", "inflation", "ddc"})
 NO_CODE_SKIP = frozenset({"ldr", "ddc"})
 
 
+# What analyze_file reads as Python; a script often has no extension.
+_PYTHON_SUFFIXES = frozenset({".py", ".pyi", ".pyw", ""})
+
+
 class UnsupportedLanguageError(ValueError):
-    """A non-Python source file was given to the Python-file entry point."""
+    """A file that is not Python was given to the Python-file entry point."""
 
 
 class SlopDetector:
@@ -245,7 +249,8 @@ class SlopDetector:
         Raises:
             UnsupportedLanguageError: the file is source of a registered language
                 adapter (JS/TS, Go, Rust, ...); parsing it as Python would score a
-                parse error (use analyze_language_file or analyze_project).
+                parse error (use analyze_language_file or analyze_project); or no
+                reader reads it (text, data, another language).
         """
         adapter = registry.spec_for_suffix(Path(file_path).suffix)
         if adapter is not None:
@@ -253,6 +258,12 @@ class SlopDetector:
                 f"{file_path} is not Python source ({adapter.label}); use "
                 f"analyze_language_file(language_registry.spec({adapter.name!r}), path) "
                 "or analyze_project"
+            )
+        if Path(file_path).suffix.lower() not in _PYTHON_SUFFIXES:
+            languages = ", ".join(spec.label for spec in registry.languages()[:-1])
+            raise UnsupportedLanguageError(
+                f"{file_path} is not source this detector reads: Python, {languages} and "
+                f"{registry.languages()[-1].label}"
             )
         with project_context_scope(), scan_root_scope(Path(root) if root else None):
             return self._analyze_file(file_path, root)

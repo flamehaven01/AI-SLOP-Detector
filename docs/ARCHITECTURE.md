@@ -1,6 +1,6 @@
 # Architecture
 
-**Current contract:** v3.23.2 (score contract `3.18`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
+**Current contract:** v3.24.0 (score contract `3.24`). This page describes the implementation of the released version, not a product roadmap or a performance benchmark.
 
 ## Purpose And Boundary
 
@@ -45,7 +45,7 @@ core_scoring   core_topology   core_project
 - `core_project.py`: discovery policy, coverage envelope, and project result aggregation.
 - `service/`: `ScanService` runs one scan the same way for every surface (config resolution, per-run options, gate and threshold decisions, progress events, cancellation, typed failures); `ExportService` renders the CLI's report formats; `prove.py` takes the `snapshot` and judges the `prove` receipt (below). It adds no analysis. Its default writes nothing (`WritePolicy.READ_ONLY`: no analysis cache, no history); the CLI asks it to keep the analysis cache and records history itself.
 - `service/proposal_evidence.py`, `proposal_k2.py`, `proposal_compare.py` (3.23): `config propose` reads the review decisions bound to a snapshot, names the top-level modules that reviewed false positives support, and compares two read-only scans of the same bytes (current configuration and one candidate) before a proposal is `REVIEWABLE`; nothing is written.
-- `analysis_cache.py`: a SQLite cache of Python file results and, since 3.22, of JS/TS file results (`languages/js_cache.py`). A stored result is reused only for the same bytes and the same configuration, options and engine version; read-only scans (MCP, `snapshot`, `prove`) have no cache.
+- `analysis_cache.py`: a SQLite cache of Python file results and, since 3.22, of JS/TS file results (`languages/js_cache.py`). A stored result is reused only for the same bytes and the same configuration, options and engine version; read-only scans (`--read-only`, `snapshot`, `prove`) have none. An MCP server keeps one in memory while it runs (3.24).
 - `import_providers.py`: which distribution provides an import name, from the strongest evidence available (installed files of a virtual environment inside the project, read as files and never executed; distribution metadata; the shipped mapping). Absent evidence is not proof of absence. See [IMPORT_PROVIDER_RESOLUTION.md](IMPORT_PROVIDER_RESOLUTION.md).
 
 ## Review Channels And Reports
@@ -97,9 +97,9 @@ The detailed formula and ranges live in [MATH_MODELS.md](MATH_MODELS.md). A stat
 
 ## Project Results
 
-`ProjectAnalysis` keeps language result arrays separate while calculating a project-level deficit. The weighted deficit uses analyzed line counts when weighted analysis is enabled. Project LDR is conservative: `0.6 * minimum + 0.4 * mean` so a low-density file is not diluted by many clean files.
+`ProjectAnalysis` keeps language result arrays separate while calculating a project-level deficit. The weighted deficit uses analyzed line counts when weighted analysis is enabled. Project LDR is the line-weighted mean of the files; `ldr_low_density_files` names the files below the acceptable LDR, so a weighted mean does not hide them ([MATH_MODELS.md](MATH_MODELS.md#6-project-level-aggregation)).
 
-Python structural coherence is derived from distributional code fingerprints (DCF) and an MST over pairwise square-root Jensen-Shannon distances. Exact calculation is used through the configured ceiling; above it, the default is a deterministic sample. The report exposes whether the result is exact or approximate through `coherence_level`.
+Python structural coherence is derived from distributional code fingerprints (DCF) and an MST over pairwise square-root Jensen-Shannon distances. Exact calculation is used through the configured ceiling; above it, the default is a deterministic sample. The report exposes whether the result is exact or approximate through `coherence_level`. The value is set by the single most distant file, often a very small one: see its limits in [GUIDE.md](GUIDE.md#structural-coherence-level).
 
 ## Operations And Enforcement
 
@@ -126,7 +126,7 @@ The optional `try_bridge_snp` adapter has not been integration-tested against `s
 
 The npm package is a transport layer over the Python CLI, not a second analyzer.
 
-The MCP server (`slop-detector mcp` or `slop-mcp`) runs on the official MCP SDK, an optional extra (`[mcp]`, Python 3.10+); without it the command ends with an explicit error. Its tools (`slop_analyze_file`, `slop_analyze_project`, `slop_ai_report`, `slop_work_order`, `slop_snapshot`, `slop_prove`, `slop_schema`) call the services the CLI uses, so an agent gets the same results. Scans are read-only (no analysis cache, no history). Every path a tool reads or writes must be inside the server root (default: the working directory). Since 3.22 every scanning tool reads one configuration per request, in the CLI's order: `SLOP_CONFIG`, then `config_path`, then the project's `.slopconfig.yaml`.
+The MCP server (`slop-detector mcp` or `slop-mcp`) runs on the official MCP SDK, an optional extra (`[mcp]`, Python 3.10+); without it the command ends with an explicit error. Its tools (`slop_analyze_file`, `slop_analyze_project`, `slop_ai_report`, `slop_work_order`, `slop_snapshot`, `slop_prove`, `slop_schema`) call the services the CLI uses, so an agent gets the same results. Scans are read-only (nothing written, no history); while it runs the server keeps Python and JS/TS file results in memory and analyzes again only the files that changed (3.24). `mcp/tiers.py` selects parts of an answer, `mcp/contract.py` holds the failure form and output schemas, and `evidence_binding.py` binds an answer to the files it was computed from ([GUIDE.md](GUIDE.md#mcp-answers-and-failures)). Every path a tool reads or writes must be inside the server root (default: the working directory). Since 3.22 every scanning tool reads one configuration per request, in the CLI's order: `SLOP_CONFIG`, then `config_path`, then the project's `.slopconfig.yaml`.
 
 The optional FastAPI service is a local integration surface. It binds `127.0.0.1` by default, scans read-only, and records history only when a request sets `save_history`. It has no built-in authentication or request authorization. Since 3.18.0 it answers local clients only: no cross-origin access unless origins are listed with `create_app(allowed_origins=[...])`, and only loopback host names (`127.0.0.1`, `localhost`, `[::1]`) plus the address `run_server` binds. Do not expose it directly to an untrusted network. Its webhook and project-status stubs are not supported deployment features; see [API.md](API.md).
 

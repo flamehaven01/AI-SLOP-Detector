@@ -158,6 +158,7 @@ class AgentProjectResponse(BaseModel):
                 "avg_deficit_score": result.avg_deficit_score,
                 "weighted_deficit_score": result.weighted_deficit_score,
                 "avg_ldr": result.avg_ldr,
+                "ldr_low_density_share": getattr(result, "ldr_low_density_share", 0.0),
                 "avg_inflation": result.avg_inflation,
                 "avg_ddc": result.avg_ddc,
                 "overall_status": getattr(

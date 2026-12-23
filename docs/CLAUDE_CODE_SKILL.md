@@ -267,7 +267,8 @@ stays inside `--root` (default: the working directory), and so does the config
 a scan reads, `SLOP_CONFIG` included. Tools: `slop_ai_report`,
 `slop_work_order`, `slop_snapshot` and `slop_prove` (the fix loop), plus
 `slop_analyze_file`, `slop_analyze_project` and `slop_schema`. On connect the
-server tells the agent that order (work order, snapshot, fix, prove). Every
+server tells the agent the order: the AI report's summary, one finding at a
+time, snapshot, fix, prove (the work order is every finding at once). Every
 scanning tool reads one config, in the CLI's order: `SLOP_CONFIG`, else
 `config_path`, else the project's `.slopconfig.yaml` (since 3.22; on an older
 server the work order reads a config only from `config_path`, so pass the same

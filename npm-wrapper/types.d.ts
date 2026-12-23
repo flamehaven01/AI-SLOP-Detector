@@ -20,6 +20,8 @@ export interface LdrResult {
   is_abc_interface?: boolean;
   is_type_stub?: boolean;
   is_packaging_init?: boolean;
+  /** Empty lines that only declare: abstract methods, type stubs (3.24). */
+  declaration_lines?: number;
 }
 
 export interface InflationResult {
@@ -39,7 +41,12 @@ export interface DdcResult {
   unused: string[];
   fake_imports: string[];
   type_checking_imports: string[];
+  /** The measured ratio. */
   usage_ratio: number;
+  /** What the score and the gates read: 1/(n+1) when none of n imports is used (3.24). */
+  scored_usage_ratio?: number;
+  /** n: the imports `usage_ratio` is measured over (3.24). */
+  runtime_import_count?: number;
   grade: string;
 }
 
@@ -189,6 +196,14 @@ export interface PolyglotFileOutput extends JsonObject {
   status?: string;
 }
 
+export interface LowDensityFile {
+  file: string;
+  lines: number;
+  ldr: number;
+  /** This file's part of the project's code lines. */
+  share: number;
+}
+
 export interface ScanOutput {
   project_path: string;
   total_files: number;
@@ -199,6 +214,9 @@ export interface ScanOutput {
   avg_ldr: number;
   avg_inflation: number;
   avg_ddc: number;
+  /** Part of the code lines in files below thresholds.ldr.acceptable (3.24). */
+  ldr_low_density_share?: number;
+  ldr_low_density_files?: LowDensityFile[];
   overall_status: SlopStatus;
   structural_coherence: number;
   coherence_level: string;
