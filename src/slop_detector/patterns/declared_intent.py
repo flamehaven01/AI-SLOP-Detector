@@ -373,6 +373,32 @@ def declared_intent(tree: ast.AST) -> DeclaredIntent:
     return cached
 
 
+def declared_interfaces(tree: ast.AST) -> Set[str]:
+    """Qualified names of the functions and classes the module makes an interface: what
+    the rules exempt as one (is_contract, is_interface_class, a signature decorator)."""
+    intent = declared_intent(tree)
+    names: Set[str] = set()
+    stack = [(tree, "")]
+    while stack:
+        node, prefix = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            inner = prefix
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = prefix + child.name + "."
+                if _makes_interface(intent, child):
+                    names.add(prefix + child.name)
+            stack.append((child, inner))
+    return names
+
+
+def _makes_interface(intent: DeclaredIntent, node: Union[FunctionNode, ast.ClassDef]) -> bool:
+    if isinstance(node, ast.ClassDef):
+        return intent.is_interface_class(node)
+    return intent.is_contract(node) or any(
+        _simple_name(d) in _SIGNATURE_DECORATORS for d in node.decorator_list
+    )
+
+
 def _plain_body(function: FunctionNode, stmt: ast.stmt) -> bool:
     """`stmt` is the whole body, the docstring does not call it a placeholder, and
     it does not construct its answer (`SendResult(success=True)`)."""

@@ -183,10 +183,9 @@ def test_a_python_file_that_did_not_parse_stores_no_placeholder(tmp_path, histor
 
 
 def test_rules_nobody_looked_at_are_unmeasured_evidence(tmp_path, monkeypatch):
-    protocol = "from typing import Protocol\n\n\nclass P(Protocol):\n    def f(self) -> int: ...\n"
-    stub = SlopDetector(read_only=True).analyze_code_string(protocol, "iface.py")
-    assert "patterns" in stub.skipped_metrics
-    assert withheld_evidence(stub)["unmeasured"] == ["all"]
+    result = SlopDetector(read_only=True).analyze_code_string("x = 1\n", "a.py")
+    result.skipped_metrics = ["patterns"]
+    assert withheld_evidence(result)["unmeasured"] == ["all"]
 
     from slop_detector.languages import js_analyzer
 

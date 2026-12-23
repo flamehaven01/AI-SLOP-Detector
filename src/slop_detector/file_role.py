@@ -22,7 +22,7 @@ class FileRole(Enum):
     TEST = "test"  # test file — already excluded by .slopconfig; kept for API
     MODEL = "model"  # has a @dataclass; descriptive only, skips no metric
     CORPUS = "corpus"  # intentional slop corpus (tests/corpus/**); skips no metric
-    STUB = "stub"  # Protocol/ABC interface stubs — skip LDR (bodies are `...`)
+    STUB = "stub"  # classes all named Protocol/ABC — skip LDR (bodies are `...`)
 
 
 # Which metric checks to suppress per role.
@@ -38,7 +38,9 @@ ROLE_SKIP: dict[FileRole, frozenset[str]] = {
     # CORPUS: analyzed normally. Project scans leave the fixtures out through
     # the `ignore` list ("tests/**" is in the default and in .slopconfig.yaml).
     FileRole.CORPUS: frozenset(),
-    FileRole.STUB: frozenset({"ldr", "patterns"}),
+    # STUB: the role is read from the names of the bases, so the pattern rules still
+    # run (3.24.2): they know a declaration, and a class with code in it is code.
+    FileRole.STUB: frozenset({"ldr"}),
 }
 
 

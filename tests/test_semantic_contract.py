@@ -1539,7 +1539,7 @@ def report(entry):
     assert "success_without_effect" in runs.pop()
 
 
-def test_an_interface_stub_file_skips_the_channel_and_says_so(tmp_path):
+def test_an_interface_file_is_measured_and_its_declarations_are_not_findings(tmp_path):
     path = _write(
         tmp_path,
         """
@@ -1551,4 +1551,4 @@ def test_an_interface_stub_file_skips_the_channel_and_says_so(tmp_path):
     )
     result = SlopDetector(read_only=True).analyze_file(str(path))
     assert result.semantic_findings == []
-    assert result.semantic_coverage == {"state": "SKIPPED"}
+    assert result.semantic_coverage["state"] == "MEASURED"  # skipped until 3.24.1

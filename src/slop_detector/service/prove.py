@@ -76,8 +76,10 @@ REASONS = {
     "same_id": "the finding is still there",
     "moved": "the finding is still there, at another place",
     "suppressed": (
-        "a new suppression comment or @slop.ignore covers it, or its function still "
-        "suppresses the same rule"
+        "a new suppression comment or @slop.ignore covers it, its function still "
+        "suppresses the same rule, or its function or class was newly made an interface "
+        "(ABC, Protocol, @abstractmethod, a subclass that overrides it), which the rules "
+        "exempt"
     ),
     "fp_declared_pending_review": "a new fp: declaration covers it; a person decides",
     "symbol_removed": (
@@ -308,7 +310,8 @@ def _add_definitions(
     root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
 ) -> None:
     """What the function or class of each Python item is defined as, once per definition
-    of that name (_python_symbol_held)."""
+    of that name (_python_symbol_held), and which of them are an interface
+    (_newly_interface)."""
     symbols: Dict[str, Set[str]] = {}
     for item in items:
         if item["file"].endswith(".py"):
@@ -318,6 +321,7 @@ def _add_definitions(
         found = {name: _kinds(names[name]) for name in sorted(symbols[rel]) if name in names}
         if rel in inventory and found:
             inventory[rel]["definitions"] = found
+            inventory[rel]["interfaces"] = sorted(set(found) & _interfaces(root / rel))
 
 
 def _kinds(definitions: List[tuple]) -> List[str]:
@@ -366,13 +370,17 @@ def _fields_used(snap: Dict[str, Any]) -> bool:
 
 
 def _inventory_entry_shape(v: Any) -> bool:
+    optional = {
+        "symbols": _symbols_shape,
+        "decided": _decided_shape,
+        "definitions": _definitions_shape,
+        "interfaces": _names_shape,
+    }
     return (
         isinstance(v, dict)
         and isinstance(v.get("sha256"), str)
         and isinstance(v.get("measured"), bool)
-        and ("symbols" not in v or _symbols_shape(v["symbols"]))
-        and ("decided" not in v or _decided_shape(v["decided"]))
-        and ("definitions" not in v or _definitions_shape(v["definitions"]))
+        and all(shape(v[field]) for field, shape in optional.items() if field in v)
     )
 
 
@@ -382,6 +390,10 @@ def _definitions_shape(definitions: Any) -> bool:
         isinstance(kinds, list) and all(isinstance(kind, str) for kind in kinds)
         for kinds in definitions.values()
     )
+
+
+def _names_shape(names: Any) -> bool:
+    return isinstance(names, list) and all(isinstance(name, str) for name in names)
 
 
 def _symbols_shape(symbols: Any) -> bool:
@@ -516,13 +528,26 @@ def _check_decision(entry: Dict[str, Any], known: Set[str], seen: Dict[str, Any]
         raise ProveInputError(f"{item_id}: a decision needs ACK, REJECT or UNSURE and a reason")
 
 
+def _tree(path: Path) -> Optional[ast.Module]:
+    try:
+        return ast.parse(path.read_bytes().decode("utf-8-sig", errors="ignore"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+
+
+def _interfaces(path: Path) -> Set[str]:
+    from slop_detector.patterns.declared_intent import declared_interfaces
+
+    tree = _tree(path)
+    return declared_interfaces(tree) if tree is not None else set()
+
+
 def _symbols(path: Path) -> Optional[Dict[str, List[tuple]]]:
     """Qualified function and class names of a Python file -> (first, last line, kind) of
     each definition (a property has one per accessor); None when unparsable. Decoded as
     the scan does (core)."""
-    try:
-        tree = ast.parse(path.read_bytes().decode("utf-8-sig", errors="ignore"))
-    except (OSError, SyntaxError, ValueError):
+    tree = _tree(path)
+    if tree is None:
         return None
     names: Dict[str, List[tuple]] = {}
     stack: List[tuple] = [(tree, "")]
@@ -649,7 +674,20 @@ def _python_symbol_held(rec, before, root) -> Optional[str]:
     now = _kinds((_symbols(root / rec["file"]) or {}).get(rec["symbol"], []))
     if len(now) < len(was):
         return "symbol_ambiguous"
-    return "symbol_removed" if Counter(was) - Counter(now) else None
+    if Counter(was) - Counter(now):
+        return "symbol_removed"
+    return "suppressed" if _newly_interface(rec, before, root) else None
+
+
+def _newly_interface(rec, before, root) -> bool:
+    """Whether the function or class of a gone Python finding was made an interface by
+    the change. The rules exempt an interface, so the finding may have gone for that and
+    not for a fix: held, even when the code was fixed too. A snapshot without the field
+    (before 3.24.2) is of another measurement, so its items are HOLD anyway."""
+    was = before["inventory"][rec["file"]].get("interfaces")
+    if was is None or rec["symbol"] in was:
+        return False
+    return rec["symbol"] in _interfaces(root / rec["file"])
 
 
 def _js_symbol_held(rec, before, now, read_now) -> Optional[str]:

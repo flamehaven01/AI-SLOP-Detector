@@ -206,7 +206,7 @@ Reading the receipt:
   |---|---|---|
   | `FIXED_CANDIDATE` | `finding_gone` | the finding is gone from code that changed, measured the same way |
   | `PERSISTS` | `same_id` / `moved` | the finding is still there |
-  | `HOLD` | `suppressed` | a new suppression comment, with or without a rule name, or `@slop.ignore` covers it, or its function still suppresses the same rule (a suppression moved inside the function cannot be told from a kept one, so a real fix next to one is held too) |
+  | `HOLD` | `suppressed` | a new suppression comment, with or without a rule name, or `@slop.ignore` covers it, or its function still suppresses the same rule (a suppression moved inside the function cannot be told from a kept one, so a real fix next to one is held too); since 3.24.2 also a Python finding whose function or class was newly made an interface (`ABC`, `Protocol`, `@abstractmethod`, a subclass in the file that overrides it), because the rules exempt an interface (a real fix made in the same change is held too) |
   | `HOLD` | `fp_declared_pending_review` | a new `fp:` declaration covers it; a person decides |
   | `HOLD` | `symbol_removed` | its function or class was deleted or renamed (for JS/TS since 3.23.1: also moved into another function, class or object, or rewritten as another kind of function, such as a declaration as an arrow function; JS/TS names are qualified, such as `Orders.save` or `api.save`) |
   | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it; for a JS/TS review candidate, also when its hollow checks did not run on the file now (turned off, no parser, a parse error) |
