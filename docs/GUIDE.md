@@ -183,7 +183,7 @@ and never move the score.
 `--quiet` one line):
 
 ```text
-╭─ AI SLOP Detector 3.24.0 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.24.1 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -302,6 +302,11 @@ the answers keep the content they had:
 Every answer built from a scan carries, in `_meta["ai-slop-detector/evidence"]`,
 a digest of the analyzed files, their number, the detector versions and the
 measurement fingerprint: two answers with the same digest read the same bytes.
+Since 3.24.1 it also has `context`, a digest of the dependency declarations, the
+module structure and the names installed in the environment: import findings can
+change with these while every analyzed file stays the same. A change inside an
+installed package that keeps its name and version is in none of these digests; the
+server reads such a package again.
 `_meta["ai-slop-detector/catalog"]` is the digest of the tool list.
 
 A failure is `isError` with `{error, message, hint, retryable}`; some codes add
@@ -316,7 +321,7 @@ a key such as the path. `retryable` is true only for `busy`:
 | `unsupported_language` | `slop_analyze_file` on a JS/TS, Go or Rust file, or any single file no reader reads (text, data) |
 | `unknown_mode` | a work-order mode other than `auditor` or `agent` |
 | `item_not_found` | no finding of this report has that id: the code changed, or it is of another target |
-| `output_refused` | the output path is an existing file of another kind |
+| `output_refused` | the output path is an existing file of another kind, the snapshot being compared, a folder, or in a folder that does not exist |
 | `input_refused` | the snapshot or the verify record given to `slop_prove` cannot be used |
 | `config` | the configuration file is invalid; the message says where |
 | `invalid_request` | the scan options contradict each other |
@@ -397,7 +402,7 @@ pattern_penalty = min(Σ severity points, 50)   — critical 10, high 5, medium 
 | < 30 | `CLEAN` |
 
 Default weights: `ldr=0.40 · inflation=0.30 · ddc=0.20 · purity=0.10` — sum is 1.00; GQG divides by `total_w` so exact normalization is not required (all four appear in the advisory `--self-calibrate` report)
-Project LDR and inflation are line-weighted means; project DDC is the used share of all runtime imports. When none of a file's n imports is used, the score and the gates read `1/(n+1)` instead of 0. The project deficit score is the line-weighted average of file scores (modules holding only static data carry no weight), and its status is the band of that score.
+Project LDR and inflation are line-weighted means; project DDC is the used share of all runtime imports. When none of a file's n imports is used, the score and the file gates read `1/(n+1)` instead of 0; a project `--gate` reads the measured share. Files whose own score leaves DDC out (re-export modules, `__init__.py`) are not in the project's. The project deficit score is the line-weighted average of file scores (modules holding only static data carry no weight), and its status is the band of that score.
 
 Full specification: [docs/MATH_MODELS.md](MATH_MODELS.md)
 
@@ -700,7 +705,7 @@ would analyze it.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/flamehaven01/AI-SLOP-Detector
-    rev: v3.24.0
+    rev: v3.24.1
     hooks:
       - id: slop-detector          # hard gate — fails on CRITICAL_DEFICIT >= 70
       # - id: slop-detector-warn   # soft mode — reports only, never blocks

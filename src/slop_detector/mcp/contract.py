@@ -25,7 +25,8 @@ HINTS = {
     "item_not_found": "the code changed or the id is of another target: "
     "call slop_ai_report with detail='summary' for the ids now",
     "output_refused": "give a new path, or the path of an earlier snapshot or receipt",
-    "input_refused": "take the snapshot again with slop_snapshot, before the fix",
+    "input_refused": "correct `before` or `decisions` as the message says; the snapshot is the "
+    "one taken before the fix, and one taken after it cannot show a fix",
     "config": "correct the configuration file the message names",
     "ai_report_invalid": "a defect of the detector, not of the code: report it",
     "invalid_request": "correct the option the message names",

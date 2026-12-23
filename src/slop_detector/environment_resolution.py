@@ -22,10 +22,12 @@ import os
 import sys
 import sysconfig
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from importlib.machinery import ModuleSpec
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 
 @lru_cache(maxsize=4096)
@@ -132,8 +134,9 @@ def environment_fingerprint() -> str:
     The interpreter, the search path (cwd excluded, so the cwd does not split
     the cache), and the top-level names in each search-path directory: that
     covers installs, uninstalls and upgrades (dist-info names carry the version)
-    and plain packages added to a path directory. Not covered: editing the
-    source of an already installed package in place (e.g. an editable install).
+    and plain packages added to a path directory. Not covered: a change inside an
+    installed package that keeps those names (an editable install, a reinstall of the
+    same version); a result that read a package's files carries them (installed_reads).
     """
     state = environment_state()
     if state not in _FINGERPRINTS:
@@ -142,6 +145,45 @@ def environment_fingerprint() -> str:
         _FINGERPRINTS.clear()
         _FINGERPRINTS[state] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     return _FINGERPRINTS[state]
+
+
+def installed_state(path: str) -> List[object]:
+    """What identifies the contents of a file or directory of an installed package: its
+    mtime and size, and while it was changed within RACY_NS its bytes or listing too."""
+    try:
+        stat = os.stat(path)
+        if stat.st_mtime_ns < time.time_ns() - RACY_NS:
+            return [stat.st_mtime_ns, stat.st_size]
+        if os.path.isdir(path):
+            return list(_top_level_names(path))
+        with open(path, "rb") as handle:
+            return [hashlib.sha256(handle.read()).hexdigest()]
+    except OSError:
+        return []
+
+
+Reads = Dict[str, List[object]]
+_READS: ContextVar[Optional[Reads]] = ContextVar("slop_installed_reads", default=None)
+
+
+@contextmanager
+def installed_reads() -> Iterator[Reads]:
+    """Collects the files and directories of installed packages an analysis looks at, with
+    their state then: a stored result stands only while they are the same."""
+    reads: Reads = {}
+    token = _READS.set(reads)
+    try:
+        yield reads
+    finally:
+        _READS.reset(token)
+
+
+def note_installed(path: Path) -> List[object]:
+    """The state of `path` now, added to the reads being collected."""
+    state, reads = installed_state(str(path)), _READS.get()
+    if reads is not None:
+        reads.setdefault(str(path), state)
+    return state
 
 
 def _top_level_names(entry: str) -> Tuple[str, ...]:

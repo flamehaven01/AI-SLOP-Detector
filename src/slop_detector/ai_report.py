@@ -112,6 +112,8 @@ class Header(_Strict):
     # 3.23.2: which reader read each non-Python language (scan_coverage.analysis_modes:
     # mode, files per reader, fallback_reasons); {} for a single-file report
     analysis_modes: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    # 3.24.1: the Python files that did not parse; no rule looked at them
+    not_parsed: List[str] = Field(default_factory=list)
     claims: Claims
     emitted: int
     truncated: int
@@ -259,6 +261,7 @@ def build_records(
             for name, lang in view.semantic.languages.items()
         },
         "analysis_modes": view.analysis_modes,
+        "not_parsed": view.not_parsed,
         "claims": dict(
             view.claims.counts, undecided_by_reason=dict(view.claims.undecided_by_reason)
         ),

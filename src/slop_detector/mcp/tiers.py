@@ -97,7 +97,7 @@ def one_item(records: List[Dict[str, Any]], item_id: str, root: Path) -> Dict[st
     except OSError:
         data = b""
     same = hashlib.sha256(data).hexdigest() == record["source_sha256"]
-    text = data.decode("utf-8", errors="replace")
+    text = data.decode("utf-8-sig", errors="replace")
     return {
         "schema": records[0].get("schema"),
         "detail": "item",

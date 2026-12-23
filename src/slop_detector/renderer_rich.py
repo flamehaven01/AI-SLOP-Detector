@@ -12,6 +12,7 @@ from slop_detector.renderer_glossary import (
     capability_notes,
     clone_metric_row,
     coherence_display,
+    ddc_value,
     file_metric_rows,
     incomplete_notes,
     next_steps,
@@ -446,7 +447,7 @@ def _build_single_file_content(result) -> "Text":
     content.append(f"Score: {result.deficit_score:.1f}/100\n\n")
     content.append(f"LDR: {result.ldr.ldr_score:.2%} ({result.ldr.grade})\n")
     content.append(f"ICR: {result.inflation.inflation_score:.2f} ({result.inflation.status})\n")
-    content.append(f"DDC: {result.ddc.usage_ratio:.2%} ({result.ddc.grade})\n")
+    content.append(f"DDC: {ddc_value(result)} ({result.ddc.grade})\n")
     if result.warnings:
         content.append("\nWarnings:\n", style="bold yellow")
         for w in result.warnings:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import logging
+import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -52,7 +53,7 @@ from slop_detector.core_topology import (
     deterministic_sample_indices,
     js_divergence,
 )
-from slop_detector.environment_resolution import environment_fingerprint
+from slop_detector.environment_resolution import environment_fingerprint, installed_reads
 from slop_detector.file_role import classify_file, is_static_literal_module
 from slop_detector.finding_identity import locate
 from slop_detector.ignore_handler import IgnoreHandler
@@ -138,6 +139,16 @@ NO_CODE_SKIP = frozenset({"ldr", "ddc"})
 
 # What analyze_file reads as Python; a script often has no extension.
 _PYTHON_SUFFIXES = frozenset({".py", ".pyi", ".pyw", ""})
+# Any other extension is read when the first line runs the file with Python (deploy.cgi).
+_PYTHON_SHEBANG = re.compile(rb"#!.*\bpython[0-9.]*(\s|$)")
+
+
+def _is_python_script(path: Path) -> bool:
+    try:
+        with open(path, "rb") as handle:
+            return _PYTHON_SHEBANG.match(handle.readline(256)) is not None
+    except OSError:
+        return False
 
 
 class UnsupportedLanguageError(ValueError):
@@ -259,7 +270,8 @@ class SlopDetector:
                 f"analyze_language_file(language_registry.spec({adapter.name!r}), path) "
                 "or analyze_project"
             )
-        if Path(file_path).suffix.lower() not in _PYTHON_SUFFIXES:
+        path = Path(file_path)
+        if path.suffix.lower() not in _PYTHON_SUFFIXES and not _is_python_script(path):
             languages = ", ".join(spec.label for spec in registry.languages()[:-1])
             raise UnsupportedLanguageError(
                 f"{file_path} is not source this detector reads: Python, {languages} and "
@@ -278,11 +290,12 @@ class SlopDetector:
         # same file scanned under two roots must not reuse the other's result.
         # Import evidence (phantom_import, phantom_member) depends on the
         # installed environment, so a result from another environment is not reused.
-        cache_fingerprint = f"{fingerprint_config(self.config.config)}|path:{facts.fingerprint()}"
-        if self._analysis_cache is not None:
-            # So do the project's dependency declarations and module topology.
-            context = fingerprint_for_roots(path_obj, resolution_roots(path_obj))
-            cache_fingerprint += f"|env:{environment_fingerprint()}|project:{context}"
+        # So do the project's dependency declarations and module topology.
+        project = fingerprint_for_roots(path_obj, resolution_roots(path_obj))
+        context = f"env:{environment_fingerprint()}|project:{project}"
+        cache_fingerprint = (
+            f"{fingerprint_config(self.config.config)}|path:{facts.fingerprint()}|{context}"
+        )
 
         stat = path_obj.stat()
         try:
@@ -295,6 +308,7 @@ class SlopDetector:
 
         cached = self._cache_hit(file_path, stat, content_hash, cache_fingerprint)
         if cached is not None:
+            cached.import_context = context
             return cached
 
         # Parse AST once
@@ -303,13 +317,17 @@ class SlopDetector:
         except SyntaxError as e:
             logger.warning(f"Syntax error in {file_path}: {e}")
             # Return minimal analysis
-            return _bound(
+            failed = _bound(
                 create_error_analysis(file_path, str(e), content), content_hash, "file_bytes"
             )
+            failed.import_context = context
+            return failed
 
-        result = self._build_file_analysis(
-            file_path, content, tree, facts, content_hash, "file_bytes"
-        )
+        with installed_reads() as reads:
+            result = self._build_file_analysis(
+                file_path, content, tree, facts, content_hash, "file_bytes"
+            )
+        result.import_context = context
         # A partially measured result (a pattern raised) is not reused: the
         # failure may be transient, and a cache hit would hide the next answer.
         # Nor is one that names another file's bytes (names_another_file).
@@ -328,6 +346,7 @@ class SlopDetector:
                 config_fingerprint=cache_fingerprint,
                 result=result,
                 engine_version=CACHE_ENGINE_VERSION,
+                reads=reads,
             )
         return result
 

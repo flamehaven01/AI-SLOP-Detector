@@ -7,6 +7,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.24.1] - 2026-12-23
+
+A review of 3.24.0 found that `prove` could call a hidden warning a fix, and that
+some of the new metric rules read more than they should. No rule, weight, severity
+or status band changes.
+
+### Fixed: `prove`
+
+- **A suppression without a rule name is not a fix.** `# slop-disable`,
+  `# slop-disable all` and the same `disable-next-line` forms hid a finding and the
+  receipt said `REVIEWABLE`. It is `HOLD` with `suppressed`, as it was for a
+  comment that names the rule. Earlier versions have this defect too.
+- **`@slop.ignore` on a method or a nested function** is not a fix either, nor is a
+  suppression inside a property getter that also has a setter: both are `HOLD` with
+  `suppressed`.
+- **Deleting one of several definitions of a name** (a property setter, one branch of
+  an `if`/`else`, a `singledispatch` handler) is `HOLD` with `symbol_ambiguous`,
+  and a function replaced by a class of its name with `symbol_removed`.
+- A Python file with a byte order mark can be proved: its fixes were always held
+  with `symbol_removed`.
+- The receipt is not written over the snapshot it is made from (`-o` and MCP
+  `output`).
+
+### Changes you see when upgrading
+
+Some scores and project values change; the findings do not. Take a new snapshot before
+`prove`: one of an earlier version holds with `measurement_changed`.
+
+- **Project DDC leaves out the files whose own score leaves DDC out:** modules that
+  only re-export, and `__init__.py`. Weighting by imports in 3.24.0 let one such
+  file decide the value: a project of 50 clean modules and one file that re-exports
+  them went from 0.98 to 0.44, and `--gate` said `HALT`.
+- **`abstractmethod` counts only where it can have an effect.** A class whose bases
+  are builtins, `Generic` or ordinary classes of the same file is not abstract: its
+  empty methods run, so they are empty again. A base imported from another module is
+  taken to be abstract.
+- **`abstractmethod`, `Protocol` and `overload` are followed by binding.** A name
+  redefined in the module, or imported only inside another function, exempts nothing.
+- When one import problem is reported with two severities, the higher one is charged,
+  whatever the order. No measured project had such a case.
+
+### Fixed: reports and MCP
+
+- **A running MCP server reads a library again when its files change** (an editable
+  install, a reinstall of the same version). In 3.24.0 it kept the old
+  `phantom_member` answer until the analyzed file changed; the CLI cache did so too.
+- **Evidence in MCP answers has a `context`:** a digest of the dependency
+  declarations, the module structure and the installed names. A changed
+  `pyproject.toml` can change the findings while the files and the measurement
+  fingerprint stay the same.
+- **Files that do not parse are named** in the AI report header (`not_parsed`) and
+  in the work order. Nothing in them is checked, and only the count told.
+- An `output` whose folder does not exist and a folder given as `file_path` are the
+  caller's to correct (`output_refused`, `invalid_argument`), not `internal`. The
+  hint of `input_refused` no longer suggests a new snapshot, which after the fix
+  would replace the baseline. `unsupported_language` names its `target` again.
+- Single-file reports say what the score used when it is not the measured DDC:
+  `0.00% (scored as 50.00%)`.
+- A file with another extension is read as Python when its first line runs it with
+  Python (`#!/usr/bin/env python3` in `deploy.cgi`); 3.24.0 refused it.
+
+### Known limits
+
+- A file in which every top-level class inherits from a class named `ABC` or
+  `Protocol`, with no top-level function, is still treated as an interface file: LDR
+  and the pattern rules skip it, also when such a class has empty ordinary methods or
+  when `Protocol` is another library's. The 3.24.0 entry below says an abstract class
+  no longer excuses other empty functions; in such a file it still does.
+- The machine that scans also decides `declared_outside_primary_metadata` and
+  `phantom_member`, besides the two rules named in 3.24.0: they need or lose their
+  evidence with the packages installed there.
+- Below a namespace such as `google`, `from google.cloud import a` and
+  `from google.cloud import b` are charged as one package.
+- For JS/TS, Go and Rust the lines that weight the project LDR include comments and
+  blank lines.
+- The deprecated `--gate` reads the scored DDC for one file and the measured usage
+  for a project, so one file with one unused import passes alone and halts as a
+  project.
+
+---
+
 ## [3.24.0] - 2026-12-23
 
 Three core metrics (LDR, DDC, and the project values of LDR, inflation and DDC)

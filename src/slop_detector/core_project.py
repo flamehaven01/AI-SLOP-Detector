@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 from slop_detector import language_registry as registry
 from slop_detector.config import Config
 from slop_detector.diagnostic_bands import classify_deficit
+from slop_detector.file_role import role_skips
 from slop_detector.finding_summary import build_finding_summary
 from slop_detector.models import FileAnalysis, ProjectAnalysis, SlopStatus
 from slop_detector.path_boundary import entry_is_link, is_inside, walk_boundary
@@ -461,8 +462,10 @@ def is_parse_error(result: Any) -> bool:
 def python_metric_files(python_results: List[Any]) -> tuple[List[Any], List[Any]]:
     """The Python results the project's inflation and its DDC are averaged
     over: parsed files with a finite inflation score, and parsed files with
-    executable code. Only Python files have these metrics, so either list can
-    be empty; the metric then has no value (its stored average is 0.0)."""
+    executable code whose role keeps DDC (a file that only re-exports uses none
+    of its imports by design; its own score leaves DDC out). Only Python files
+    have these metrics, so either list can be empty; the metric then has no
+    value (its stored average is 0.0)."""
     parsed = [result for result in python_results if not is_parse_error(result)]
     # A result that carries no inflation (a caller's partial stand-in) has none.
     inflation = [
@@ -470,7 +473,12 @@ def python_metric_files(python_results: List[Any]) -> tuple[List[Any], List[Any]
         for r in parsed
         if math.isfinite(getattr(getattr(r, "inflation", None), "inflation_score", math.nan))
     ]
-    ddc = [r for r in parsed if "no_executable_code" not in getattr(r, "flags", ())]
+    ddc = [
+        r
+        for r in parsed
+        if "no_executable_code" not in getattr(r, "flags", ())
+        and "ddc" not in role_skips(getattr(r, "file_role", ""))
+    ]
     return inflation, ddc
 
 

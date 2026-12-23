@@ -268,6 +268,10 @@ class FileAnalysis:
     # Conditions reported beside the status band; they never replace it
     # (dependency_noise, parse_error).
     flags: List[str] = field(default_factory=list)
+    # What the import findings were judged against besides the file: the dependency
+    # declarations, the module structure and the environment (evidence_binding). Of this
+    # scan, not of the file: not serialized.
+    import_context: str = ""
     # Patterns that raised on this file: not findings, but the file was not
     # fully measured ({pattern_id, error_type, state: "unmeasured"}).
     pattern_errors: List[Dict[str, str]] = field(default_factory=list)

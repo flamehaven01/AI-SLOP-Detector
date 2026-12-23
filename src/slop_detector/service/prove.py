@@ -94,8 +94,8 @@ REASONS = {
         "function or could not decide it now"
     ),
     "symbol_ambiguous": (
-        "a JS/TS finding is gone, but its function is one of several with the same name, "
-        "or shares its lines with another function"
+        "a finding is gone, but its function is one of several with the same name (Python: "
+        "and one of them is gone too), or shares its lines with another function (JS/TS)"
     ),
     "not_measured": (
         "a file measured before, a new one or a changed one could not be fully measured now "
@@ -198,7 +198,7 @@ def _suppression_entry(f: Any) -> Optional[Dict[str, Any]]:
     entries = getattr(f, "suppression_ledger", None) or []
     spans = _symbols(Path(f.file_path)) if entries else None
     ledger = [
-        [e.matched_rule, _enclosing(spans, e.suppressed_line), bool(e.declared_false_positive)]
+        [e.pattern_id, _enclosing(spans, e.suppressed_line), bool(e.declared_false_positive)]
         for e in entries
     ]
     ignored = sorted(i.name for i in getattr(f, "ignored_functions", None) or [])
@@ -262,6 +262,7 @@ def scan_snapshot(
                 suppressions[rel] = hidden
     if names:
         _add_js_symbols(root, inventory, records[1:])
+        _add_definitions(root, inventory, records[1:])
     excluded = (getattr(result, "scan_coverage", None) or {}).get("excluded", {})
     snapshot = {
         "schema": SNAPSHOT_SCHEMA,
@@ -301,6 +302,26 @@ def _add_js_symbols(
         spans = symbol_spans(root / rel, entry["sha256"])
         if spans is not None:
             entry["symbols"] = _holding_names(spans, lines[rel])
+
+
+def _add_definitions(
+    root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
+) -> None:
+    """What the function or class of each Python item is defined as, once per definition
+    of that name (_python_symbol_held)."""
+    symbols: Dict[str, Set[str]] = {}
+    for item in items:
+        if item["file"].endswith(".py"):
+            symbols.setdefault(item["file"], set()).add(item["symbol"])
+    for rel in sorted(symbols):
+        names = _symbols(root / rel) or {}
+        found = {name: _kinds(names[name]) for name in sorted(symbols[rel]) if name in names}
+        if rel in inventory and found:
+            inventory[rel]["definitions"] = found
+
+
+def _kinds(definitions: List[tuple]) -> List[str]:
+    return sorted(kind for _, _, kind in definitions)
 
 
 def _holding_names(spans: Dict[str, List[List[Any]]], lines: Set[int]) -> Dict[str, Any]:
@@ -351,6 +372,15 @@ def _inventory_entry_shape(v: Any) -> bool:
         and isinstance(v.get("measured"), bool)
         and ("symbols" not in v or _symbols_shape(v["symbols"]))
         and ("decided" not in v or _decided_shape(v["decided"]))
+        and ("definitions" not in v or _definitions_shape(v["definitions"]))
+    )
+
+
+def _definitions_shape(definitions: Any) -> bool:
+    """name -> [kind, ...] (_add_definitions)."""
+    return isinstance(definitions, dict) and all(
+        isinstance(kinds, list) and all(isinstance(kind, str) for kind in kinds)
+        for kinds in definitions.values()
     )
 
 
@@ -399,11 +429,14 @@ def _suppression_entry_shape(entry: Dict[str, Any]) -> bool:
     )
 
 
-def check_output(path: Path) -> None:
+def check_output(path: Path, before: Optional[Path] = None) -> None:
     """Refuse to overwrite an existing file that is not a snapshot or a receipt (told by its
     form: the schema, or the receipt heading), so a mistyped -o never replaces source or
-    configuration."""
+    configuration; and the snapshot `before` a receipt is made from, which cannot be taken
+    again once the code changed."""
     target = Path(path)
+    if before is not None and target.resolve() == Path(before).resolve():
+        raise ProveInputError(f"{target} is the snapshot to compare with; not overwritten")
     if not target.exists():
         return
     try:
@@ -483,31 +516,37 @@ def _check_decision(entry: Dict[str, Any], known: Set[str], seen: Dict[str, Any]
         raise ProveInputError(f"{item_id}: a decision needs ACK, REJECT or UNSURE and a reason")
 
 
-def _symbols(path: Path) -> Optional[Dict[str, tuple]]:
-    """Qualified function and class names of a Python file -> (first, last line); None
-    when unparsable."""
+def _symbols(path: Path) -> Optional[Dict[str, List[tuple]]]:
+    """Qualified function and class names of a Python file -> (first, last line, kind) of
+    each definition (a property has one per accessor); None when unparsable. Decoded as
+    the scan does (core)."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = ast.parse(path.read_bytes().decode("utf-8-sig", errors="ignore"))
     except (OSError, SyntaxError, ValueError):
         return None
-    names: Dict[str, tuple] = {}
+    names: Dict[str, List[tuple]] = {}
     stack: List[tuple] = [(tree, "")]
     while stack:
         node, prefix = stack.pop()
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 first = min([child.lineno] + [d.lineno for d in child.decorator_list])
-                names[prefix + child.name] = (first, getattr(child, "end_lineno", child.lineno))
+                last = getattr(child, "end_lineno", None) or child.lineno
+                kind = "class" if isinstance(child, ast.ClassDef) else "function"
+                names.setdefault(prefix + child.name, []).append((first, last, kind))
                 stack.append((child, prefix + child.name + "."))
             else:
                 stack.append((child, prefix))
     return names
 
 
-def _enclosing(spans: Optional[Dict[str, tuple]], line: int) -> str:
+def _enclosing(spans: Optional[Dict[str, List[tuple]]], line: int) -> str:
     """The innermost function or class holding `line` (`<module>` for none)."""
     holding = [
-        (first, name) for name, (first, last) in (spans or {}).items() if first <= line <= last
+        (first, name)
+        for name, definitions in (spans or {}).items()
+        for first, last, _ in definitions
+        if first <= line <= last
     ]
     return max(holding)[1] if holding else "<module>"
 
@@ -527,13 +566,14 @@ def _comparable(before: Dict[str, Any], after: Dict[str, Any]) -> List[str]:
 def _suppressed(
     rec: Dict[str, Any], before: Dict[str, Any], after: Dict[str, Any]
 ) -> Optional[str]:
-    """`suppressed` when the re-scan newly ignores the item's function (@slop.ignore).
-    Suppression comments are judged once the finding is gone (_gone_unless_suppressed)."""
+    """`suppressed` when the re-scan newly ignores the item's function, or one around it
+    (@slop.ignore works by the bare name of the decorated function). Suppression comments
+    are judged once the finding is gone (_gone_unless_suppressed)."""
 
     def ignored(snap):
         return set(snap["suppressions"].get(rec["file"], {}).get("ignored", []))
 
-    if rec["symbol"].split(".")[0] in ignored(after) - ignored(before):
+    if set(rec["symbol"].split(".")) & (ignored(after) - ignored(before)):
         return "suppressed"
     return None
 
@@ -575,10 +615,14 @@ def _item_state(rec, before, after, root, changes, read_now):
     rel = rec["file"]
     now = after["inventory"][rel]
     state = prove_state(before["items"], after["items"], rec["id"], True)
-    if not rel.endswith(".py") and state != "PERSISTS":
+    if state != "PERSISTS":
         # a finding that is gone is a fix candidate only when its function is found
-        # again (JS/TS, 3.23.1); Go and Rust are not checked; one still there is PERSISTS
-        held = _js_symbol_held(rec, before, now, read_now)
+        # again; Go and Rust are not checked; one still there is PERSISTS
+        held = (
+            _python_symbol_held(rec, before, root)
+            if rel.endswith(".py")
+            else _js_symbol_held(rec, before, now, read_now)
+        )
         if held:
             return "HOLD", held
     if state == "PERSISTS":
@@ -592,6 +636,20 @@ def _item_state(rec, before, after, root, changes, read_now):
     if changes:
         return "HOLD", "measurement_changed"
     return _gone_unless_suppressed(rec, after)
+
+
+def _python_symbol_held(rec, before, root) -> Optional[str]:
+    """Why the definition a gone Python finding sat in is not shown to be there still, or
+    None. A name can have several (a property, a branch per platform): when fewer are
+    left, the one that went may be the one with the finding. A snapshot without
+    definitions (before 3.24.1) is of another measurement, so its items are HOLD anyway."""
+    was = before["inventory"].get(rec["file"], {}).get("definitions", {}).get(rec["symbol"])
+    if not was:
+        return None
+    now = _kinds((_symbols(root / rec["file"]) or {}).get(rec["symbol"], []))
+    if len(now) < len(was):
+        return "symbol_ambiguous"
+    return "symbol_removed" if Counter(was) - Counter(now) else None
 
 
 def _js_symbol_held(rec, before, now, read_now) -> Optional[str]:
@@ -809,14 +867,14 @@ def prove_scan(
     decisions_path: Optional[Path] = None,
     config_path: Optional[Path] = None,
     config_resolved: bool = False,
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """prove, with the state of the re-scan it compared (scan_snapshot)."""
+) -> Tuple[Dict[str, Any], Dict[str, Any], Any]:
+    """prove, with the state and the result of the re-scan it compared (scan_snapshot)."""
     from slop_detector.evidence_binding import generation
 
     root = Path(target).resolve()
     before = load_snapshot(before_path)
     decisions = load_decisions(decisions_path, before) if decisions_path is not None else None
-    after = scan_snapshot(root, config_path, config_resolved, names=False, decided=True)[0]
+    after, result = scan_snapshot(root, config_path, config_resolved, names=False, decided=True)
     if before["inventory"] and not set(before["inventory"]) & set(after["inventory"]):
         raise ProveInputError("the snapshot is of another project (no analyzed file in common)")
     changes = _comparable(before, after)
@@ -878,4 +936,4 @@ def prove_scan(
         "tests": "NOT_MEASURED",
         "limits": LIMITS,
     }
-    return receipt, after
+    return receipt, after, result

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, overload
 
 from slop_detector import __version__
 from slop_detector.api.models import AgentFileResponse, AgentProjectResponse, AgentSurfaceManifest
-from slop_detector.evidence_binding import evidence, scan_evidence
+from slop_detector.evidence_binding import evidence, import_context, scan_evidence
 from slop_detector.mcp.contract import (
     OUTPUT_SCHEMAS,
     ToolFailureError,
@@ -176,6 +176,12 @@ def _analyze_file(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, 
         raise ToolFailureError(
             "file_not_found", f"{file_path} does not exist", file_path=str(file_path)
         )
+    if file_path.is_dir():
+        raise ToolFailureError(
+            "invalid_argument",
+            f"file_path: {file_path} is a folder; slop_analyze_project reads one",
+            file_path=str(file_path),
+        )
     outcome = _scan(file_path, "python_file", arguments.get("config_path"))
     return _tool_result(
         AgentFileResponse.from_result(outcome.result).model_dump(), bound=scan_evidence(outcome)
@@ -208,6 +214,17 @@ def _analyze_project(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[st
     )
 
 
+def _scan_target(target: Path, mode: str, arguments: Dict[str, Any]) -> Any:
+    try:
+        return _scan(target, mode, arguments.get("config_path"))
+    except ScanFailedError as exc:
+        if exc.kind != "unsupported_language":
+            raise
+        raise ToolFailureError(
+            exc.kind, exc.message, target=str(target), detail=exc.detail
+        ) from None
+
+
 def _ai_report(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     """The validated AI report: JSON Lines as text, the records as structuredContent; or
     the part of it that `detail` or `item_id` selects (tiers)."""
@@ -221,7 +238,7 @@ def _ai_report(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any
     if not target.exists():
         raise _no_target(target)
     mode = "project" if target.is_dir() else "python_file"
-    outcome = _scan(target, mode, arguments.get("config_path"))
+    outcome = _scan_target(target, mode, arguments)
     text = render_ai_report(outcome.result, None if selected else arguments.get("limit"))
     records = [json.loads(line) for line in text.splitlines()]
     bound = scan_evidence(outcome)
@@ -252,7 +269,7 @@ def _work_order(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, An
     if mode not in ("auditor", "agent"):
         raise ToolFailureError("unknown_mode", f"unknown work-order mode {mode!r}", mode=mode)
     kind = "project" if target.is_dir() else "python_file"
-    outcome = _scan(target, kind, arguments.get("config_path"))
+    outcome = _scan_target(target, kind, arguments)
     text = render_ai_report_md(outcome.result, mode=mode)
     # Text only: a client that shows structuredContent instead of the text would drop the document.
     answer = {"content": [{"type": "text", "text": text}], "isError": False}
@@ -282,33 +299,46 @@ def _config(arguments: Dict[str, Any]) -> Optional[Path]:
     return Path(raw) if raw else None
 
 
-def _check_output(output: Path) -> None:
+def _refused(message: str) -> ToolFailureError:
+    return ToolFailureError("output_refused", message, detail=message)
+
+
+def _check_output(output: Path, before: Optional[Path] = None) -> None:
     from slop_detector.service.prove import ProveInputError, check_output
 
+    if output.is_dir() or not output.parent.is_dir():
+        raise _refused(f"{output} is a folder, or its folder does not exist")
     try:
-        check_output(output)
+        check_output(output, before)
     except ProveInputError as exc:
-        raise ToolFailureError("output_refused", str(exc), detail=str(exc)) from None
+        raise _refused(str(exc)) from None
+
+
+def _write(output: Path, body: Dict[str, Any]) -> None:
+    try:
+        output.write_text(json.dumps(body, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise _refused(f"{output} could not be written: {exc.strerror}") from None
 
 
 def _snapshot(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    from slop_detector.service.prove import inventory_files, take_snapshot
+    from slop_detector.service.prove import scan_snapshot
 
     project = _inside(arguments["project_path"], root)
     output = _inside(arguments["output"], root)
     if not project.is_dir():
         raise _no_project(project)
     _check_output(output)
-    snap = take_snapshot(project, _config(arguments), config_resolved=True)
-    output.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    snap, result = scan_snapshot(project, _config(arguments), config_resolved=True)
+    _write(output, snap)
     return _tool_result(
         {"output": str(output), "self_digest": snap["self_digest"], "items": len(snap["items"])},
-        bound=evidence(inventory_files(snap), snap["measurement"]["fingerprint"]),
+        bound=_snapshot_evidence(snap, result),
     )
 
 
 def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
-    from slop_detector.service.prove import inventory_files, prove_scan
+    from slop_detector.service.prove import prove_scan
 
     project = _inside(arguments["project_path"], root)
     before = _inside(arguments["before"], root)
@@ -317,17 +347,20 @@ def _prove(arguments: Dict[str, Any], root: Optional[Path]) -> Dict[str, Any]:
     if not project.is_dir():
         raise _no_project(project)
     if output is not None:
-        _check_output(output)
-    receipt, after = prove_scan(
+        _check_output(output, before)
+    receipt, after, result = prove_scan(
         project, before, decisions, _config(arguments), config_resolved=True
     )
     if output is not None:
-        output.write_text(
-            json.dumps(receipt, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-    return _tool_result(
-        receipt, bound=evidence(inventory_files(after), after["measurement"]["fingerprint"])
-    )
+        _write(output, receipt)
+    return _tool_result(receipt, bound=_snapshot_evidence(after, result))
+
+
+def _snapshot_evidence(snap: Dict[str, Any], result: Any) -> Dict[str, Any]:
+    from slop_detector.service.prove import inventory_files
+
+    fingerprint = snap["measurement"]["fingerprint"]
+    return evidence(inventory_files(snap), fingerprint, import_context(result.file_results))
 
 
 _HANDLERS = {

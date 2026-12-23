@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-23 (v3.24.0)
+> Last updated: 2026-12-23 (v3.24.1)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.24.0)
+## Where it stands (v3.24.1)
 
 How deeply each language is read today:
 

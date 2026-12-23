@@ -5,6 +5,30 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.24.1 — 2026-12-23
+
+### Summary
+
+Fixes from a review of 3.24.0. `prove` no longer calls a warning hidden by
+`# slop-disable` without a rule name, or by `@slop.ignore` on a method, a fix.
+Rules, weights, severities and bands are unchanged. Details in the
+[Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **prove**: suppressions without a rule name, ignored methods and nested
+  functions, and one deleted definition of several are held.
+- **Project DDC**: modules that only re-export are left out, as in their own score.
+- **LDR**: `abstractmethod` counts only in a class that can be abstract; names
+  redefined in the file exempt nothing.
+- **MCP**: a library that changes while the server runs is read again; answers
+  carry a `context` digest; wrong output paths are no longer called a defect of
+  the detector.
+- **AI report and work order**: files that do not parse are named.
+- **After upgrading**: take a new snapshot before `prove`.
+
+---
+
 ## v3.24.0 — 2026-12-23
 
 ### Summary

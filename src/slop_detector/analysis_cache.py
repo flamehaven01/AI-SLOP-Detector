@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, Optional, Sequence, Tuple, cast
 
 from slop_detector.claim_findings import ClaimFinding
+from slop_detector.environment_resolution import Reads, installed_state
 from slop_detector.metrics.context_jargon import ContextJargonResult, JargonEvidence
 from slop_detector.metrics.docstring_inflation import (
     DocstringInflationDetail,
@@ -38,7 +39,7 @@ from slop_detector.models import (
 from slop_detector.patterns.base import Axis, Issue, Severity
 from slop_detector.semantic import SemanticFinding
 
-CACHE_ENGINE_VERSION = "analysis-cache-v63"
+CACHE_ENGINE_VERSION = "analysis-cache-v64"
 DEFAULT_CACHE_DB = Path.home() / ".slop-detector" / "analysis_cache.db"
 
 
@@ -168,7 +169,10 @@ class FileAnalysisCache:
             ).fetchone()
         if row is None:
             return None
-        return deserialize_file_analysis(row[0])
+        reads, _, payload = str(row[0]).partition("\n")
+        if any(installed_state(path) != state for path, state in json.loads(reads).items()):
+            return None  # an installed package it was judged against changed
+        return deserialize_file_analysis(payload)
 
     def put(
         self,
@@ -179,8 +183,11 @@ class FileAnalysisCache:
         config_fingerprint: str,
         result: FileAnalysis,
         engine_version: str = CACHE_ENGINE_VERSION,
+        reads: Optional[Reads] = None,
     ) -> None:
-        payload = serialize_file_analysis(result)
+        """`reads`: the installed files the result was judged against, with their state
+        (environment_resolution.installed_reads); stored as the first line."""
+        payload = json.dumps(reads or {}) + "\n" + serialize_file_analysis(result)
         with self._conn() as conn:
             conn.execute(
                 """

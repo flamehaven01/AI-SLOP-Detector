@@ -45,6 +45,8 @@ full-fidelity record; the view and the AI report are derived from it.
    read without the syntax tree (how many, and why: `parser_unavailable`,
    `syntax_error`), `analysis_modes` in the AI report header and a `reader:` row
    in the work order's MEASUREMENT section, also when those files have no findings.
+   Python files that did not parse are named in the AI report header (`not_parsed`)
+   and in the work order (since 3.24.1): no rule looked at them.
 4. **UNKNOWN is shown with its denominator.** For the semantic channel:
    functions analyzed, how many reached a definite effect state, how many are
    `EFFECT_UNKNOWN` and the main open-call reasons (`external`, `dynamic`,
@@ -74,7 +76,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
 `examples/demo_project` (since 3.17.0):
 
 ```text
-╭─ AI SLOP Detector 3.24.0 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.24.1 ────────────────────────────────────────────────────────────────────╮
 │  13.5 / 100  CLEAN             ━━━━━───────────────────────────────────                      │
 │  higher = more warning signs              30      50      70                                 │
 │  weighted by lines of code                                                                   │
@@ -131,7 +133,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
   save: --interactive`, is left out when the run already has `--interactive`.
 
 ```text
-╭─ AI SLOP Detector 3.24.0 ────────────────────────────────────────────────────────────────────╮
+╭─ AI SLOP Detector 3.24.1 ────────────────────────────────────────────────────────────────────╮
 │  ✓  Find files  3 files · Python 2 · JS/TS 1                                                 │
 │  ▸  Analyze     ━━━━━━━━━━━━━━━━────────  2/3  store.py                                      │
 │  ·  Score                                                                                    │

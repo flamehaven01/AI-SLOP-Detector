@@ -42,6 +42,11 @@ ROLE_SKIP: dict[FileRole, frozenset[str]] = {
 }
 
 
+def role_skips(role: str) -> frozenset[str]:
+    """The metrics the role named `role` leaves out (none for an unknown name)."""
+    return next((skip for known, skip in ROLE_SKIP.items() if known.value == role), frozenset())
+
+
 def classify_file(
     path: str, content: str, tree: ast.Module, facts: Optional[PathFacts] = None
 ) -> FileRole:

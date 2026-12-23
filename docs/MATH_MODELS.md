@@ -1,6 +1,6 @@
 # Mathematical Models Reference — AI-SLOP Detector
 
-**Current contract:** v3.24.0 (score contract `3.24`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`:
+**Current contract:** v3.24.1 (score contract `3.24`, `SCORE_CONTRACT_VERSION` in `core_scoring.py`:
 which findings add to the penalty). 3.24.0 changed what LDR, DDC and the project metrics read and
 which import findings add to the penalty, not the weights, the severity penalties or the bands; see
 Appendix A. Historical rows below describe prior releases; current defaults and formulas are
@@ -75,14 +75,19 @@ ldr_score = (logic_lines + declaration_lines * penalty_reduction) / total_lines
 
 - an abstract method with an empty body (`pass`, `...`, `return None`,
   `raise NotImplementedError`, or a docstring alone), decorated with
-  `abstractmethod` from `abc` (an alias counts), in a class with a base or a
-  metaclass. Without one the decorator has no effect and the empty body runs;
+  `abstractmethod` from `abc` (an alias counts), in a class that can have
+  `ABCMeta` as its metaclass. Without it the decorator has no effect and the
+  empty body runs. A base or metaclass defined in the file is followed; builtins
+  and `typing.Generic` do not give it; one imported from another module is taken
+  to (since 3.24.1; 3.24.0 accepted any base);
 - a method with an empty body in a class that names `Protocol` as a base (a
   class that implements a protocol is not one);
 - an `overload` signature, whose body has to be empty;
 - an empty line of a type stub (`.pyi`).
 
-`Protocol` and `overload` must be those of `typing` or `typing_extensions`.
+`Protocol` and `overload` must be those of `typing` or `typing_extensions`,
+imported in module scope and not redefined there by a later statement of the
+module (since 3.24.1). A fallback inside `try` or `if` does not redefine them.
 The decision is made per function (since 3.24.0): an empty function next to an
 abstract class stays empty. Until 3.23.2 one abstract class excused half of
 every empty line of its file. `is_abc_interface` and `is_type_stub` describe
@@ -181,7 +186,8 @@ they are not unused, they are not expected to run.
 ### The value the score reads
 
 `usage_ratio` is the measurement and is reported as measured. The score and
-the gates read `scored_usage_ratio` (since 3.24.0):
+the file gates read `scored_usage_ratio` (since 3.24.0; a project `--gate` reads
+the measured `avg_ddc`):
 
 ```
 scored_usage_ratio = 1 / (n + 1)    if none of n > 0 runtime imports is used
@@ -314,7 +320,8 @@ change:
   once per rule, file and package, however many lines import it. The package is
   the identified distribution, else the top-level import name; below a
   namespace such as `google`, where submodules come from different
-  distributions, it is the full import name.
+  distributions, it is the full import name. The highest severity among them is
+  charged.
 
 ---
 
@@ -401,7 +408,9 @@ weighted_deficit_score   = sum(file.deficit_score * file.total_lines)
 avg_inflation            = sum(inflation_score * lines) / sum(lines)
                            over parsed Python files (v3.24)
 avg_ddc                  = used runtime imports / runtime imports, summed over
-                           parsed Python files with executable code (v3.24);
+                           parsed Python files with executable code (v3.24)
+                           whose role keeps DDC (v3.24.1: not a module that
+                           only re-exports, not __init__.py);
                            1.0 when none has a runtime import
 ```
 
@@ -700,6 +709,8 @@ training without requiring a real codebase:
 
 | Version | Signal    | Change                                                          |
 |---------|-----------|-----------------------------------------------------------------|
+| v3.24.1 | LDR | An abstract method declares only in a class that can have `ABCMeta`; `abstractmethod`, `Protocol` and `overload` are followed by module binding |
+| v3.24.1 | Project | `avg_ddc` leaves out files whose role skips DDC (re-export modules, `__init__.py`) |
 | v3.24.0 | LDR (proj) | Line-weighted mean instead of `0.6*min + 0.4*mean`; low-density share and files added |
 | v3.24.0 | Penalty | Score contract `3.24`: `runtime_unavailable_dependency` seen only in the analyzer's environment adds 0; every import finding adds once per (rule, file, package) |
 | v3.24.0 | LDR | Declarations decided per function: abstract methods, `Protocol` methods, `overload` signatures; `penalty_reduction` applies to declaration lines only, default 0.5 → 1.0 |
@@ -761,7 +772,7 @@ for the complete configuration surface.
 ---
 
 *This document reflects the implementation in `src/slop_detector/` at
-v3.24.0. It documents deterministic mechanics, not independent validation
+v3.24.1. It documents deterministic mechanics, not independent validation
 of the composite score.
 For source-level detail see `metrics/ldr.py`, `metrics/inflation.py`,
 `metrics/ddc.py`, `core_scoring.py`, `core_project.py`, `file_role.py`,

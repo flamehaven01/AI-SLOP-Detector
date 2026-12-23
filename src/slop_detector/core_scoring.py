@@ -109,6 +109,13 @@ def _package(issue: Issue) -> str:
     return name if top in namespace_import_names() else top
 
 
+_SEVERITY_WEIGHTS = {"critical": 10.0, "high": 5.0, "medium": 2.0, "low": 1.0}
+
+
+def _weight(issue: Issue) -> float:
+    return _SEVERITY_WEIGHTS.get(issue.severity.value, 1.0)
+
+
 def _scored(issues: List[Issue]) -> List[Issue]:
     """The findings that add to the penalty; every finding is still reported.
 
@@ -117,16 +124,16 @@ def _scored(issues: List[Issue]) -> List[Issue]:
     - a finding about the environment (_ENVIRONMENT_RULES) seen only on the analyzer's
       machine is diagnostic: a machine that differs from the project's is not a defect of
       the code, and the score of one tree would depend on where it is analyzed;
-    - an import finding (_PACKAGE_RULES) counts once per rule, file and package: one
-      missing declaration is one cause, however many lines import it.
+    - an import finding (_PACKAGE_RULES) counts once per rule, file and package, with its
+      highest severity: one missing declaration is one cause, however many lines import it.
     """
     composite = {
         (issue.file, issue.line, issue.column)
         for issue in issues
         if issue.pattern_id == "nested_complexity"
     }
-    charged = set()
-    scored = []
+    charged: Dict[Any, int] = {}  # cause -> its place in `scored`
+    scored: List[Issue] = []
     for issue in issues:
         if (
             issue.pattern_id == "deep_nesting"
@@ -141,8 +148,11 @@ def _scored(issues: List[Issue]) -> List[Issue]:
         if issue.pattern_id in _PACKAGE_RULES:
             cause = (issue.pattern_id, str(issue.file), _package(issue))
             if cause in charged:
+                place = charged[cause]
+                if _weight(issue) > _weight(scored[place]):
+                    scored[place] = issue
                 continue
-            charged.add(cause)
+            charged[cause] = len(scored)
         scored.append(issue)
     return scored
 
@@ -152,15 +162,7 @@ def calculate_pattern_penalty(issues: List[Issue]) -> float:
     findings that do not add). The findings, their severities and the purity dimension
     are unchanged.
     """
-    severity_weights = {
-        "critical": 10.0,
-        "high": 5.0,
-        "medium": 2.0,
-        "low": 1.0,
-    }
-    return min(
-        sum(severity_weights.get(issue.severity.value, 1.0) for issue in _scored(issues)), 50.0
-    )
+    return min(sum(_weight(issue) for issue in _scored(issues)), 50.0)
 
 
 def compute_deficit_breakdown(

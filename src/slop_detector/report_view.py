@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from slop_detector.core_project import score_is_valid
+from slop_detector.core_project import is_parse_error, score_is_valid
 from slop_detector.finding_summary import _SEVERITIES, _issue_severity
 
 FINDING = "FINDING"
@@ -117,6 +117,8 @@ class ReportView:
     languages: List[Tuple[str, int]] = field(default_factory=list)
     # 3.23.2: scan_coverage.analysis_modes (which reader read each language), {} for a file
     analysis_modes: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    # Python files that did not parse: no rule looked at them (3.24.1).
+    not_parsed: List[str] = field(default_factory=list)
 
 
 def build_report_view(result: Any) -> ReportView:
@@ -162,6 +164,7 @@ def build_report_view(result: Any) -> ReportView:
             else []
         ),
         file_rows=[_file_row(f) for f in files],
+        not_parsed=_not_parsed(result, files),
     )
 
 
@@ -262,6 +265,11 @@ def _measurement(result: Any, is_project: bool) -> str:
             (getattr(result, "scan_coverage", None) or {}).get("measurement_state", "COMPLETE")
         )
     return "PARTIAL" if getattr(result, "pattern_errors", None) else "COMPLETE"
+
+
+def _not_parsed(result: Any, files: List[Any]) -> List[str]:
+    root = str(getattr(result, "project_path", None) or Path(result.file_path).parent)
+    return sorted(short_path(f.file_path, root) for f in files if is_parse_error(f))
 
 
 def _binding(f: Any) -> Dict[str, str]:

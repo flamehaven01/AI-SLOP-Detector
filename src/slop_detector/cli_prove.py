@@ -100,7 +100,8 @@ def run(command: str, argv: Sequence[str]) -> int:
         return 2
     try:
         if args.output:
-            check_output(Path(args.output))
+            before = Path(args.before) if command == "prove" else None
+            check_output(Path(args.output), before)
     except ProveInputError as exc:
         print(f"[!] {exc}", file=sys.stderr)
         return 2

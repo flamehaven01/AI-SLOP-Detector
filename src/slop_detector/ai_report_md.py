@@ -114,7 +114,7 @@ def _source(root: Path, rel: str) -> Tuple[Optional[str], str]:
         data = (root / rel).read_bytes()
     except OSError:
         return None, MISSING
-    return data.decode("utf-8", errors="replace"), hashlib.sha256(data).hexdigest()
+    return data.decode("utf-8-sig", errors="replace"), hashlib.sha256(data).hexdigest()
 
 
 def _span(text: str, line: int) -> Tuple[int, int, str]:
@@ -220,6 +220,9 @@ def _measurement(header: Dict[str, Any], view: Any) -> List[str]:
         *_reader_rows(header.get("analysis_modes") or {}),
     ]
     nulls = []
+    if header["not_parsed"]:
+        names = ", ".join(_one_line(name) for name in header["not_parsed"])
+        nulls.append(f"[NULL] not parsed (nothing in them was checked): {names}")
     if header["candidates"] == 0:
         nulls.append("[NULL] review candidates: 0 in the measured channels")
     if claims["contradicted"] == 0 and m["claims"] in ("MEASURED", "PARTIAL"):

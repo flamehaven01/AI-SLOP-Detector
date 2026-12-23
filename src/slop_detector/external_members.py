@@ -24,7 +24,11 @@ from typing import Callable, Dict, FrozenSet, Iterator, List, Optional, Sequence
 
 from slop_detector.analysis.import_graph import _bound_names, _iter_imports
 from slop_detector.ast_index import walk_nodes
-from slop_detector.environment_resolution import find_installed_spec, search_path
+from slop_detector.environment_resolution import (
+    find_installed_spec,
+    note_installed,
+    search_path,
+)
 
 VERIFICATION_BASIS = "source_static_analysis"
 
@@ -141,6 +145,7 @@ def child(parent: _Module, name: str) -> Optional[_Module]:
     dotted = f"{parent.dotted}.{name}"
     portions: List[Path] = []
     for directory in parent.search:
+        note_installed(directory)
         found = _file_child(dotted, directory, name)
         if found is not None:
             return found
@@ -274,18 +279,18 @@ def _has_star(block: ast.stmt) -> bool:
     )
 
 
-_SCOPES: Dict[Tuple[Path, int], Optional[_Scope]] = {}
+_SCOPES: Dict[Tuple[object, ...], Optional[_Scope]] = {}
 
 
 def scope(path: Path) -> Optional[_Scope]:
     """Static top-level namespace of one source file; None when it cannot be parsed.
 
-    Cached per (path, mtime), so an upgraded package is read again.
+    Cached per path and state, so an upgraded or edited package is read again.
     """
-    try:
-        key = (path, path.stat().st_mtime_ns)
-    except OSError:
+    state = note_installed(path)
+    if not state:
         return None
+    key = (path, *state)
     if key not in _SCOPES:
         _SCOPES[key] = _read_scope(path)
     return _SCOPES[key]

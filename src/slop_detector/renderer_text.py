@@ -9,6 +9,7 @@ from slop_detector.renderer_glossary import (
     DEFICIT_BANDS,
     capability_notes,
     coherence_display,
+    ddc_value,
     file_metric_rows,
     incomplete_notes,
     next_steps,
@@ -48,7 +49,7 @@ def _text_file_lines(fr) -> list:
             for det in fr.inflation.jargon_details
             if not det.get("justified")
         ]
-    lines.append(f"    DDC: {fr.ddc.usage_ratio:.2%} ({fr.ddc.grade})")
+    lines.append(f"    DDC: {ddc_value(fr)} ({fr.ddc.grade})")
     if fr.warnings:
         lines.append("    Warnings:")
         lines += [f"      - {w}" for w in fr.warnings]

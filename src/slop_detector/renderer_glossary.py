@@ -18,6 +18,7 @@ from slop_detector.clone_signals import (
     is_exact_duplicate_pair,
 )
 from slop_detector.core_project import python_metric_files, score_is_valid
+from slop_detector.core_scoring import scored_usage_ratio
 from slop_detector.diagnostic_bands import bands_text
 
 # Deficit bands: the canonical bands (diagnostic_bands), rendered once.
@@ -277,7 +278,7 @@ def file_metric_rows(fr: Any) -> List[Dict[str, str]]:
         },
         {
             "label": "Dependency Usage Ratio (DDC)",
-            "value": f"{fr.ddc.usage_ratio:.2%}",
+            "value": ddc_value(fr),
             "direction": "Higher",
             "health": _ddc_health(fr.ddc.usage_ratio),
             "means": _MEANS_DDC,
@@ -287,6 +288,15 @@ def file_metric_rows(fr: Any) -> List[Dict[str, str]]:
     if clone_row:
         rows.append(clone_row)
     return rows
+
+
+def ddc_value(fr: Any) -> str:
+    """The measured usage, and what the score used in its place when they differ."""
+    scored = scored_usage_ratio(fr.ddc)
+    text = f"{fr.ddc.usage_ratio:.2%}"
+    if scored == fr.ddc.usage_ratio or "ddc" in getattr(fr, "skipped_metrics", ()):
+        return text
+    return f"{text} (scored as {scored:.2%})"
 
 
 def clone_metric_row(fr: Any) -> Dict[str, str] | None:

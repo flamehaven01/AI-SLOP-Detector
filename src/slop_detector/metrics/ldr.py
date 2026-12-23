@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import re
+from typing import Iterator, Mapping
 
 from slop_detector.ast_index import walk_nodes
 from slop_detector.models import LDRResult
@@ -63,18 +65,53 @@ def _is_declaration_body(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> b
     return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
 
 
+def _module_statements(body: list[ast.stmt], top: bool = True) -> Iterator[tuple[ast.stmt, bool]]:
+    """The statements that run in module scope, in order, and whether each is a direct
+    statement of the module (not inside an if, try, with or loop)."""
+    for stmt in body:
+        yield stmt, top
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for part in ("body", "handlers", "orelse", "finalbody"):
+            for item in getattr(stmt, part, []):
+                nested = item.body if isinstance(item, ast.ExceptHandler) else [item]
+                yield from _module_statements(nested, False)
+
+
+def _bound_by(stmt: ast.stmt) -> set[str]:
+    """The names a direct statement of the module gives another meaning."""
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {stmt.name}
+    if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+        return {a.asname or a.name.split(".")[0] for a in stmt.names}
+    if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        nodes = (n for target in targets for n in ast.walk(target))
+        return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    return set()
+
+
 class _ImportedName:
-    """The names a file gives to one object of a standard module (typing.overload, ...)."""
+    """The names a module gives to one object of a standard module (typing.overload, ...).
+
+    Only imports in module scope count: one inside another function names nothing here.
+    A later direct statement that binds the name to something else ends it; one inside an
+    `if` or `try` does not (`except ImportError: Protocol = object` is a fallback).
+    """
 
     def __init__(self, tree: ast.AST, modules: set[str], attr: str) -> None:
         self.attr = attr
         self.names: set[str] = set()
         self.modules: set[str] = set()
-        for node in walk_nodes(tree):
-            if isinstance(node, ast.ImportFrom) and node.module in modules and not node.level:
-                self.names.update(a.asname or a.name for a in node.names if a.name == attr)
-            elif isinstance(node, ast.Import):
-                self.modules.update(a.asname or a.name for a in node.names if a.name in modules)
+        for stmt, top in _module_statements(getattr(tree, "body", [])):
+            if top:
+                other = _bound_by(stmt)
+                self.names -= other
+                self.modules -= other
+            if isinstance(stmt, ast.ImportFrom) and stmt.module in modules and not stmt.level:
+                self.names.update(a.asname or a.name for a in stmt.names if a.name == attr)
+            elif isinstance(stmt, ast.Import):
+                self.modules.update(a.asname or a.name for a in stmt.names if a.name in modules)
 
     def is_named(self, node: ast.expr) -> bool:
         """Whether an expression (subscripted or not) is that object."""
@@ -89,17 +126,50 @@ class _ImportedName:
         )
 
 
-def _declared_methods(
-    node: ast.ClassDef, abstract: _ImportedName, protocol: _ImportedName
-) -> list[ast.stmt]:
-    """The methods of a class that only declare: of a Protocol, or abstract ones.
+class _AbstractClasses:
+    """Which classes of a file can have ABCMeta as their metaclass.
 
-    abstractmethod needs a base or a metaclass: without one it has no effect, the
-    class can be instantiated and the empty body runs.
+    abstractmethod has no effect without it: the class can be instantiated and the empty
+    body runs. A base or metaclass defined in the file is followed; a builtin and
+    typing.Generic do not give it; one imported from elsewhere is taken to (its class is
+    not in this file, and an abstract base in another module is the usual layout).
     """
+
+    def __init__(self, tree: ast.AST) -> None:
+        self.classes: Mapping[str, ast.ClassDef] = {
+            stmt.name: stmt
+            for stmt, _ in _module_statements(getattr(tree, "body", []))
+            if isinstance(stmt, ast.ClassDef)
+        }
+        self.generic = _ImportedName(tree, {"typing", "typing_extensions"}, "Generic")
+
+    def possible(self, node: ast.ClassDef, seen: frozenset[str] = frozenset()) -> bool:
+        metaclasses = [k.value for k in node.keywords if k.arg == "metaclass"]
+        return any(self._gives(expr, seen) for expr in [*node.bases, *metaclasses])
+
+    def _gives(self, expr: ast.expr, seen: frozenset[str]) -> bool:
+        expr = expr.value if isinstance(expr, ast.Subscript) else expr
+        if self.generic.is_named(expr):
+            return False
+        if not isinstance(expr, ast.Name):
+            return True
+        if expr.id in seen:
+            return False
+        if expr.id in self.classes:
+            return self.possible(self.classes[expr.id], seen | {expr.id})
+        return not hasattr(builtins, expr.id)
+
+
+def _declared_methods(
+    node: ast.ClassDef,
+    abstract: _ImportedName,
+    protocol: _ImportedName,
+    abstract_classes: _AbstractClasses,
+) -> list[ast.stmt]:
+    """The methods of a class that only declare: of a Protocol, or abstract ones."""
     methods = [n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     if not any(protocol.is_named(base) for base in node.bases):
-        if not (node.bases or node.keywords):
+        if not abstract_classes.possible(node):
             return []
         methods = [m for m in methods if any(map(abstract.is_named, m.decorator_list))]
     return [m for m in methods if _is_declaration_body(m)]
@@ -112,11 +182,12 @@ def declared_line_numbers(tree: ast.AST) -> set[int]:
     abstract = _ImportedName(tree, {"abc"}, "abstractmethod")
     protocol = _ImportedName(tree, typing_modules, "Protocol")
     overload = _ImportedName(tree, typing_modules, "overload")
+    abstract_classes = _AbstractClasses(tree)
     rows: set[int] = set()
     for node in walk_nodes(tree):
         declared: list[ast.stmt] = []
         if isinstance(node, ast.ClassDef):
-            declared = _declared_methods(node, abstract, protocol)
+            declared = _declared_methods(node, abstract, protocol, abstract_classes)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if any(map(overload.is_named, node.decorator_list)) and _is_declaration_body(node):
                 declared = [node]
