@@ -84,11 +84,12 @@ REASONS = {
     "fp_declared_pending_review": "a new fp: declaration covers it; a person decides",
     "symbol_removed": (
         "its function or class was deleted or renamed (JS/TS: also moved into another "
-        "function, class or object, or rewritten as another kind of function)"
+        "function, class or object, or rewritten as another kind of function; Go: also "
+        "moved to another file or another receiver type)"
     ),
     "symbol_unverifiable": (
         "a finding is gone, but whether its function still exists cannot be checked "
-        "(Go and Rust; JS/TS without a parser, unreadable, a snapshot without names, or "
+        "(Rust; JS/TS and Go without a parser, unreadable, a snapshot without names, or "
         "an anonymous function or one in an unnamed object)"
     ),
     "rule_not_decided": (
@@ -97,7 +98,7 @@ REASONS = {
     ),
     "symbol_ambiguous": (
         "a finding is gone, but its function is one of several with the same name (Python: "
-        "and one of them is gone too), or shares its lines with another function (JS/TS)"
+        "and one of them is gone too), or shares its lines with another function (JS/TS, Go)"
     ),
     "not_measured": (
         "a file measured before, a new one or a changed one could not be fully measured now "
@@ -224,7 +225,7 @@ def scan_snapshot(
     decided: bool = False,
 ) -> Tuple[Dict[str, Any], Any]:
     """take_snapshot, with the project scan result it was built from. names: the JS/TS
-    names a later prove reads from the snapshot (_add_js_symbols); decided: where each
+    and Go names a later prove reads from the snapshot (_add_symbols); decided: where each
     JS/TS rule decided a function, which prove reads from its own re-scan only
     (_js_rule_decided)."""
     from slop_detector.ai_report import build_records, validate
@@ -263,7 +264,7 @@ def scan_snapshot(
             if hidden:
                 suppressions[rel] = hidden
     if names:
-        _add_js_symbols(root, inventory, records[1:])
+        _add_symbols(root, inventory, records[1:])
         _add_definitions(root, inventory, records[1:])
     excluded = (getattr(result, "scan_coverage", None) or {}).get("excluded", {})
     snapshot = {
@@ -286,22 +287,29 @@ def scan_snapshot(
     return snapshot, result
 
 
-def _add_js_symbols(
+def _span_reader(language: Optional[str]) -> Any:
+    """The symbol_spans of a language whose functions prove finds again, else None."""
+    from slop_detector.languages import go_symbols, js_symbols
+
+    readers = {"javascript": js_symbols.symbol_spans, "go": go_symbols.symbol_spans}
+    return readers.get(language or "")
+
+
+def _add_symbols(
     root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
 ) -> None:
-    """The qualified function names of each JS/TS file with findings, read from the
-    bytes the scan measured (languages.js_symbols); absent when they cannot be read.
+    """The qualified function names of each JS/TS and Go file with findings, read from
+    the bytes the scan measured (_span_reader); absent when they cannot be read.
     Only the names prove can read are kept (_holding_names)."""
-    from slop_detector.languages.js_symbols import symbol_spans
-
     lines: Dict[str, Set[int]] = {}
     for item in items:
         lines.setdefault(item["file"], set()).add(item["line"])
     for rel in sorted(lines):
         entry = inventory.get(rel)
-        if entry is None or entry["language"] != "javascript":
+        read = _span_reader(entry["language"]) if entry is not None else None
+        if entry is None or read is None:
             continue
-        spans = symbol_spans(root / rel, entry["sha256"])
+        spans = read(root / rel, entry["sha256"])
         if spans is not None:
             entry["symbols"] = _holding_names(spans, lines[rel])
 
@@ -642,11 +650,11 @@ def _item_state(rec, before, after, root, changes, read_now):
     state = prove_state(before["items"], after["items"], rec["id"], True)
     if state != "PERSISTS":
         # a finding that is gone is a fix candidate only when its function is found
-        # again; Go and Rust are not checked; one still there is PERSISTS
+        # again; Rust is not checked; one still there is PERSISTS
         held = (
             _python_symbol_held(rec, before, root)
             if rel.endswith(".py")
-            else _js_symbol_held(rec, before, now, read_now)
+            else _span_symbol_held(rec, before, now, read_now)
         )
         if held:
             return "HOLD", held
@@ -690,31 +698,31 @@ def _newly_interface(rec, before, root) -> bool:
     return rec["symbol"] in _interfaces(root / rec["file"])
 
 
-def _js_symbol_held(rec, before, now, read_now) -> Optional[str]:
-    """Why the function a gone JS/TS finding sat in is not shown to be there still, or
-    None. The function is the innermost one holding the finding's line in the snapshot's
-    names (languages.js_symbols); it must be the one the finding names, named (not
+def _span_symbol_held(rec, before, now, read_now) -> Optional[str]:
+    """Why the function a gone JS/TS or Go finding sat in is not shown to be there still,
+    or None. The function is the innermost one holding the finding's line in the snapshot's
+    names (_span_reader); it must be the one the finding names, named (not
     anonymous), defined once, and defined once again, of the same kind, in the
     re-scanned bytes, which must parse even for a finding outside any function. A
     review candidate also needs its rule to have decided that function again. read_now:
-    the names of a file in the re-scanned bytes (js_symbols.symbol_spans), read once."""
+    the names of a file in the re-scanned bytes (_span_reader), read once."""
     from slop_detector.finding_identity import MODULE
 
-    name, held = _js_enclosing(rec, before)
+    name, held = _snapshot_enclosing(rec, before)
     if held or name is None:
         return held or "symbol_unverifiable"
-    found = read_now(rec["file"], now["sha256"])
+    found = read_now(rec["file"], now)
     if found is None:
         return "symbol_unverifiable"
     if name == MODULE:
         return None
     spans = before["inventory"][rec["file"]]["symbols"]
-    return _js_same_function(spans[name][0], found.get(name)) or _js_rule_decided(
+    return _same_function(spans[name][0], found.get(name)) or _js_rule_decided(
         rec, now, found[name][0], found
     )
 
 
-def _js_enclosing(rec, before) -> Tuple[Optional[str], Optional[str]]:
+def _snapshot_enclosing(rec, before) -> Tuple[Optional[str], Optional[str]]:
     """(the qualified name of the function holding the finding in the snapshot, MODULE
     outside any, None) or (None, why it cannot be placed)."""
     from slop_detector.finding_identity import MODULE
@@ -722,7 +730,7 @@ def _js_enclosing(rec, before) -> Tuple[Optional[str], Optional[str]]:
 
     entry = before["inventory"].get(rec["file"]) or {}
     spans = entry.get("symbols")
-    if entry.get("language") != "javascript" or spans is None:
+    if _span_reader(entry.get("language")) is None or spans is None:
         return None, "symbol_unverifiable"
     name = enclosing(spans, rec["line"])
     if name is None or (name != MODULE and len(spans[name]) > 1):
@@ -734,7 +742,7 @@ def _js_enclosing(rec, before) -> Tuple[Optional[str], Optional[str]]:
     return name, None
 
 
-def _js_same_function(was: List[Any], now: Optional[List[List[Any]]]) -> Optional[str]:
+def _same_function(was: List[Any], now: Optional[List[List[Any]]]) -> Optional[str]:
     """The definition found again: once, and of the same node kind."""
     if not now:
         return "symbol_removed"
@@ -772,15 +780,15 @@ def _receipt_item(rec, state: str, reason: str, after) -> Dict[str, Any]:
 
 
 def _names_reader(root: Path):
-    """symbol_spans of a re-scanned file, read once per file and digest in one prove."""
-    from slop_detector.languages.js_symbols import symbol_spans
-
+    """The names of a re-scanned file, read once per file and digest in one prove."""
     read: Dict[Tuple[str, str], Any] = {}
 
-    def read_now(rel: str, sha256: str):
-        if (rel, sha256) not in read:
-            read[(rel, sha256)] = symbol_spans(root / rel, sha256)
-        return read[(rel, sha256)]
+    def read_now(rel: str, entry: Dict[str, Any]):
+        key = (rel, entry["sha256"])
+        if key not in read:
+            spans = _span_reader(entry["language"])
+            read[key] = spans(root / rel, entry["sha256"]) if spans is not None else None
+        return read[key]
 
     return read_now
 

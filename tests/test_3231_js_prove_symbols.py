@@ -13,7 +13,8 @@ in the snapshot) and looks for it again in the re-scanned bytes:
 - found more than once, before or after (two functions of the same qualified
   name, anonymous callbacks side by side): `symbol_ambiguous`;
 - no parser, a parse error, other bytes, or a snapshot without names (3.23.0):
-  held as before. Go and Rust findings stay `symbol_unverifiable`.
+  held as before. Rust findings stay `symbol_unverifiable`; Go findings are read
+  since 3.24.2 (test_3242_go_prove_symbols.py).
 """
 
 from __future__ import annotations
@@ -260,15 +261,15 @@ def test_a_snapshot_with_malformed_names_is_refused(proj, tmp_path):
         _prove(proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": FIXED_SAVE}, strip=strip)
 
 
-# --- Go stays as it was --------------------------------------------------------------------
+# --- Rust stays as it was ------------------------------------------------------------------
 
-GO = 'package main\n\nimport "fmt"\n\nfunc Run() {\n\tfmt.Println("x")\n}\n'
+RUST = "fn run() -> i32 {\n    todo!()\n}\n"
 
 
-def test_a_go_finding_that_is_gone_is_still_unverifiable(proj, tmp_path):
-    fixed = GO.replace('\tfmt.Println("x")\n', "\treturn\n").replace('import "fmt"\n\n', "")
-    _, receipt = _prove(proj, tmp_path, {"cmd/main.go": GO}, {"cmd/main.go": fixed})
-    gone = [(i["state"], i["reason"]) for i in receipt["items"] if i["file"] == "cmd/main.go"]
+def test_a_rust_finding_that_is_gone_is_still_unverifiable(proj, tmp_path):
+    fixed = RUST.replace("todo!()", "compute()")
+    _, receipt = _prove(proj, tmp_path, {"src/run.rs": RUST}, {"src/run.rs": fixed})
+    gone = [(i["state"], i["reason"]) for i in receipt["items"] if i["file"] == "src/run.rs"]
     assert gone and all(s == ("HOLD", "symbol_unverifiable") for s in gone)
 
 

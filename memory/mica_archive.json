@@ -258,18 +258,19 @@
     {
       "id": "DI-020",
       "label": "prove-holds-what-it-cannot-show",
-      "statement": "prove calls a finding that disappeared a fix candidate only when it can show the fix: the file was measured the same way before and after, nothing was suppressed, and the function that held the finding is found again (Python by qualified name, with no definition of that name fewer; JS/TS by name, exactly once, with the same node kind). Everything else is held for a person, never passed: a deleted or renamed function, a suppression, a function or class newly made an interface (the rules exempt one), a lost or changed measurement, a name defined twice, and every Go finding, since Go has no names yet. A future Go name check keys methods by receiver type plus name and has no bare-name fallback.",
+      "statement": "prove calls a finding that disappeared a fix candidate only when it can show the fix: the file was measured the same way before and after, nothing was suppressed, and the function that held the finding is found again (Python by qualified name, with no definition of that name fewer; JS/TS and Go by name, exactly once, with the same node kind). Everything else is held for a person, never passed: a deleted or renamed function, a suppression, a function or class newly made an interface (the rules exempt one), a lost or changed measurement, a name defined twice, and every Rust finding, since Rust has no names yet. A Go method is named by its receiver type plus name and has no bare-name fallback.",
       "severity": "critical",
       "held_by": [
         "tests/test_319_prove_loop.py::test_b3_deleted_or_renamed_function_is_held",
         "tests/test_319_prove_loop.py::test_b4_suppression_is_not_a_fix",
         "tests/test_319_prove_loop.py::test_b6_a_measurement_lost_after_the_change_is_held",
         "tests/test_3231_js_prove_symbols.py::test_two_functions_of_the_same_name_after_the_change_are_ambiguous",
-        "tests/test_3231_js_prove_symbols.py::test_a_go_finding_that_is_gone_is_still_unverifiable",
+        "tests/test_3231_js_prove_symbols.py::test_a_rust_finding_that_is_gone_is_still_unverifiable",
         "tests/test_3241_prove.py::test_a_block_comment_is_not_a_fix",
         "tests/test_3241_prove.py::test_an_ignored_method_or_nested_function_is_not_a_fix",
         "tests/test_3241_prove.py::test_one_of_two_definitions_deleted_is_not_a_fix",
-        "tests/test_3242_prove_interface.py::test_an_interface_base_does_not_fix_an_empty_method"
+        "tests/test_3242_prove_interface.py::test_an_interface_base_does_not_fix_an_empty_method",
+        "tests/test_3242_go_prove_symbols.py::test_a_finding_whose_method_is_gone_is_held"
       ],
       "binding": {
         "origin_episode": "v3.19.0 (2026-11-29): snapshot/prove added; 26 deliberately fake fixes (deleting, renaming or suppressing instead of fixing) were all held and none was reported as fixed",
