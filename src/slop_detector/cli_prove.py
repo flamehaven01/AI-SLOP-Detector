@@ -19,6 +19,11 @@ def _write(text: str, output: Optional[str]) -> None:
         sys.stdout.write(text)
 
 
+def _reason(item: Dict[str, Any]) -> str:
+    """The reason, and for a fix candidate whether the original file had the finding."""
+    return item["reason"] + (f" (origin: {item['origin']})" if "origin" in item else "")
+
+
 def _markdown(receipt: Dict[str, Any]) -> str:
     lines: List[str] = [
         f"# Prove receipt: {receipt['acceptance']}",
@@ -47,7 +52,7 @@ def _markdown(receipt: Dict[str, Any]) -> str:
             "|---|---|---|---|---|",
         ]
         lines += [
-            f"| {i['id']} | {i['state']} | {i['reason']} | {i['rule']} | {i['file']} |"
+            f"| {i['id']} | {i['state']} | {_reason(i)} | {i['rule']} | {i['file']} |"
             for i in (by_id[fid] for fid in changed["ids"])
         ]
         lines += ["", "all items:"]
@@ -56,7 +61,7 @@ def _markdown(receipt: Dict[str, Any]) -> str:
         "|---|---|---|---|---|---|",
     ]
     lines += [
-        f"| {i['id']} | {i['state']} | {i['reason']} | {i['rule']} | {i['file']} | {i['symbol']} |"
+        f"| {i['id']} | {i['state']} | {_reason(i)} | {i['rule']} | {i['file']} | {i['symbol']} |"
         for i in receipt["items"]
     ]
     advisory = [i for i in receipt["items"] if "comparison" in i]

@@ -1,0 +1,13 @@
+{
+  "verdict": "fail",
+  "mode": "hard",
+  "deficit_score": 100.0,
+  "message": "File FAILED quality gate",
+  "failed_files": [
+    "halt.py"
+  ],
+  "warned_files": [],
+  "quarantined_files": [],
+  "should_fail_build": true,
+  "pr_comment": "## AI Code Quality Report\n\n**Mode**: [GATE] HARD\n**Verdict**: FAIL - File FAILED quality gate\n\n### [CRITICAL] Failed Quality Checks\n- `halt.py`: Exceeds critical thresholds\n\n### Recommendations\nRun `slop-detector <file>` locally for detailed analysis and review questions.\n"
+}

@@ -271,6 +271,20 @@ def test_weights_that_cannot_weigh_are_refused(proj, weights):
     assert _prove(proj, _seal(snap)) == (2, None)
 
 
+def test_a_scan_that_contradicts_itself_writes_no_snapshot(proj, monkeypatch, capsys):
+    """Found when the snapshot is taken, not after the code it is of has changed."""
+    from slop_detector.service import prove
+
+    right = prove._score_entry
+    monkeypatch.setattr(
+        prove, "_score_entry", lambda f, root: {**right(f, root), "value": f.deficit_score + 1}
+    )
+    _write(proj, BAD)
+    out = proj.parent / "before.json"
+    assert main(["snapshot", str(proj), "-o", str(out)]) == 2
+    assert "does not add up" in capsys.readouterr().err and not out.exists()
+
+
 def test_a_file_that_does_not_parse_has_no_score_and_is_no_contradiction(proj):
     _write(proj, BAD)
     _write(proj, "def broken(:\n", "app/broken.py")
@@ -369,6 +383,17 @@ def test_an_import_finding_the_original_does_not_show_is_not_called_made_up(proj
     item = {"id": "F1", "file": APP, "rule": "undeclared_dependency"}
     assert origin.state(item, sha) == NOT_CHECKED
     assert origin.state({**item, "rule": "bare_except"}, sha) == NOT_IN_ORIGINAL
+
+
+def test_the_markdown_receipt_shows_the_origin(proj, capsys):
+    _write(proj, BAD)
+    _snapshot(proj)
+    _write(proj, FIXED)
+    capsys.readouterr()
+    before = str(proj.parent / "before.json")
+    assert main(["prove", str(proj), "--before", before, "--format", "md"]) == 0
+    text = capsys.readouterr().out
+    assert text.count("finding_gone (origin: NOT_CHECKED)") == 2  # changed items, all items
 
 
 def test_without_the_original_the_receipt_says_it_was_not_checked(proj):

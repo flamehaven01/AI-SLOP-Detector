@@ -47,13 +47,12 @@ export async function showGateDecision(): Promise<void> {
 
     const filePath = editor.document.uri.fsPath;
 
-    // The decision is a text block after the analysis JSON; there is no JSON
-    // field for it. A non-zero exit can still carry the block, so it is read
-    // from the output either way; without a readable block nothing is assumed.
+    // The gate CI uses. A failing gate exits 1 and still prints its report, so it is
+    // read from the output either way; without a readable report nothing is assumed.
     let stdout = '';
     let failure = '';
     try {
-        ({ stdout } = await client.runText([filePath, '--gate', '--json'], path.dirname(filePath)));
+        ({ stdout } = await client.runText([filePath, '--ci-mode', 'hard', '--ci-report', '--json'], path.dirname(filePath)));
     } catch (error: any) {
         stdout = String(error?.stdout ?? '');
         failure = error instanceof Error ? error.message : String(error);
@@ -66,11 +65,11 @@ export async function showGateDecision(): Promise<void> {
             '[!] Gate decision UNVERIFIED: the backend gave no readable decision. See Output panel.');
         return;
     }
-    outputChannel.appendLine(gate.block);
-    const msg = `Gate [${gate.status}]: ${gate.metrics}`;
-    gate.allowed
+    const msg = `Gate [${gate.status}]: ${gate.message} (score ${gate.score.toFixed(1)})`;
+    outputChannel.appendLine(`${msg} ${filePath}`);
+    gate.status === 'PASS'
         ? vscode.window.showInformationMessage(msg)
-        : vscode.window.showWarningMessage(`${msg}\n${gate.halt ?? ''}`);
+        : vscode.window.showWarningMessage(msg);
 }
 
 export async function initConfig(): Promise<void> {

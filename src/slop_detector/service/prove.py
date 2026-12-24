@@ -242,7 +242,9 @@ def take_snapshot(
     """The full, read-only state a later `prove` compares with. `config_path` is the
     scan's (ScanRequest): SLOP_CONFIG beats it, it beats the project's .slopconfig.yaml;
     config_resolved: the caller already chose it (ScanRequest.config_resolved)."""
-    return scan_snapshot(target, config_path, config_resolved)[0]
+    snap = scan_snapshot(target, config_path, config_resolved)[0]
+    _refuse_contradictions(snap)  # found now, not after the code it is of has changed
+    return snap
 
 
 def scan_snapshot(
@@ -378,6 +380,14 @@ def _holding_names(spans: Dict[str, List[List[Any]]], lines: Set[int]) -> Dict[s
         for name, defs in spans.items()
         if any(first <= line <= last for first, last, _ in defs for line in lines)
     }
+
+
+def _refuse_contradictions(snap: Dict[str, Any]) -> None:
+    problems = contradictions(snap)
+    if problems:
+        rel, problem = problems[0]
+        more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+        raise ProveInputError(f"the snapshot does not add up: {rel}: {problem}{more}")
 
 
 def _check_shape(snap: Any) -> None:
@@ -532,11 +542,7 @@ def load_snapshot(path: Path) -> Dict[str, Any]:
     ids = [r["id"] for r in snap["items"]]
     if len(set(ids)) != len(ids):
         raise ProveInputError("the snapshot has two items with one id")
-    problems = contradictions(snap)
-    if problems:
-        rel, problem = problems[0]
-        more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
-        raise ProveInputError(f"the snapshot does not add up: {rel}: {problem}{more}")
+    _refuse_contradictions(snap)
     return snap
 
 

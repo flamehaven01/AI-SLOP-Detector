@@ -179,8 +179,9 @@ the project; the only file they write is the `-o` output, and an existing file
 there is replaced only when it is a snapshot or a receipt, and never the one
 given to `--before`. `prove` exits 0 when
 the receipt is `REVIEWABLE`, 1 when it is `HOLD`, and 2 when it refuses an input
-(a snapshot that is malformed, truncated, edited without its digest, or of a
-project with no file in common; a verify record for another snapshot; an `-o`
+(a snapshot that is malformed, truncated, edited without its digest, of a
+version before 3.25.0, or of a project with no file in common, or whose scores
+do not follow from its own findings and values; a verify record for another snapshot; an `-o`
 path that is an existing file of another kind); then no receipt is written.
 Over MCP the same loop is `slop_snapshot` and `slop_prove`; `slop_prove` keeps
 the receipt in a file only when it is given `output` (same overwrite rule).
@@ -194,6 +195,13 @@ on an older server the work order, AI report and analyze tools read a config
 only from `config_path`, so pass the same one to all of them). Over MCP the
 config a scan reads, `SLOP_CONFIG` and a discovered `.slopconfig.yaml`
 included, must be inside the server's root, links resolved.
+
+Before it compares anything, `prove` checks the snapshot itself (since 3.25.0).
+The snapshot keeps the score of each Python file, the values it came from and
+the weights; `prove` computes the score again and refuses a snapshot
+that does not add up, such as one where a finding was added by hand and the
+score was not. This shows that the numbers agree with each other, not that the scan
+found everything. JS/TS, Go and Rust files have no such check yet.
 
 Reading the receipt:
 
@@ -210,6 +218,7 @@ Reading the receipt:
   | `HOLD` | `fp_declared_pending_review` | a new `fp:` declaration covers it; a person decides |
   | `HOLD` | `symbol_removed` | its function or class was deleted or renamed (for JS/TS since 3.23.1: also moved into another function, class or object, or rewritten as another kind of function, such as a declaration as an arrow function; JS/TS names are qualified, such as `Orders.save` or `api.save`; for Go since 3.24.2: also moved to another file or another receiver type; a method is named by its receiver type and name, such as `Store.Close`, without the pointer and the type parameters) |
   | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it; for a JS/TS review candidate, also when its hollow checks did not run on the file now (turned off, no parser, a parse error) |
+  | `HOLD` | `not_in_original` | since 3.25.0, Python: the finding is gone, but the original file, read from git by its SHA-256 and scanned again, never had it |
   | `HOLD` | `file_unchanged` | the finding is gone but its file did not change |
   | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed (since 3.23.1 the item keeps `comparison`, see below) |
   | `HOLD` | `reworded` / `ambiguous` | the same violation is still there, or which copy went is unknown |
@@ -217,6 +226,10 @@ Reading the receipt:
   | `HOLD` | `symbol_unverifiable` | a finding is gone, but whether its function still exists cannot be checked: always for Rust; for JS/TS and Go when the parser is not installed, the file does not parse cleanly (also for a finding outside any function), the finding sits in an anonymous function (in Go: a function literal outside any function) or in a method of an unnamed object, or the snapshot has no names (JS/TS: 3.23.0 or earlier; Go: 3.24.1 or earlier) |
   | `HOLD` | `rule_not_decided` | a JS/TS review candidate is gone, but its rule no longer applies to its function (for example, its `try` was removed, or a declaration became an arrow function that the rule does not read) or could not decide it now |
 
+- `origin` (since 3.25.0), on a `FIXED_CANDIDATE`: `CONFIRMED` when the original
+  file, read from git, has the finding; `NOT_CHECKED` when git does not have
+  that file, for a language other than Python, or for a rule that also reads
+  other files or the installed packages. `NOT_CHECKED` holds nothing.
 - `reasons`: why the work is held: `no_fix`, the item reasons above,
   `regression` (new findings; `new_items` counts them per finding, so the same
   problem once more counts), `measurement_changed`, `not_measured` (a file

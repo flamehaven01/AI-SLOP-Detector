@@ -1,7 +1,6 @@
-// Run with `npm test`. "Show Gate Decision" read `gate_decision` from
-// `--gate --json` with a strict JSON parse; the backend prints the decision as
-// a text block after the JSON and has no such field, so the command failed on
-// every backend (VSX-08). The fixtures are real backend stdout.
+// Run with `npm test`. "Show Gate Decision" reads the JSON of the same gate CI uses
+// (`--ci-mode hard --ci-report --json`). The fixtures are the stdout of backend 3.24.2
+// (the file path shortened).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -9,52 +8,31 @@ const path = require('node:path');
 const { parseGateDecision, isInside } = require('../.test-out/harness.js');
 
 const stdout = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
+const FAIL = 'backend-3.24.2-ci-gate-fail.json';
 
-for (const version of ['3.17.0', '3.18.0']) {
-    test(`backend ${version}: a passing gate is read`, () => {
-        const gate = parseGateDecision(stdout(`backend-${version}-gate-stdout.txt`));
-        assert.ok(gate);
-        assert.strictEqual(gate.status, 'PASS');
-        assert.strictEqual(gate.allowed, true);
-        assert.match(gate.metrics, /^sr9=\d\.\d{4}  di2=/);
-        assert.strictEqual(gate.halt, undefined);
-        assert.ok(gate.block.startsWith('[Gate Decision]\n  Capability:'));
-    });
-}
-
-test('a halting gate is read with its reason', () => {
-    const gate = parseGateDecision(stdout('backend-3.18.0-gate-halt-stdout.txt'));
-    assert.strictEqual(gate.status, 'HALT');
-    assert.strictEqual(gate.allowed, false);
-    assert.match(gate.halt, /^Gate HALT \[.*halt\.py\]: ldr=0\.385 < threshold=0\.6/);
-    assert.ok(gate.notes.some((n) => n.startsWith('Recommend:')));
+test('a passing gate is read', () => {
+    const gate = parseGateDecision(stdout('backend-3.24.2-ci-gate-pass.json'));
+    assert.deepStrictEqual(gate, { status: 'PASS', allowed: true, message: 'File quality: PASS', score: 0 });
 });
 
-test('output without a gate block gives none', () => {
-    assert.strictEqual(parseGateDecision('{"deficit_score": 1}\n'), undefined);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Capability: PARTIAL\n'), undefined);
+test('a failing gate is read', () => {
+    const gate = parseGateDecision(stdout(FAIL));
+    assert.deepStrictEqual(gate, { status: 'FAIL', allowed: false, message: 'File FAILED quality gate', score: 100 });
 });
 
-test('indented output after the block is not read as part of it', () => {
-    const text = stdout('backend-3.18.0-gate-stdout.txt') + 'Other section\n  Status   : HALT\n  Halt     : not the gate\n';
-    const gate = parseGateDecision(text);
-    assert.strictEqual(gate.status, 'PASS');
-    assert.strictEqual(gate.halt, undefined);
-    assert.ok(!gate.block.includes('not the gate'));
+test('output that is not the gate report gives none, never a guess', () => {
+    const real = JSON.parse(stdout(FAIL));
+    const cases = ['', 'not json', '[]', 'null', '{"deficit_score": 1}', '[Gate Decision]\n  Status   : PASS\n  Allowed  : True\n'];
+    const changed = [{ verdict: 'fine' }, { verdict: undefined }, { should_fail_build: 'no' }, { should_fail_build: undefined },
+        { message: 1 }, { deficit_score: null }, { mode: 'soft' }];
+    for (const extra of changed) { cases.push(JSON.stringify(Object.assign({}, real, extra))); }
+    for (const text of cases) { assert.strictEqual(parseGateDecision(text), undefined, text); }
 });
 
-test('a block with no Allowed, or an Allowed that is neither True nor False, gives none', () => {
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : PASS\n  sr9=1.0000\n'), undefined);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : PASS\n  Allowed  : maybe\n'), undefined);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   :\n  Allowed  : True\n'), undefined);
-});
-
-test('a contradictory or unknown gate state gives none', () => {
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : HALT\n  Allowed  : True\n'), undefined);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : PASS\n  Allowed  : False\n'), undefined);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : WARN\n  Allowed  : True\n'), undefined);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : PASS\n  Allowed  : True\n').allowed, true);
-    assert.strictEqual(parseGateDecision('[Gate Decision]\n  Status   : HALT\n  Allowed  : False\n').allowed, false);
+test('a contradictory gate gives none', () => {
+    const real = JSON.parse(stdout(FAIL));
+    assert.strictEqual(parseGateDecision(JSON.stringify(Object.assign({}, real, { verdict: 'pass' }))), undefined);
+    assert.strictEqual(parseGateDecision(JSON.stringify(Object.assign({}, real, { should_fail_build: false }))), undefined);
 });
 
 test('isInside: a hook target inside or outside the workspace folder', () => {

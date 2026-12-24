@@ -44,6 +44,22 @@ test('a digest match is a reference match; a missing or malformed digest is inva
     assert.match(renderFixLoop(fixLoopModel(receipt(), snapshot())), /does not prove the file is authentic/);
 });
 
+test('a snapshot of this version and of an earlier backend are both read', () => {
+    for (const version of ['1', '2']) {
+        const given = { schema: `ai-slop-proof-snapshot/${version}`, self_digest: DIGEST };
+        assert.deepStrictEqual(states(fixLoopModel(receipt(), given)), ['reference match', 'not given']);
+    }
+    assert.throws(() => fixLoopModel(receipt(), { schema: 'ai-slop-proof-snapshot/3', self_digest: DIGEST }), /snapshot/);
+});
+
+test('whether a gone finding was confirmed in the original file is shown', () => {
+    const seen = [Object.assign({}, items[0], { origin: 'NOT_CHECKED' }), items[1], items[2]];
+    const html = renderFixLoop(fixLoopModel(receipt({ items: seen })));
+    assert.match(html, /<td>finding_gone \(origin: NOT_CHECKED\)<\/td>/);
+    assert.match(html, /<td>moved<\/td>/);
+    assert.throws(() => fixLoopModel(receipt({ items: [Object.assign({}, items[0], { origin: 1 })] })), /items/);
+});
+
 test('the real 3.20 receipt shows what is held by decision, rejected and new, and its limits', () => {
     const r = load('receipt');
     const m = fixLoopModel(r, load('snapshot'), load('verify'));

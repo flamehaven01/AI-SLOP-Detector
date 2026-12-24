@@ -86,7 +86,7 @@
       },
       {
         "command": "slop-detector.showGate",
-        "title": "Show Gate Decision (SNP, deprecated)",
+        "title": "Show Gate Decision",
         "category": "SLOP Detector"
       },
       {

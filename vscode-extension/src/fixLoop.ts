@@ -9,7 +9,8 @@ import { escapeHtml } from './webviewUtil';
  *  snapshot, so a matching digest is a reference match, not proof of integrity. */
 
 export const RECEIPT_SCHEMA = 'ai-slop-prove-receipt/1';
-export const SNAPSHOT_SCHEMA = 'ai-slop-proof-snapshot/1';
+// /2 since backend 3.25; the view reads only the digest, which both have.
+export const SNAPSHOT_SCHEMAS = ['ai-slop-proof-snapshot/2', 'ai-slop-proof-snapshot/1'];
 export const VERIFY_SCHEMA = 'ai-slop-verify-record/1';
 const DIGEST = /^[0-9a-f]{64}$/;
 const REFERENCE_NOTE = 'A reference match means the declared snapshot digest matches the receipt; '
@@ -50,7 +51,8 @@ function receiptProblem(r: Json): string {
     if (!isStr(r.before_sha256) || !DIGEST.test(r.before_sha256)) { return 'before_sha256 is not a SHA-256 digest'; }
     if (!strList(r.reasons)) { return 'reasons is not a list of strings'; }
     const advice = (c: any) => c === undefined || (c && isStr(c.state) && isStr(c.reason));
-    const item = (i: any) => i && ['id', 'state', 'reason', 'rule', 'file'].every((k) => isStr(i[k])) && advice(i.comparison);
+    const item = (i: any) => i && ['id', 'state', 'reason', 'rule', 'file'].every((k) => isStr(i[k])) && advice(i.comparison)
+        && (i.origin === undefined || isStr(i.origin));
     if (!Array.isArray(r.items) || !r.items.every(item)) { return 'items are not well formed'; }
     const added = (n: any) => n && isStr(n.rule) && isStr(n.file) && isCount(n.count) && n.count > 0;
     if (!Array.isArray(r.new_items) || !r.new_items.every(added)) { return 'new_items are not well formed'; }
@@ -70,7 +72,7 @@ function receiptProblem(r: Json): string {
 export function fixLoopModel(receipt: Json, snapshot?: Json, verify?: Json): FixLoopModel {
     const problem = receiptProblem(receipt);
     if (problem) { throw new Error(problem); }
-    if (snapshot && snapshot.schema !== SNAPSHOT_SCHEMA) { throw new Error(`the snapshot is not ${SNAPSHOT_SCHEMA}`); }
+    if (snapshot && !SNAPSHOT_SCHEMAS.includes(snapshot.schema)) { throw new Error(`the snapshot is not ${SNAPSHOT_SCHEMAS.join(' or ')}`); }
     if (verify && verify.schema !== VERIFY_SCHEMA) { throw new Error(`the verify record is not ${VERIFY_SCHEMA}`); }
     const before: string = receipt.before_sha256;
     const bind = (name: string, given: Json | undefined, digest: unknown): Binding => {
@@ -110,7 +112,7 @@ const e = (v: unknown) => escapeHtml(String(v ?? ''));
 const HEAD = '<tr><th>id</th><th>state</th><th>reason</th><th>rule</th><th>file</th><th>symbol</th></tr>';
 
 function rows(items: Json[]): string {
-    return items.map((i) => `<tr><td><code>${e(i.id)}</code></td><td>${e(i.state)}</td><td>${e(i.reason)}</td>`
+    return items.map((i) => `<tr><td><code>${e(i.id)}</code></td><td>${e(i.state)}</td><td>${e(i.reason)}${i.origin ? ` (origin: ${e(i.origin)})` : ''}</td>`
         + `<td>${e(i.rule)}</td><td>${e(i.file)}</td><td>${e(i.symbol)}</td></tr>`).join('');
 }
 

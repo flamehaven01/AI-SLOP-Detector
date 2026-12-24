@@ -1,0 +1,11 @@
+{
+  "verdict": "pass",
+  "mode": "hard",
+  "deficit_score": 0.0,
+  "message": "File quality: PASS",
+  "failed_files": [],
+  "warned_files": [],
+  "quarantined_files": [],
+  "should_fail_build": false,
+  "pr_comment": "## AI Code Quality Report\n\n**Mode**: [GATE] HARD\n**Verdict**: PASS - File quality: PASS\n"
+}
