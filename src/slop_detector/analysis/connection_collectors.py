@@ -20,16 +20,14 @@ from slop_detector.analysis.connection_resolution import (
     Site,
     Symbol,
     Target,
-    all_assignments,
-    dunder_all,
     last_name,
     mark,
-    module_level,
     name_chain,
     record_gap,
     top_level_defs,
     walk_files,
 )
+from slop_detector.ast_index import all_assignments, dunder_all, module_level
 from slop_detector.project_resolution import HARD_AUTHORITIES
 
 # Last name of a decorator that registers the function with a framework

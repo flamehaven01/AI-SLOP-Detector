@@ -183,6 +183,15 @@ annotation-only modules such as `__future__`, `# noqa: F401` imports and names
 listed in `__all__` are left out of both counts:
 they are not unused, they are not expected to run.
 
+A use is counted where the name appears in code that runs, default values and
+decorators included. Since 3.25.0 a name in an annotation written as a string
+(`p: "os.PathLike"`) counts as an annotation, `# noqa: F401` applies on any line of
+its import statement, `__all__: list = [...]` and `__all__ += [...]` are read, and
+only the `if` branch of `TYPE_CHECKING` (or `typing.TYPE_CHECKING`) is left out: its
+`else` branch runs. A name the file only assigns, such as the `yaml = None` fallback
+of an optional import, still counts as used, because other modules may import it.
+A `__all__` built from a sum of lists or with `.extend(...)` is not read.
+
 ### The value the score reads
 
 `usage_ratio` is the measurement and is reported as measured. The score and

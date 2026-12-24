@@ -33,6 +33,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
+from slop_detector.ast_index import is_type_checking
 from slop_detector.environment_resolution import RACY_NS, State, environment_state
 from slop_detector.path_boundary import leaves, walk_boundary
 
@@ -404,12 +405,6 @@ AddedPath = Optional[str]
 _SAME_PATH_CALLS = {"str", "fspath", "Path", "PurePath", "abspath", "realpath", "normpath"}
 
 
-def _is_type_checking(test: ast.AST) -> bool:
-    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
-        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
-    )
-
-
 def _is_sys_path(node: ast.AST) -> bool:
     return _attr(node, "sys", "path")
 
@@ -525,7 +520,7 @@ def deferred_imports(tree: ast.AST, file: Path) -> DeferredImports:
 
     def block(stmts: Sequence[ast.stmt], paths: Tuple[AddedPath, ...]) -> None:
         for stmt in stmts:
-            if isinstance(stmt, ast.If) and _is_type_checking(stmt.test):
+            if isinstance(stmt, ast.If) and is_type_checking(stmt.test):
                 typing_only.update(
                     n.lineno
                     for s in stmt.body

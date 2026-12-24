@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
+from slop_detector.ast_index import is_type_checking
 from slop_detector.project_resolution import (
     HARD_AUTHORITIES,
     ModuleLocation,
@@ -77,18 +78,12 @@ class _InitBindings:
 # ---------------------------------------------------------------------------
 
 
-def _is_type_checking_test(test: ast.expr) -> bool:
-    if isinstance(test, ast.Name):
-        return test.id == "TYPE_CHECKING"
-    return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
-
-
 def _iter_imports(nodes: Sequence[ast.AST], type_only: bool, deferred: bool) -> Iterator:
     """Yield (import_node, type_only, deferred) in source order."""
     for node in nodes:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             yield node, type_only, deferred
-        elif isinstance(node, ast.If) and _is_type_checking_test(node.test):
+        elif isinstance(node, ast.If) and is_type_checking(node.test):
             yield from _iter_imports(node.body, True, deferred)
             yield from _iter_imports(node.orelse, type_only, deferred)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):

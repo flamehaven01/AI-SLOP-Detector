@@ -11,6 +11,9 @@ the stub histogram. Their lists are shared only inside `shared_walks()` (one
 file's analysis), keyed by the node itself and dropped when it ends: nothing is
 stored on a function node, which clone identity deep-copies and rewrites (a
 copy is a new node, never found in the scope).
+
+Below the walks: what `if TYPE_CHECKING:` and `__all__` look like, read by the import
+graph, the import rules, the connection evidence and DDC.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from __future__ import annotations
 import ast
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 _ATTRIBUTE = "_slop_walk_nodes"
 _SHARED_KINDS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -55,3 +58,44 @@ def walk_nodes(tree: ast.AST) -> List[ast.AST]:
         entry = (tree, list(ast.walk(tree)))
         scope[id(tree)] = entry
     return entry[1]
+
+
+def is_type_checking(test: ast.AST) -> bool:
+    """`TYPE_CHECKING` or `typing.TYPE_CHECKING`, as the test of an `if`."""
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+def module_level(tree: ast.Module) -> Iterable[ast.stmt]:
+    """Top-level statements, including those inside top-level if/try blocks."""
+    stack = list(tree.body)
+    while stack:
+        stmt = stack.pop(0)
+        yield stmt
+        if isinstance(stmt, (ast.If, ast.Try)):
+            stack[:0] = [*stmt.body, *getattr(stmt, "handlers", ()), *stmt.orelse]
+            stack[:0] = list(getattr(stmt, "finalbody", ()))
+        elif isinstance(stmt, ast.ExceptHandler):
+            stack[:0] = list(stmt.body)
+
+
+def all_assignments(tree: ast.Module) -> Iterator[ast.stmt]:
+    for stmt in module_level(tree):
+        target = stmt.targets[0] if isinstance(stmt, ast.Assign) else getattr(stmt, "target", None)
+        if isinstance(target, ast.Name) and target.id == "__all__":
+            yield stmt
+
+
+def dunder_all(tree: ast.Module) -> List[Tuple[str, int]]:
+    """The names listed in `__all__` (`=`, `: list =` and `+=`), with the line of each."""
+    names: List[Tuple[str, int]] = []
+    for stmt in all_assignments(tree):
+        value = getattr(stmt, "value", None)
+        if isinstance(value, (ast.List, ast.Tuple)):
+            names.extend(
+                (elt.value, stmt.lineno)
+                for elt in value.elts
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            )
+    return names

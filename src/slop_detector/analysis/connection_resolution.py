@@ -23,7 +23,6 @@ from typing import (
     Any,
     Dict,
     FrozenSet,
-    Iterable,
     Iterator,
     List,
     Optional,
@@ -111,39 +110,6 @@ def name_chain(node: ast.expr) -> Optional[List[str]]:
     if not isinstance(node, ast.Name):
         return None
     return [node.id] + parts[::-1]
-
-
-def module_level(tree: ast.Module) -> Iterable[ast.stmt]:
-    """Top-level statements, including those inside top-level if/try blocks."""
-    stack = list(tree.body)
-    while stack:
-        stmt = stack.pop(0)
-        yield stmt
-        if isinstance(stmt, (ast.If, ast.Try)):
-            stack[:0] = [*stmt.body, *getattr(stmt, "handlers", ()), *stmt.orelse]
-            stack[:0] = list(getattr(stmt, "finalbody", ()))
-        elif isinstance(stmt, ast.ExceptHandler):
-            stack[:0] = list(stmt.body)
-
-
-def all_assignments(tree: ast.Module) -> Iterator[ast.stmt]:
-    for stmt in module_level(tree):
-        target = stmt.targets[0] if isinstance(stmt, ast.Assign) else getattr(stmt, "target", None)
-        if isinstance(target, ast.Name) and target.id == "__all__":
-            yield stmt
-
-
-def dunder_all(tree: ast.Module) -> List[Tuple[str, int]]:
-    names: List[Tuple[str, int]] = []
-    for stmt in all_assignments(tree):
-        value = getattr(stmt, "value", None)
-        if isinstance(value, (ast.List, ast.Tuple)):
-            names.extend(
-                (elt.value, stmt.lineno)
-                for elt in value.elts
-                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
-            )
-    return names
 
 
 def _dirs_below(path: Path, root: Path) -> List[Path]:

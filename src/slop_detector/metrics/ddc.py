@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from typing import Set
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import dunder_all, is_type_checking, walk_nodes
 from slop_detector.models import DDCResult
 
 # Modules that exist purely for type annotations and are never referenced at
@@ -49,7 +49,7 @@ class DDCCalculator:
         imports_map, type_checking_imports = self._collect_imports(tree, content)
 
         # noqa: F401 imports — treat as intentional re-exports, never flag unused
-        noqa_libs = self._collect_noqa_imports(content, imports_map)
+        noqa_libs = self._collect_noqa_imports(tree, content)
         type_checking_imports |= noqa_libs
 
         # __all__ members — if imported name is re-exported via __all__, treat as used
@@ -124,9 +124,9 @@ class DDCCalculator:
         for node in walk_nodes(tree):
             # Detect TYPE_CHECKING block
             if isinstance(node, ast.If):
-                if isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING":
-                    # Collect imports from TYPE_CHECKING block
-                    for item in ast.walk(node):
+                if is_type_checking(node.test):
+                    # Collect imports from TYPE_CHECKING block (its else branch runs)
+                    for item in (n for stmt in node.body for n in ast.walk(stmt)):
                         if isinstance(item, ast.Import):
                             for alias in item.names:
                                 type_checking_imports.add(alias.name.split(".")[0])
@@ -161,44 +161,32 @@ class DDCCalculator:
         return imports_map, type_checking_imports
 
     @staticmethod
-    def _collect_noqa_imports(content: str, imports_map: dict[str, str]) -> Set[str]:
-        """Return libs whose import line has '# noqa: F401' — treated as intentional re-exports."""
+    def _collect_noqa_imports(tree: ast.AST, content: str) -> Set[str]:
+        """Return libs whose import statement has '# noqa: F401' on any of its lines, treated
+        as intentional re-exports."""
         noqa_libs: Set[str] = set()
-        name_to_lib = {alias: lib for alias, lib in imports_map.items()}
-        for line in content.splitlines():
-            if "# noqa" not in line or "F401" not in line:
+        if "F401" not in content:
+            return noqa_libs
+        lines = content.split("\n")  # as ast counts them: splitlines() also breaks at a form feed
+        for node in walk_nodes(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
-            # extract imported name(s) from the line
-            stripped = line.split("#")[0].strip()
-            if stripped.startswith("from ") and " import " in stripped:
-                # from module import X, Y  # noqa: F401
-                names_part = stripped.split(" import ", 1)[1]
-                for part in names_part.split(","):
-                    name = part.strip().split(" as ")[-1].strip()
-                    if name in name_to_lib:
-                        noqa_libs.add(name_to_lib[name])
-            elif stripped.startswith("import "):
-                # import X  # noqa: F401
-                name = stripped[len("import ") :].strip().split(" as ")[-1].strip()
-                lib = name.split(".")[0]
-                if lib in imports_map.values():
-                    noqa_libs.add(lib)
+            statement = lines[node.lineno - 1 : node.end_lineno]
+            if any("# noqa" in line and "F401" in line for line in statement):
+                modules = (
+                    [alias.name for alias in node.names]
+                    if isinstance(node, ast.Import)
+                    else [node.module or ""]
+                )
+                noqa_libs.update(module.split(".")[0] for module in modules if module)
         return noqa_libs
 
     @staticmethod
     def _collect_all_members(tree: ast.AST, imports_map: dict[str, str]) -> Set[str]:
-        """Return libs whose alias is listed in __all__ — treated as used (re-exported)."""
-        all_names: Set[str] = set()
-        for node in walk_nodes(tree):
-            if not isinstance(node, ast.Assign):
-                continue
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "__all__":
-                    if isinstance(node.value, (ast.List, ast.Tuple)):
-                        for elt in node.value.elts:
-                            if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
-                                all_names.add(elt.value)
-        return {imports_map[n] for n in all_names if n in imports_map}
+        """Return libs whose alias is listed in __all__ (re-exported)."""
+        if not isinstance(tree, ast.Module):
+            return set()
+        return {imports_map[name] for name, _ in dunder_all(tree) if name in imports_map}
 
     def _collect_usage(self, tree: ast.AST) -> tuple[Set[str], Set[str]]:
         """Collect actual library usage and annotation-only usage.
@@ -219,52 +207,48 @@ class UsageCollector(ast.NodeVisitor):
         self.annotation_used: Set[str] = set()  # names used only in annotations
         self.in_annotation = False
 
+    def _visit_annotation(self, node):
+        if node is None:
+            return
+        outer, self.in_annotation = self.in_annotation, True
+        self.visit(node)
+        self.in_annotation = outer
+
     def visit_FunctionDef(self, node):
-        # Visit function body but skip annotations
-        old_annotation = self.in_annotation
-
-        # Skip return annotation
-        if node.returns:
-            self.in_annotation = True
-            self.visit(node.returns)
-            self.in_annotation = old_annotation
-
-        # Skip argument annotations
-        for arg in node.args.args + node.args.posonlyargs + node.args.kwonlyargs:
-            if arg.annotation:
-                self.in_annotation = True
-                self.visit(arg.annotation)
-                self.in_annotation = old_annotation
-
-        if node.args.vararg and node.args.vararg.annotation:
-            self.in_annotation = True
-            self.visit(node.args.vararg.annotation)
-            self.in_annotation = old_annotation
-
-        if node.args.kwarg and node.args.kwarg.annotation:
-            self.in_annotation = True
-            self.visit(node.args.kwarg.annotation)
-            self.in_annotation = old_annotation
-
-        # Visit decorators and body
-        for decorator in node.decorator_list:
-            self.visit(decorator)
-        for stmt in node.body:
-            self.visit(stmt)
+        """Everything of a function but its annotations runs: decorators, defaults, body."""
+        self._visit_annotation(node.returns)
+        for child in ast.iter_child_nodes(node):
+            if child is not node.returns:
+                self.visit(child)
 
     def visit_AsyncFunctionDef(self, node):  # noqa: N815
         """Visit async function definition (same as regular function)."""
         return self.visit_FunctionDef(node)
 
-    def visit_AnnAssign(self, node):
-        # Skip annotation, visit value only
-        old_annotation = self.in_annotation
-        self.in_annotation = True
-        self.visit(node.annotation)
-        self.in_annotation = old_annotation
+    def visit_arg(self, node):
+        self._visit_annotation(node.annotation)
 
+    def visit_AnnAssign(self, node):
+        self._visit_annotation(node.annotation)
+        self.visit(node.target)
         if node.value:
             self.visit(node.value)
+
+    def visit_Constant(self, node):
+        """An annotation written as a string: `p: "os.PathLike"`."""
+        if self.in_annotation and isinstance(node.value, str):
+            try:
+                self.visit(ast.parse(node.value, mode="eval"))
+            except (SyntaxError, ValueError):
+                pass  # text, not a type
+
+    def visit_Subscript(self, node):
+        base = node.value
+        name = base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
+        if self.in_annotation and name == "Literal":
+            self.visit(base)  # its strings are values, not types
+        else:
+            self.generic_visit(node)
 
     def visit_Name(self, node):
         if isinstance(node.ctx, (ast.Load, ast.Store)):
