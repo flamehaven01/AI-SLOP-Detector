@@ -79,7 +79,7 @@ def build_metric_warnings(
 
 # Version of the rules below that decide which findings add to the pattern penalty.
 # 3.18: provider_conflict and undeclared_dependency (docs/IMPORT_PROVIDER_RESOLUTION.md);
-# 3.24: the same two rules for every import-evidence finding they fit (_scored). Every
+# 3.24: the same two rules for every import-evidence finding they fit (scored_issues). Every
 # finding outside those rules weighs as before.
 SCORE_CONTRACT_VERSION = "3.24"
 
@@ -116,7 +116,7 @@ def _weight(issue: Issue) -> float:
     return _SEVERITY_WEIGHTS.get(issue.severity.value, 1.0)
 
 
-def _scored(issues: List[Issue]) -> List[Issue]:
+def scored_issues(issues: List[Issue]) -> List[Issue]:
     """The findings that add to the penalty; every finding is still reported.
 
     - deep_nesting at the location of a nested_complexity finding (the same function) adds
@@ -158,11 +158,11 @@ def _scored(issues: List[Issue]) -> List[Issue]:
 
 
 def calculate_pattern_penalty(issues: List[Issue]) -> float:
-    """Return the capped additive penalty for pattern severities (see _scored for the
+    """Return the capped additive penalty for pattern severities (see scored_issues for the
     findings that do not add). The findings, their severities and the purity dimension
     are unchanged.
     """
-    return min(sum(_weight(issue) for issue in _scored(issues)), 50.0)
+    return min(sum(_weight(issue) for issue in scored_issues(issues)), 50.0)
 
 
 def compute_deficit_breakdown(

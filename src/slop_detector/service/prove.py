@@ -23,7 +23,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
-SNAPSHOT_SCHEMA = "ai-slop-proof-snapshot/1"
+from slop_detector.service.origin_check import NOT_IN_ORIGINAL, Origin
+from slop_detector.service.score_check import contradictions, score_shape, weights_shape
+
+SNAPSHOT_SCHEMA = "ai-slop-proof-snapshot/2"
+_OLD_SNAPSHOT_SCHEMA = "ai-slop-proof-snapshot/1"  # no score, inputs or weights
 VERIFY_SCHEMA = "ai-slop-verify-record/1"
 RECEIPT_SCHEMA = "ai-slop-prove-receipt/1"
 _SNAPSHOT_KEYS = frozenset(
@@ -62,6 +66,9 @@ _SKIP_DIRS = frozenset(
 _TEST_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs")
 LIMITS = [
     "self_digest checks that the snapshot is intact, not who made it",
+    "the scores of a snapshot are computed again for Python files only",
+    "an item with origin NOT_CHECKED was not confirmed in the original file: git does not have "
+    "that version, the file is not Python, or its rule reads more than the file",
     "a snapshot of another directory with the same file paths is compared as this project",
     "tests are not run: behavior and final acceptance are decided outside the tool",
     "a test file that changed is held for review; a weakened assertion is not judged",
@@ -105,6 +112,10 @@ REASONS = {
         "(it does not parse, or a rule or channel failed on it)"
     ),
     "file_unchanged": "the finding is gone but its file did not change",
+    "not_in_original": (
+        "the original file, read from git by its SHA-256, does not have this finding: "
+        "nothing was fixed"
+    ),
     "measurement_changed": "the configuration, the analyzed files or the environment changed",
     "reworded": "the same violation is still there, reworded",
     "ambiguous": "which copy of the finding went is unknown",
@@ -186,6 +197,23 @@ def _inventory_entry(f: Any, language: str, parse_error: bool) -> Dict[str, Any]
     return entry
 
 
+def _score_entry(f: Any, root: Path) -> Dict[str, Any]:
+    """The score of a Python file, the values it was computed from, and the ids of the
+    findings that add no penalty, for service.score_check to compute it again."""
+    from slop_detector.ai_report import item_id
+    from slop_detector.core_scoring import scored_usage_ratio
+    from slop_detector.report_view import uncounted_items
+
+    return {
+        "value": f.deficit_score,
+        "ldr": f.ldr.ldr_score,
+        "inflation": f.inflation.inflation_score,
+        "ddc": scored_usage_ratio(f.ddc),
+        "skipped": sorted(f.skipped_metrics),
+        "uncounted": sorted(item_id(item, str(root)) for item in uncounted_items(f)),
+    }
+
+
 def _js_decided(f: Any, language: str) -> Dict[str, Any]:
     """Where each JS/TS rule decided a function (3.23.1, _js_rule_decided)."""
     decided = (getattr(f, "semantic_coverage", None) or {}).get("decided")
@@ -258,6 +286,8 @@ def scan_snapshot(
         for f in files:
             rel = short_path(f.file_path, str(root))
             inventory[rel] = _inventory_entry(f, language, is_parse_error(f))
+            if language == "python" and not is_parse_error(f):
+                inventory[rel]["score"] = _score_entry(f, root)
             if decided:
                 inventory[rel].update(_js_decided(f, language))
             hidden = _suppression_entry(f)
@@ -278,6 +308,7 @@ def scan_snapshot(
             "version": header["version"],
             "engine": header["engine"],
             "channels": header["measurement"],
+            "weights": dict(outcome.config.get_weights()),
         },
         "environment": _environment(root),
         "tests": _test_files(root),
@@ -351,6 +382,11 @@ def _holding_names(spans: Dict[str, List[List[Any]]], lines: Set[int]) -> Dict[s
 
 def _check_shape(snap: Any) -> None:
     """Schema, keys, self_digest, not truncated, field types; ProveInputError otherwise."""
+    if isinstance(snap, dict) and snap.get("schema") == _OLD_SNAPSHOT_SCHEMA:
+        raise ProveInputError(
+            f"an {_OLD_SNAPSHOT_SCHEMA} snapshot is from before 3.25.0 and cannot be checked: "
+            "take the snapshot again with this version, from the code before the fix"
+        )
     if not isinstance(snap, dict) or snap.get("schema") != SNAPSHOT_SCHEMA:
         raise ProveInputError(f"not an {SNAPSHOT_SCHEMA} snapshot")
     if set(snap) != _SNAPSHOT_KEYS:
@@ -372,8 +408,13 @@ def _fields_used(snap: Dict[str, Any]) -> bool:
         isinstance(v, dict) and _suppression_entry_shape(v) for v in snap["suppressions"].values()
     )
     tests = all(isinstance(v, str) for v in snap["tests"].values())
+    measurement = snap["measurement"]
     return (
-        inventory and hidden and tests and isinstance(snap["measurement"].get("fingerprint"), str)
+        inventory
+        and hidden
+        and tests
+        and isinstance(measurement.get("fingerprint"), str)
+        and weights_shape(measurement.get("weights"))
     )
 
 
@@ -383,6 +424,7 @@ def _inventory_entry_shape(v: Any) -> bool:
         "decided": _decided_shape,
         "definitions": _definitions_shape,
         "interfaces": _names_shape,
+        "score": score_shape,
     }
     return (
         isinstance(v, dict)
@@ -490,6 +532,11 @@ def load_snapshot(path: Path) -> Dict[str, Any]:
     ids = [r["id"] for r in snap["items"]]
     if len(set(ids)) != len(ids):
         raise ProveInputError("the snapshot has two items with one id")
+    problems = contradictions(snap)
+    if problems:
+        rel, problem = problems[0]
+        more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+        raise ProveInputError(f"the snapshot does not add up: {rel}: {problem}{more}")
     return snap
 
 
@@ -779,6 +826,20 @@ def _receipt_item(rec, state: str, reason: str, after) -> Dict[str, Any]:
     return item
 
 
+def _origin(root: Path, config_path: Optional[Path], config_resolved: bool) -> Origin:
+    """The original files, analyzed with the configuration of the re-scan."""
+    from slop_detector.service.scan import ScanRequest, WritePolicy, detector_for
+
+    request = ScanRequest(
+        target=root,
+        mode="project",
+        config_path=config_path,
+        config_resolved=config_resolved,
+        writes=WritePolicy.READ_ONLY,
+    )
+    return Origin(root, detector_for(request))
+
+
 def _names_reader(root: Path):
     """The names of a re-scanned file, read once per file and digest in one prove."""
     read: Dict[Tuple[str, str], Any] = {}
@@ -925,10 +986,18 @@ def prove_scan(
         raise ProveInputError("the snapshot is of another project (no analyzed file in common)")
     changes = _comparable(before, after)
     read_now = _names_reader(root)
+    origin = _origin(root, config_path, config_resolved)
     items = {}
     for rec in before["items"]:
         state, reason = _item_state(rec, before, after, root, changes, read_now)
+        seen = None
+        if state == "FIXED_CANDIDATE":
+            seen = origin.state(rec, before["inventory"][rec["file"]]["sha256"])
+            if seen == NOT_IN_ORIGINAL:
+                state, reason, seen = "HOLD", NOT_IN_ORIGINAL, None
         items[rec["id"]] = _receipt_item(rec, state, reason, after)
+        if seen is not None:
+            items[rec["id"]]["origin"] = seen
     count_before = Counter(r["semantic_key"] for r in before["items"])
     count_after = Counter(r["semantic_key"] for r in after["items"])
     sample = {r["semantic_key"]: r for r in after["items"]}

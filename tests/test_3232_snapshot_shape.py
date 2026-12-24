@@ -69,7 +69,17 @@ def test_the_snapshot_file_has_only_the_keys_prove_reads(written):
     assert [item["file"] for item in snapshot["items"]] == ["web/a.js"]  # the case intended
     assert set(inventory["web/a.js"]) == ENTRY | {"symbols"}
     assert set(inventory["web/b.js"]) == ENTRY  # no finding: no names
-    assert set(inventory["app/c.py"]) == ENTRY
+    # the score of a Python file and what it is computed again from (service.score_check)
+    assert set(inventory["app/c.py"]) == ENTRY | {"score"}
+    metrics = {"value", "ldr", "inflation", "ddc"}
+    assert set(inventory["app/c.py"]["score"]) == metrics | {"skipped", "uncounted"}
+    assert set(snapshot["measurement"]) == {
+        "fingerprint",
+        "version",
+        "engine",
+        "channels",
+        "weights",
+    }
 
 
 @needs_js

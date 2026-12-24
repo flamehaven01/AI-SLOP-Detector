@@ -331,6 +331,21 @@ def _pattern_items(f: Any) -> List[Item]:
     ]
 
 
+def file_items(f: Any) -> List[Item]:
+    """Every item of one file result: its findings, then its candidates."""
+    return _pattern_items(f) + _candidate_items(f)
+
+
+def uncounted_items(f: Any) -> List[Item]:
+    """The findings of a Python result that add nothing to its score penalty
+    (core_scoring.scored_issues)."""
+    from slop_detector.core_scoring import scored_issues
+
+    issues = _issues(f)
+    scored = {id(issue) for issue in scored_issues(issues)}
+    return [item for item, issue in zip(_pattern_items(f), issues) if id(issue) not in scored]
+
+
 def _promise(claim: Any) -> Optional[Dict[str, Any]]:
     if claim is None:
         return None

@@ -73,7 +73,7 @@ _TOOLS = {
         "evidence excerpts; agent: locators and the preconditions to fix)."
     ),
     "slop_snapshot": (
-        "Before a fix: record the project's state (ai-slop-proof-snapshot/1) in `output`. "
+        "Before a fix: record the project's state (ai-slop-proof-snapshot/2) in `output`. "
         "With `config_path` it scans with that file (SLOP_CONFIG still wins); pass the same "
         "one to slop_prove."
     ),

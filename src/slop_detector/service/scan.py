@@ -137,6 +137,13 @@ def _config_path(request: ScanRequest, target: Path, project: bool) -> Optional[
     return None
 
 
+def detector_for(request: ScanRequest) -> SlopDetector:
+    """The detector a project scan of `request` uses, for analyzing one more source with it."""
+    config_path = _config_path(request, Path(request.target), project=True)
+    read_only = request.writes is WritePolicy.READ_ONLY
+    return ScanService._build_detector(request, config_path, read_only)
+
+
 def _deliver_quietly(on_event: Optional[ScanObserver], event: ScanEvent) -> None:
     """A terminal event: the scan is over, so a UI error here is only logged."""
     if on_event is None:

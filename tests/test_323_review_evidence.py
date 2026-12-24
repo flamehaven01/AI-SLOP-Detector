@@ -36,7 +36,10 @@ BEFORE: Dict[str, Any] = {
     "items": [{"id": i} for i in ITEMS],
     "inventory": {},
     "excluded": [],
-    "measurement": {"fingerprint": "f" * 64},
+    "measurement": {
+        "fingerprint": "f" * 64,
+        "weights": {"ldr": 0.4, "inflation": 0.3, "ddc": 0.2, "purity": 0.1},
+    },
     "environment": {},
     "tests": {},
     "suppressions": {},

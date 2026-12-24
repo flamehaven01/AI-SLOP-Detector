@@ -25,6 +25,7 @@ from typing import Dict, List, Optional
 import pytest
 
 from slop_detector.cli import main
+from slop_detector.service.score_check import recomputed_score
 
 FILES = {
     "pyproject.toml": '[project]\nname = "demo"\nversion = "0.1"\ndependencies = []\n',
@@ -458,6 +459,10 @@ def test_b9_a_vanished_item_of_an_unchanged_file_is_not_fixed(proj):
         line=1,
     )
     snap["items"].append(planted)
+    # with a score that fits the planted item: one that does not is refused (3.25)
+    score = snap["inventory"]["app/report.py"]["score"]
+    here = [r for r in snap["items"] if r["file"] == "app/report.py" and r["kind"] == "FINDING"]
+    score["value"] = recomputed_score(score, snap["measurement"]["weights"], here)
     before.write_text(json.dumps(_redigest(snap)), encoding="utf-8")
     receipt = _prove(proj, before)
     found = [i for i in receipt["items"] if i["id"] == "Fdeadbeef0001"]
