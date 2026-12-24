@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from math import exp, log
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.metrics.hallucination_deps import namespace_import_names
@@ -32,24 +32,31 @@ def scored_usage_ratio(ddc: Any) -> float:
     return float(ddc.usage_ratio if scored is None else scored)
 
 
+def _weighted_losses(
+    weights: Mapping[str, float], ldr: Any, inflation_normalized: float, ddc: Any, purity: float
+) -> Tuple[float, float, float, float]:
+    """What LDR, inflation, DDC and purity each take from the score, as a weighted log loss.
+    A dimension at 0 counts as 1e-4: the logarithm of 0 does not exist."""
+    return (
+        -weights["ldr"] * log(max(1e-4, ldr.ldr_score)),
+        -weights["inflation"] * log(max(1e-4, 1.0 - inflation_normalized)),
+        -weights["ddc"] * log(max(1e-4, scored_usage_ratio(ddc))),
+        -weights["purity"] * log(max(1e-4, purity)),
+    )
+
+
+def _total_weight(weights: Mapping[str, float]) -> float:
+    return weights["ldr"] + weights["inflation"] + weights["ddc"] + weights["purity"]
+
+
 def compute_gqg(
     weights: Mapping[str, float], ldr: Any, inflation_normalized: float, ddc: Any, purity: float
 ) -> float:
     """Return the weighted geometric quality gate for the four score dimensions."""
-    w_ldr = weights.get("ldr", 0.40)
-    w_inf = weights.get("inflation", 0.30)
-    w_ddc = weights.get("ddc", 0.20)
-    w_pur = weights.get("purity", 0.10)
-    total_w = w_ldr + w_inf + w_ddc + w_pur
-    return exp(
-        (
-            w_ldr * log(max(1e-4, ldr.ldr_score))
-            + w_inf * log(max(1e-4, 1.0 - inflation_normalized))
-            + w_ddc * log(max(1e-4, scored_usage_ratio(ddc)))
-            + w_pur * log(max(1e-4, purity))
-        )
-        / total_w
+    ldr_loss, inf_loss, ddc_loss, pur_loss = _weighted_losses(
+        weights, ldr, inflation_normalized, ddc, purity
     )
+    return exp(-(ldr_loss + inf_loss + ddc_loss + pur_loss) / _total_weight(weights))
 
 
 def build_metric_warnings(
@@ -175,16 +182,10 @@ def compute_deficit_breakdown(
     deficit_score: float,
 ) -> Dict[str, float]:
     """Attribute a geometric deficit to score dimensions by log-loss share."""
-    w_ldr = weights.get("ldr", 0.40)
-    w_inf = weights.get("inflation", 0.30)
-    w_ddc = weights.get("ddc", 0.20)
-    w_pur = weights.get("purity", 0.10)
-    total_w = w_ldr + w_inf + w_ddc + w_pur
-
-    ldr_loss = -w_ldr * log(max(1e-4, ldr.ldr_score))
-    inf_loss = -w_inf * log(max(1e-4, 1.0 - inflation_normalized))
-    ddc_loss = -w_ddc * log(max(1e-4, scored_usage_ratio(ddc)))
-    pur_loss = -w_pur * log(max(1e-4, purity))
+    total_w = _total_weight(weights)
+    ldr_loss, inf_loss, ddc_loss, pur_loss = _weighted_losses(
+        weights, ldr, inflation_normalized, ddc, purity
+    )
     total_loss = (ldr_loss + inf_loss + ddc_loss + pur_loss) / total_w
 
     if total_loss > 1e-9:

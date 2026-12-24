@@ -289,6 +289,7 @@ when a project config removes that entry.
 
 `w_ldr + w_inflation + w_ddc + w_purity = 1.00`.
 `total_w` normalises the geometric mean, so weights need not sum to any fixed value.
+At least one has to be above 0: a config that sets all four to 0 is refused.
 These are the `DEFAULT_CONFIG` canonical fallback values. Domain profiles are
 shipped configuration defaults; they are not evidence that one global weight
 set has been externally validated. The `--self-calibrate` report is advisory and

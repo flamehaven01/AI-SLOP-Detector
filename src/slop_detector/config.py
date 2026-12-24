@@ -3,6 +3,7 @@
 import logging as _logging
 import os
 from copy import deepcopy
+from math import isfinite
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, cast
 
@@ -156,6 +157,8 @@ _SCHEMA: Tuple[Any, ...] = (
 
 
 def _range_problem(value: float, lo: Optional[float], hi: Optional[float]) -> Optional[str]:
+    if isinstance(value, float) and not isfinite(value):  # NaN is neither below nor above a bound
+        return "Input should be a finite number"
     if lo is not None and value < lo:
         return f"Input should be greater than or equal to {lo:g}"
     if hi is not None and value > hi:
@@ -212,6 +215,13 @@ def _check(value: Any, spec: Tuple[Any, ...], path: Tuple[Any, ...], out: List[s
         out.append(f"{where}: {problem}")
 
 
+def _no_weight(weights: Any) -> bool:
+    """Every weight is set to 0; one left out keeps its default, which is above 0."""
+    return isinstance(weights, dict) and all(
+        weights.get(name) == 0 for name in ("ldr", "inflation", "ddc", "purity")
+    )
+
+
 def _validate_yaml_config(raw: Any, source: str) -> None:
     """Reject a config whose consumed keys have the wrong type, range or shape.
 
@@ -222,6 +232,8 @@ def _validate_yaml_config(raw: Any, source: str) -> None:
         raise ConfigError(f"{source}: the top level must be a mapping of settings")
     problems: List[str] = []
     _check(raw, _SCHEMA, (), problems)
+    if not problems and _no_weight(raw.get("weights")):
+        problems.append("weights: at least one weight should be above 0, or there is no score")
     if problems:
         raise ConfigError(
             f"{source}: invalid configuration\n" + "\n".join(f"  - {p}" for p in problems)
@@ -458,7 +470,8 @@ class Config:
 
     def get_weights(self) -> Dict[str, float]:
         """Get metric weights for slop score calculation."""
-        return self.get("weights", {"ldr": 0.40, "inflation": 0.30, "ddc": 0.20, "purity": 0.10})
+        weights: Dict[str, float] = self.config["weights"]  # the defaults, a config merged in
+        return weights
 
     def use_radon(self) -> bool:
         """Check if radon should be used for complexity."""
