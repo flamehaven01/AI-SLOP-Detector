@@ -137,6 +137,14 @@ Jargon is counted only in prose: comments, docstrings, and string literals.
 Code tokens (identifiers, import paths), a leading license notice, dict keys,
 and argparse `help` / `description` / `epilog` / `usage` text are not claims.
 
+Since 3.25.0 a negated word is not a claim either ("not robust", "no robust way"):
+a negation counts when it stands before the word in the same clause, on the same line
+of the same comment or string. "Not only robust" and "not the fastest, but robust"
+still claim. A negation on the line above, or one that denies something else in the
+clause ("cannot fail because it is robust"), is not told apart. A docstring counts
+however many lines it takes; until 3.24.2 one written on a single line was skipped,
+like the quoted entries of a word table, which are still not claims.
+
 ### Complexity Modifier Behaviour
 
 | avg_complexity | modifier | Effect                                    |

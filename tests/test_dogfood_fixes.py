@@ -111,7 +111,10 @@ def test_argparse_help_and_description_are_not_claims(root):
         ('import logging\nlogging.info("production-ready service")\n', "production-ready"),
         ('message = "a scalable service"\n', "scalable"),
         ('CONFIG = {"summary": "a scalable service"}\n', "scalable"),
-        ('import argparse\nargparse.ArgumentParser().error("not scalable")\n', "scalable"),
+        (
+            'import argparse\nargparse.ArgumentParser().error("needs a scalable service")\n',
+            "scalable",
+        ),
     ],
     ids=[
         "comment",

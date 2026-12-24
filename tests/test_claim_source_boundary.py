@@ -105,8 +105,8 @@ def test_multiline_docstring_and_message_claims_are_still_detected(root):
     assert "production-ready" in words and "robust" in words, words
 
 
-def test_one_line_docstring_coverage_is_unchanged_in_p1_4(root):
-    """Deferred, not fixed here: a one-line docstring is still skipped by the scan."""
+def test_a_one_line_docstring_is_scanned(root):
+    """Skipped until 3.24.2, when the same sentence on three lines counted."""
     path = _write(
         root,
         '''
@@ -115,7 +115,7 @@ def test_one_line_docstring_coverage_is_unchanged_in_p1_4(root):
             return x
         ''',
     )
-    assert "production-ready" not in _jargon_words(path)
+    assert "production-ready" in _jargon_words(path)
 
 
 def test_file_without_a_jargon_candidate_is_not_tokenized(root, monkeypatch):

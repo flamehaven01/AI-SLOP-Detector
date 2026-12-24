@@ -107,7 +107,7 @@ _RELATION = re.compile(
     r"\b(?:in parallel|concurrently|simultaneously) (?:with|by)\b|\bmultiple (?:processes|threads|workers)\b",
     re.I,
 )
-_NEGATION = re.compile(r"\b(?:never|not|no|without|cannot|instead of)\b|n't\b", re.I)
+NEGATION = re.compile(r"\b(?:never|not|no|without|cannot|instead of)\b|n't\b", re.I)
 _ELSEWHERE = re.compile(
     r"\b(?:delegat\w* to|relies on|handled by|provided by|done by|left to)\b"
     r"|\bthe (?:client|server|session|api|library|backend|framework|caller)'?s? (?:paginat|retr|cach|validat)"
@@ -136,7 +136,7 @@ def _excluded(sentence: str, match: "re.Match[str]") -> Optional[str]:
         return "test_description"
     if _PREDICATE.search(sentence):
         return "predicate_about_mechanism"
-    if _NEGATION.search(before) or _NEGATION.search(match.group(0)):
+    if NEGATION.search(before) or NEGATION.search(match.group(0)):
         return "negated"
     if _ELSEWHERE.search(sentence) or _RELATION.search(sentence):
         return "attributed_elsewhere"

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from slop_detector.ast_index import walk_nodes
+from slop_detector.claims import NEGATION
+from slop_detector.metrics.ldr import docstring_line_numbers
 from slop_detector.models import InflationResult
 
 logger = logging.getLogger(__name__)
@@ -157,6 +159,18 @@ def _in_prose(spans: Optional[Spans], row: int, start: int, end: int) -> bool:
     if spans is None:
         return True
     return any(first <= start and end <= last for first, last in spans.get(row, ()))
+
+
+_CLAUSE_END = re.compile(r"[.,;:!?()]|\bbut\b", re.I)
+_NOT_ONLY = re.compile(r"\bnot (?:only|just|merely|simply)\b", re.I)
+
+
+def _is_negated(line: str, start: int, spans: Optional[Spans], row: int) -> bool:
+    """Whether the word at `start` is denied: a negation before it in the same clause of
+    the same comment or string, on the same line ("not robust", not "not only robust")."""
+    first = max((a for a, b in (spans or {}).get(row, ()) if a <= start < b), default=0)
+    clause = _CLAUSE_END.split(line[first:start])[-1]
+    return NEGATION.search(_NOT_ONLY.sub("", clause)) is not None
 
 
 # Decorators that are structural evidence of caching (and justify quality jargon).
@@ -314,6 +328,7 @@ class InflationCalculator:
         justified_jargon = []
         jargon_details = []
         func_scopes = self._build_function_scopes(tree, lines)
+        docstrings = docstring_line_numbers(tree)
         # Tokenized at most once per file, and only once a jargon candidate is
         # found: most files have none, and tokenizing them dominated the cost.
         prose: Optional[Spans] = None
@@ -322,7 +337,7 @@ class InflationCalculator:
         tokenized = False
 
         for line_idx, line in enumerate(lines, 1):
-            if self._is_data_literal_entry(line):
+            if line_idx not in docstrings and self._is_data_literal_entry(line):
                 continue
             line_lower = line.lower()
             for category, word, lowered, pattern in _WORD_PATTERNS:
@@ -338,6 +353,8 @@ class InflationCalculator:
                         continue  # import path, attribute, or identifier: code, not a claim
                     if metadata and _in_prose(metadata, line_idx, match.start(), match.end()):
                         continue  # dict key or CLI help text: metadata, not a claim
+                    if _is_negated(line, match.start(), prose, line_idx):
+                        continue  # "not robust" claims nothing
                     jargon_found.append(word)
                     is_justified = self._is_jargon_justified_scoped(
                         category, line_idx, func_scopes, justifiers
