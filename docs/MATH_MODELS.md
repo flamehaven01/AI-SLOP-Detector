@@ -41,11 +41,16 @@ ldr_score = logic_lines / total_lines        (if total_lines > 0, else 0.0)
 Where:
 - `total_lines` = source lines that are not blank, not comments, and not
   docstrings (comments and docstrings are excluded from both counts)
-- `logic_lines` = `total_lines` minus empty lines: any `pass`, `...`, or
-  `raise NotImplementedError` line, and every line of an empty function. A
-  function is empty when its body, after an optional leading docstring, is only
-  `pass`, `...`, or a bare `return` / `return None`. A body that calls something
-  is implementation, not a stub.
+- `logic_lines` = `total_lines` minus empty lines: every line of a `pass`, `...` or
+  `raise NotImplementedError(...)` statement that shares no line with other code,
+  and every line of an empty function. A function is empty when its body, after an
+  optional leading docstring, is only `pass`, `...`, a bare `return` / `return None`,
+  or a name set to `None` and returned (`x = None; return x`). A body that calls
+  something is implementation, not a stub.
+
+Since 3.25.0 these are statements of the syntax tree. Until 3.24.2 they were found by
+the text of the line, so `pass` inside a multi-line string counted as empty, `pass  # why`
+counted as logic, and only the first line of a multi-line `raise` was empty.
 
 ### Grade Table
 

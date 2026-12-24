@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-import re
 from typing import Iterator, Mapping
 
 from slop_detector.ast_index import walk_nodes
@@ -29,7 +28,8 @@ def _is_ellipsis_stmt(node: ast.AST) -> bool:
 
 
 def is_empty_function(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Whether a function is empty: only a docstring, pass, ..., or return None.
+    """Whether a function is empty: only a docstring, pass, ..., or return None, also by
+    way of a name (`x = None; return x`).
 
     Only the leading docstring and `...` are dropped as non-statements; any other
     expression statement (a call such as `register(x)`) is implementation.
@@ -50,7 +50,45 @@ def is_empty_function(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool
             if isinstance(stmt.value, ast.Constant) and stmt.value.value is None:
                 return True
 
-    return False
+    return len(body) == 2 and _returns_name_set_to_none(body[0], body[1])
+
+
+def _returns_name_set_to_none(first: ast.stmt, last: ast.stmt) -> bool:
+    if not isinstance(first, (ast.Assign, ast.AnnAssign)) or not isinstance(last, ast.Return):
+        return False
+    targets = first.targets if isinstance(first, ast.Assign) else [first.target]
+    return (
+        len(targets) == 1
+        and isinstance(targets[0], ast.Name)
+        and isinstance(last.value, ast.Name)
+        and last.value.id == targets[0].id
+        and isinstance(first.value, ast.Constant)
+        and first.value.value is None
+    )
+
+
+def _raises_not_implemented(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Raise):
+        return False
+    raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+    return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
+
+
+def placeholder_line_numbers(tree: ast.AST, lines: list[str]) -> set[int]:
+    """Lines of the `pass`, `...` and `raise NotImplementedError` statements that share no
+    line with other code (`if x: pass` is code; a comment beside the statement is not)."""
+    rows: set[int] = set()
+    for node in walk_nodes(tree):
+        if isinstance(node, ast.stmt) and (
+            isinstance(node, ast.Pass) or _is_ellipsis_stmt(node) or _raises_not_implemented(node)
+        ):
+            end = node.end_lineno or node.lineno
+            before = lines[node.lineno - 1][: node.col_offset]  # blank, or there is code
+            after = lines[end - 1].encode("utf-8")[node.end_col_offset or 0 :].decode("utf-8")
+            after = after.strip().lstrip(";").lstrip()
+            if not before.strip() and (not after or after.startswith("#")):
+                rows.update(range(node.lineno, end + 1))
+    return rows
 
 
 def _is_declaration_body(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -58,11 +96,7 @@ def _is_declaration_body(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> b
     if is_empty_function(func_node):
         return True
     body = [node for node in func_node.body if not _is_docstring_stmt(node)]
-    if len(body) != 1 or not isinstance(body[0], ast.Raise):
-        return False
-    raised = body[0].exc
-    raised = raised.func if isinstance(raised, ast.Call) else raised
-    return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
+    return len(body) == 1 and _raises_not_implemented(body[0])
 
 
 def _module_statements(body: list[ast.stmt], top: bool = True) -> Iterator[tuple[ast.stmt, bool]]:
@@ -216,17 +250,9 @@ def docstring_line_numbers(tree: ast.AST) -> set[int]:
 class LDRCalculator:
     """Calculate Logic Density Ratio with smart exception handling."""
 
-    # Only code lines reach these: comment-only lines are skipped before matching.
-    EMPTY_PATTERNS = [
-        r"^\s*pass\s*$",
-        r"^\s*\.\.\.\s*$",
-        r"^\s*raise\s+NotImplementedError",
-    ]
-
     def __init__(self, config):
         """Initialize with config."""
         self.config = config
-        self.compiled_patterns = [re.compile(p) for p in self.EMPTY_PATTERNS]
 
     def calculate(self, file_path: str, content: str, tree: ast.AST) -> LDRResult:
         """Calculate LDR with improved empty function detection."""
@@ -277,6 +303,7 @@ class LDRCalculator:
 
         # Use enumerate to get 1-based line numbers matching AST
         lines = content.split("\n")
+        empty_rows = empty_func_lines | placeholder_line_numbers(tree, lines)
         for i, line in enumerate(lines, 1):
             stripped = line.strip()
 
@@ -286,11 +313,7 @@ class LDRCalculator:
 
             total_lines += 1
 
-            # Check if it's an empty pattern OR inside an empty function
-            is_empty_pattern = any(pattern.match(stripped) for pattern in self.compiled_patterns)
-            is_inside_empty_func = i in empty_func_lines
-
-            if is_empty_pattern or is_inside_empty_func:
+            if i in empty_rows:
                 # An empty line; of these, some only declare.
                 if is_type_stub or i in declared:
                     declaration_lines += 1
