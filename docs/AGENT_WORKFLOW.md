@@ -211,7 +211,7 @@ Best when:
 - Prefer `--format json` or `--json` for machine consumption.
 - Treat `confidence` as prioritization guidance, not permission for blind
   deletion.
-- Respect the boundary between scoring and governance.
+- A score is not a verdict: use `--ci-mode` for a gate and `prove` for a fix.
 - Re-run after modifications instead of assuming the first diagnosis remains
   correct.
 - Do not infer that `clean` means “complete” or “safe”; it only means the

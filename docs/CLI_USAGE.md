@@ -21,8 +21,9 @@ slop-detector sweep unused-deps <target>
 slop-detector sweep stale-suppressions <target>
 slop-detector sweep boundary-violations <target>
 
-# Artifact integrity.
-slop-detector verify-governance <project-or-record>
+# Check a fix.
+slop-detector snapshot <target> -o before.json
+slop-detector prove <target> --before before.json
 ```
 
 Compatible forms remain available: `slop-detector <path>`, `slop-detector --project <directory>`, `audit`, `health`, and direct cleanup family commands. New automation should prefer the canonical forms above.
@@ -148,7 +149,7 @@ and it wins over the project's `.slopconfig.yaml`. Use the same config for both.
 
 A finding that disappears because of a suppression, a disabled rule, an excluded or unparsable file or a deleted function is held, not counted as fixed.
 
-`--fix` is deprecated (3.19): its line edits are never verified, and since 3.20 only the `js_push` and `csharp_length` patchers remain. `--gate` (use `--ci-mode`), `--governance` and `--emit-calibration-yaml` are deprecated too (3.20); they still run and print a notice to stderr. Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
+`--fix` is deprecated (3.19): its line edits are never verified, and since 3.20 only the `js_push` and `csharp_length` patchers remain. `--gate` (use `--ci-mode`) and `--emit-calibration-yaml` are deprecated too (3.20); they still run and print a notice to stderr. `--governance` and `verify-governance` were removed in 3.25.0 ([GOVERNANCE.md](GOVERNANCE.md)). Cleanup confidence and a dry-run result are review evidence, not autonomous authorization to modify code. Use inline suppressions or `.slopconfig.yaml` only with an explanation that can be reviewed later.
 
 ## History And Calibration
 
@@ -165,15 +166,14 @@ slop-detector . --self-calibrate --json
 
 History is local, and scans never run calibration. Every analyzed language is recorded; LDR, inflation and DDC are stored only when measured. The report (Calibration v2) uses only rows of the scanned project root that were measured the same way (detector, engine, configuration and parser); rows written before v3.10 are not evidence. It reads history without writing it, shows each rule's evidence (warnings resolved, unchanged warnings, plain suppressions, `fp:` declarations), and an `ok` status means the best candidate passed the gap test on this history's own labels, not that detection accuracy was validated (`externally_validated: not_tested`). `--apply-calibration` is disabled: it writes nothing and exits 2. The first 3.16.2 run on an older history database keeps a copy (`history.pre-v7.db`) before upgrading it; see [HISTORY_TRACKING.md](HISTORY_TRACKING.md) and [SELF_CALIBRATION.md](SELF_CALIBRATION.md).
 
-## CI And Governance
+## CI
 
 ```bash
 slop-detector scan . --ci-mode soft --ci-report --output slop-report.md
 slop-detector scan . --ci-mode hard
-slop-detector verify-governance ./.cr-ep
 ```
 
-`--ci-mode` keeps the normal scan report (text, `--json`, or `--output`) and adds the gate's exit code. `--ci-report` replaces the scan report with the gate report, written to `--output` when given and otherwise printed to stdout; it does not publish a pull-request comment. Governance verification checks a generated artifact record; it is not a general compliance certification. See [CI_CD.md](CI_CD.md) and [GOVERNANCE.md](GOVERNANCE.md).
+`--ci-mode` keeps the normal scan report (text, `--json`, or `--output`) and adds the gate's exit code. `--ci-report` replaces the scan report with the gate report, written to `--output` when given and otherwise printed to stdout; it does not publish a pull-request comment. A gate verdict is not a compliance certification. See [CI_CD.md](CI_CD.md).
 
 ## Node And Local Observability
 

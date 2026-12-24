@@ -971,7 +971,6 @@ def test_read_only_suppresses_all_persistent_observability(tmp_path):
     "conflicting_args",
     [
         ["--fix"],
-        ["--governance"],
         ["--emit-calibration-yaml"],
         ["--output", "report.json"],
         ["--ci-mode", "soft"],

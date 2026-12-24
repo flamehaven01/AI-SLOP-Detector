@@ -67,5 +67,5 @@ The normal scan path records local history unless `--no-history` is passed. Scan
 ## Related
 
 - [CONFIGURATION.md](CONFIGURATION.md)
-- [GOVERNANCE.md](GOVERNANCE.md)
+- [AI_WORK_ORDER.md](AI_WORK_ORDER.md)
 - [VALIDATION.md](VALIDATION.md)

@@ -237,15 +237,6 @@ ruff check src tests
 python -m build
 ```
 
-Governance verification is a separate enforcement gate:
-
-```bash
-slop-detector verify-governance <artifact>
-```
-
-See [docs/GOVERNANCE.md](GOVERNANCE.md) for the artifact contract and
-policy checks.
-
 Operational review commands live on the same CLI entry point:
 
 ```bash
@@ -613,7 +604,7 @@ Adds a persistent JSON-first review loop inside Claude Code:
 | `slop-detector pulse . --format json` | Health summary plus hotspot prioritization |
 | `slop-detector sweep <family> . --format json` | Cleanup planning for dead code, duplication, deps, stale suppressions, or boundaries |
 | `slop-detector scan . --format json` | Full baseline analysis when the agent needs the complete core report |
-| `slop-detector verify-governance <artifact>` | Governance artifact verification kept separate from score output |
+| `slop-detector snapshot .` / `slop-detector prove .` | The state before a fix, and the check after it |
 
 Recommended use:
 
@@ -923,7 +914,7 @@ Real-time inline diagnostics, debounced lint-on-type, ML score and purity signal
 | Show Pulse Dashboard | Webview: project health + priority hotspots |
 | Show Changed-Code Review | Webview: diff-aware review, new-vs-inherited slop |
 | Auto-Fix Detected Issues | Deprecated (`--fix`): unverified line edits, or a dry-run preview; for a checked fix use snapshot / prove |
-| Show Gate Decision (SNP) | PASS/HALT with sr9/di2/jsd/ove metrics |
+| Show Gate Decision | PASS, WARN or FAIL of the active file, from the gate CI uses (`--ci-mode hard`) |
 | Run Cross-File Analysis | Dependency + clone graph across project |
 | Show File History | Per-file deficit score trend |
 | Show History Trends | 7-day project-wide daily trend table |

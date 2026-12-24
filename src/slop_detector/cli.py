@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import logging
 import sys
 import time
@@ -195,12 +194,6 @@ def _run_self_calibration(*args, **kwargs):
     return _impl(*args, **kwargs)
 
 
-def _run_verify_governance(*args, **kwargs):
-    from slop_detector.cli_commands import _run_verify_governance as _impl
-
-    return _impl(*args, **kwargs)
-
-
 def _show_file_history(*args, **kwargs):
     from slop_detector.cli_commands import _show_file_history as _impl
 
@@ -259,7 +252,7 @@ def _evaluate_ci_gate(args, result):
 
 
 def _run_optional_features(args, result) -> None:
-    """Run optional post-output features (gate, fix, js, cross-file, governance)."""
+    """Run optional post-output features (gate, fix, js, cross-file)."""
     from slop_detector.cli_handlers import run_optional_features as _impl
 
     _impl(args, result)
@@ -289,7 +282,6 @@ def write_capable_options(args) -> dict:
         "--report-dir": bool(getattr(args, "report_dir", None)),
         "--fix": bool(getattr(args, "fix", False)),
         "--dry-run": bool(getattr(args, "dry_run", False)),
-        "--governance": bool(getattr(args, "governance", False)),
         "--emit-calibration-yaml": bool(getattr(args, "emit_calibration_yaml", False)),
         "--show-history": bool(getattr(args, "show_history", False)),
         "--history-trends": bool(getattr(args, "history_trends", False)),
@@ -375,19 +367,14 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         from slop_detector.mcp.server import run_stdio_server
 
         return run_stdio_server(argv_list[1:])
-    if argv_list and argv_list[0] == "verify-governance":
-        verify_parser = argparse.ArgumentParser(
-            prog="slop-detector verify-governance",
-            description="Verify governance artifacts",
+    if argv_list and (argv_list[0] == "verify-governance" or "--governance" in argv_list):
+        print(
+            "[!] verify-governance and --governance were removed in 3.25.0. Record the state "
+            "with `slop-detector snapshot` and check a change against it with `slop-detector "
+            "prove`; for a CI verdict use --ci-mode.",
+            file=sys.stderr,
         )
-        verify_parser.add_argument(
-            "target",
-            nargs="?",
-            default=".",
-            help="Project root or .cr-ep/governance_record.json path",
-        )
-        verify_args = verify_parser.parse_args(argv_list[1:])
-        return _run_verify_governance(verify_args.target)
+        return 2
     if argv_list and argv_list[0] == "scan":
         argv_list = argv_list[1:]
 

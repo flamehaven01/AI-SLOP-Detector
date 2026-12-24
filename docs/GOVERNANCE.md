@@ -1,77 +1,28 @@
-# Governance Verification
+# Governance Records
 
-This document defines the artifact contract and enforcement boundary for
-`slop-detector verify-governance`.
+`slop-detector --governance` and `slop-detector verify-governance` were removed
+in 3.25.0. Calling either prints where it went and exits `2`.
 
----
+They were meant to leave a record of a run that someone else could check
+later. The record carried a hash of itself and the number of findings, but not
+the findings or the score, so its result could not be computed again. `snapshot` and `prove` now
+do that job:
 
-## Purpose
-
-The governance layer is intentionally separate from the scoring model.
-
-- The scoring path computes deficits, topology, and hotspot ranking.
-- The governance path verifies that the record written for a run is intact and
-  policy-compliant.
-
-This separation keeps math changes from implicitly changing CI policy.
-
----
-
-## Artifact Contract
-
-The verification command reads:
-
-- `.cr-ep/governance_record.json`
-
-The record is written by a scan with `--governance`, which is deprecated since
-3.20 (it still runs and prints a notice to stderr). `verify-governance` itself
-is not deprecated. To check an agent's fix, use `snapshot` and `prove`
-([AI_WORK_ORDER.md](AI_WORK_ORDER.md)).
-
-It expects the record to contain:
-
-- `record_hash`
-- `counts.halt_count`
-- `trust_tier`
-- the durable session identity and comparability fields
-
-The hash is recomputed canonically from the record with volatile timestamps
-removed. A mismatch indicates tampering or record drift.
-
----
-
-## Enforcement Rules
-
-`slop-detector verify-governance` fails closed when any of the following is
-true:
-
-- the record cannot be read
-- `record_hash` is missing
-- the recomputed hash does not match the stored hash
-- `counts.halt_count > 0`
-- `trust_tier == "UNTRUSTED"`
-
-On success the command exits `0`. On failure it exits `1`.
-
----
-
-## Usage
+| The record was meant to | Now |
+|---|---|
+| show that it was not altered | `self_digest` of the snapshot |
+| say what was analyzed | the path and SHA-256 of every analyzed file, the findings, the detector and engine versions, the configuration fingerprint |
+| let the score be computed again | the score of each Python file, the values it came from and the weights; `prove` computes it again and refuses a snapshot that does not add up |
+| fail a build on a bad result | `--ci-mode hard` ([CI_CD.md](CI_CD.md)) |
 
 ```bash
-slop-detector verify-governance ./.cr-ep
+slop-detector snapshot . -o before.json
+# change the code
+slop-detector prove . --before before.json
 ```
 
-You can also point it directly at the record file:
+See [AI_WORK_ORDER.md](AI_WORK_ORDER.md) for the receipt and its limits. A
+snapshot does not say who made it, and none of this is a compliance
+certification.
 
-```bash
-slop-detector verify-governance .cr-ep/governance_record.json
-```
-
----
-
-## Relation To Mathematical Models
-
-The mathematical model documentation lives in [MATH_MODELS.md](MATH_MODELS.md).
-That document covers the scoring and snapshot audit boundary. This document
-covers the enforcement gate that consumes the record.
-
+An existing `.cr-ep/` folder is no longer read or written; it can be deleted.

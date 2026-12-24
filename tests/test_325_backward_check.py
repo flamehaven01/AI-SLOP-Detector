@@ -463,3 +463,20 @@ def test_both_formulas_give_one_score():
         }
         findings = [{"id": str(n), "severity": s} for n, s in enumerate(severities)]
         assert recomputed_score(entry, weights, findings) == pytest.approx(want, abs=1e-9), entry
+
+
+# -- 5. the governance commands it replaces ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["verify-governance"], ["verify-governance", "./.cr-ep"], ["--project", ".", "--governance"]],
+)
+def test_the_removed_commands_say_where_they_went(proj, monkeypatch, capsys, argv):
+    _write(proj, CLEAN)
+    monkeypatch.chdir(proj)
+    assert main(argv) == 2
+    out = capsys.readouterr()
+    assert out.out == "" and out.err.count("\n") == 1
+    assert "removed in 3.25.0" in out.err and "snapshot" in out.err and "prove" in out.err
+    assert not (proj / ".cr-ep").exists()

@@ -785,7 +785,7 @@ dataclasses).*
 
 ## 11. Snapshot Audit Boundary
 
-The repository keeps the scoring model and governance enforcement separate.
+The repository keeps the scoring model and enforcement separate.
 This section records the math that is safe to treat as part of the scoring
 surface and the boundary around it.
 
@@ -804,21 +804,28 @@ is_regression  = delta >= 10
 (`history.py`, `get_file_drift_summary` / `detect_regression`.) This is used
 for reporting and trend inspection only.
 
-### Governance record hash
+### Snapshot check
 
-The governance record is a reconstructable artifact, not a scoring input.
-The canonical hash is computed over the record with volatile timestamps
-removed:
+A snapshot (`slop-detector snapshot`) carries, for each Python file, the score
+and the values it came from. `prove` computes the score again before it judges
+anything:
 
 ```text
-canonical_record = JSON(record without generated_at_utc and record_hash)
-record_hash = SHA-256(canonical_record)
+body         = JSON(snapshot without self_digest), keys sorted
+self_digest  = SHA-256(body)
+score_i      = the deficit of section 4 from the recorded LDR, inflation, DDC,
+               weights and the severities of the recorded findings
+refused when   self_digest differs, or |score_i - recorded score_i| > 1e-6
 ```
+
+(`service/score_check.py`, a second copy of the formula that does not import
+the scorer; a test binds the two.) It shows that the numbers agree with each
+other, not that the scan found everything.
 
 ### Boundary rule
 
 - Scoring math may include deficit composition, deterministic topology, and
   hotspot prioritization.
-- Enforcement math may verify the governance record hash and policy fields.
+- `prove` may recompute a recorded score; it never changes one.
 - Enforcement may fail closed, but it does not feed back into the deficit
   score.

@@ -73,7 +73,8 @@ slop-detector review <target>
 slop-detector pulse <target>
 slop-detector sweep <family> <target>
 slop-detector explain <identifier>
-slop-detector verify-governance <target>
+slop-detector snapshot <target> -o before.json
+slop-detector prove <target> --before before.json
 ```
 
 Legacy forms such as `--project`, `audit`, `health`, or historical `/slop*`
@@ -218,7 +219,7 @@ The product is deterministic in its core scoring path, but the skill must still
 respect the difference between:
 - **measurement**
 - **action planning**
-- **governance**
+- **enforcement**
 
 Those are separate layers by design.
 
@@ -276,16 +277,16 @@ one to the work order, snapshot and prove).
 
 ---
 
-## Governance
+## Enforcement
 
-Governance enforcement is a separate surface:
+A build verdict is a separate surface:
 
 ```bash
-slop-detector verify-governance ./.cr-ep
+slop-detector scan . --ci-mode hard
 ```
 
-The skill should never treat review or cleanup scores as governance by
-themselves. Use the dedicated governance artifact path for that.
+The skill should never treat review or cleanup scores as a build verdict or an
+approval by themselves.
 
 ---
 
@@ -305,7 +306,7 @@ aliases. The modern recommendation is simpler:
 - `pulse` for prioritization
 - `sweep` for cleanup planning
 - `scan` for full baseline analysis
-- `verify-governance` for enforcement artifacts
+- `snapshot` and `prove` for checking a fix
 
 If you still expose custom slash commands in a host tool, map them to those
 canonical commands rather than documenting a separate behavior model.

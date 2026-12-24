@@ -1,6 +1,6 @@
 ---
 name: slop-detector
-description: Structural review skill for AI-SLOP Detector. Use when asked to review AI-assisted code, inspect changed-code risk, prioritize structural hotspots, plan cleanup, verify governance, or run JSON-first workflows. Prefer the canonical CLI surfaces: scan, review, pulse, sweep, explain and verify-governance. Treat review/pulse/sweep as the primary agent-facing surfaces; use scan for full baseline analysis. When you fix code, take `snapshot` before editing and `prove` after it (MCP: slop_snapshot, slop_prove): a finding that disappears is not proof of a fix, and REVIEWABLE is for a person to decide.
+description: Structural review skill for AI-SLOP Detector. Use when asked to review AI-assisted code, inspect changed-code risk, prioritize structural hotspots, plan cleanup, or run JSON-first workflows. Prefer the canonical CLI surfaces: scan, review, pulse, sweep, explain, snapshot and prove. Treat review/pulse/sweep as the primary agent-facing surfaces; use scan for full baseline analysis. When you fix code, take `snapshot` before editing and `prove` after it (MCP: slop_snapshot, slop_prove): a finding that disappears is not proof of a fix, and REVIEWABLE is for a person to decide.
 ---
 
 # AI-SLOP Detector Skill
@@ -126,13 +126,14 @@ slop-detector explain empty_except --format json
 
 Use when you need mitigation guidance for a pattern or finding.
 
-### `verify-governance`
+### `snapshot` and `prove`
 
 ```bash
-slop-detector verify-governance ./.cr-ep
+slop-detector snapshot . -o before.json   # before editing
+slop-detector prove . --before before.json
 ```
 
-Use when governance artifacts, not score output, are the enforcement boundary.
+Use around every fix. A snapshot from before 3.25.0 is refused: take it again.
 
 ### `mcp`
 
@@ -276,7 +277,7 @@ product surfaces:
 - `pulse`
 - `sweep`
 - `explain`
-- `verify-governance`
+- `snapshot` / `prove`
 
 If a host environment adds slash aliases, they should delegate to those canonical
 commands rather than documenting a separate behavior model.

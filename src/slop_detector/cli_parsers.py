@@ -19,7 +19,6 @@ Examples:
   slop-detector review .                   # Canonical changed-code review entry
   slop-detector pulse .                    # Canonical repo health entry
   slop-detector sweep dead-code .          # Canonical cleanup entry
-  slop-detector verify-governance ./.cr-ep  # Verify governance artifact integrity
   slop-detector --init                       # Bootstrap .slopconfig.yaml
   slop-detector file.py                      # Analyze single file
   slop-detector --project src/               # Analyze project
@@ -34,7 +33,6 @@ Examples:
   slop-detector file.py --gate               # Deprecated: SNP gate decision
   slop-detector src/ --js                    # Analyze JS/TS files
   slop-detector src/ --cross-file            # Cross-file analysis
-  slop-detector src/ --governance            # Deprecated: governance session artifacts
   slop-detector --self-calibrate             # Advisory weight report from run history
   slop-detector --project . --emit-calibration-yaml # Deprecated: injection YAML
   slop-detector --version                    # Show version
@@ -149,11 +147,6 @@ Examples:
         "--cross-file",
         action="store_true",
         help="Run cross-file analysis (cycles, duplicates, hotspots, connection evidence)",
-    )
-    parser.add_argument(
-        "--governance",
-        action="store_true",
-        help="Deprecated: emit governance session artifacts to the .cr-ep/ directory",
     )
     parser.add_argument(
         "--emit-calibration-yaml",

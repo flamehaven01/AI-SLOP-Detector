@@ -14,7 +14,6 @@ from slop_detector.cli_commands import (
     _run_autofix,
     _run_cross_file,
     _run_gate,
-    _run_governance,
     _run_js_analysis,
 )
 from slop_detector.cli_observability import (
@@ -232,7 +231,7 @@ def evaluate_ci_gate(args, result):
 
 
 def run_optional_features(args, result) -> None:
-    """Run optional post-output features (gate, fix, js, cross-file, governance)."""
+    """Run optional post-output features (gate, fix, js, cross-file)."""
     if getattr(args, "gate", False):
         _run_gate(result)
     if getattr(args, "fix", False):
@@ -244,8 +243,6 @@ def run_optional_features(args, result) -> None:
         _run_js_analysis(args.path, result)
     if getattr(args, "cross_file", False) and hasattr(result, "project_path"):
         _run_cross_file(result)
-    if getattr(args, "governance", False):
-        _run_governance(args.path, result)
 
 
 def emit_calibration_yaml(args, result) -> None:

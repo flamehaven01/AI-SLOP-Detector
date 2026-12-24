@@ -34,7 +34,6 @@ src/slop_detector/
   analysis/               cross-file import graph, structure and connection evidence
   autofix/                line-oriented patchers (`--fix`)
   gate/                   legacy SlopGate (`--gate`, deprecated in 3.20)
-  governance/             governance session and `verify-governance`
   ml/                     optional ML scoring and self-calibration
   config/                 bundled data (known dependency names, import providers, work order rules)
   languages/              JS/TS, Go and Rust adapters
@@ -124,4 +123,4 @@ development step.
 - No secrets, local databases, build products, or generated reports are staged.
 
 See [CLI_USAGE.md](CLI_USAGE.md), [CONFIGURATION.md](CONFIGURATION.md),
-[VALIDATION.md](VALIDATION.md), and [GOVERNANCE.md](GOVERNANCE.md).
+and [VALIDATION.md](VALIDATION.md).

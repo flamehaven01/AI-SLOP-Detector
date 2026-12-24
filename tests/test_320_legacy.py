@@ -5,9 +5,10 @@ body with `raise NotImplementedError`, which the next scan reports as
 not_implemented: one unfinished body traded for another. They are withdrawn;
 the detection rules stay.
 
-D2. --gate, --governance and --emit-calibration-yaml predate the fix loop. They still
-run in 3.20 and say on stderr that they are deprecated; stdout and the exit code
-stay as they were (the VS Code extension reads `--gate --json`).
+D2. --gate and --emit-calibration-yaml predate the fix loop. They still run and say on
+stderr that they are deprecated; stdout and the exit code stay as they were (the VS Code
+extension before 3.25 reads `--gate --json`). --governance was removed in 3.25
+(test_325_backward_check.py).
 """
 
 from __future__ import annotations
@@ -72,20 +73,9 @@ def test_d2_gate_json_then_the_decision_the_extension_reads(project, tmp_path, m
     field = {
         line.split(":", 1)[0].strip(): line.split(":", 1)[1].strip() for line in body if ":" in line
     }
-    # what vscode-extension/src/backendText.ts parseGateDecision reads
+    # what the extension before 3.25 reads
     assert (field["Status"], field["Allowed"]) in {("PASS", "True"), ("HALT", "False")}, field
     assert any(line.startswith("sr9=") for line in body), body
-
-
-def test_d2_governance_still_writes_its_session(project, tmp_path, monkeypatch, capsys):
-    base_code, _, _ = _run(["--project", str(project)], tmp_path, monkeypatch, capsys)
-    code, out, err = _run(
-        ["--project", str(project), "--governance"], tmp_path, monkeypatch, capsys
-    )
-    assert "--governance is deprecated" in err and "deprecated" not in out
-    assert code == base_code
-    session = json.loads((project / ".cr-ep" / "session.json").read_text(encoding="utf-8"))
-    assert session
 
 
 def test_d2_the_injection_yaml_is_still_written(project, tmp_path, monkeypatch, capsys):

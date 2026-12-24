@@ -184,7 +184,6 @@ def test_detector_default_still_builds_the_cache(tmp_path):
 WRITE_OPTIONS = [
     ["--output", "out.json"],
     ["--fix"],
-    ["--governance"],
     ["--emit-calibration-yaml"],
     ["--show-history"],
     ["--history-trends"],

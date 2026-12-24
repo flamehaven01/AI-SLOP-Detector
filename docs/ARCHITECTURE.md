@@ -35,7 +35,7 @@ core_scoring   core_topology   core_project
      +--------------+---------------+
      |              |               |
      v              v               v
- renderers      operations      governance verifier
+ renderers      operations      snapshot / prove
 ```
 
 `core.py` is a compatibility facade. It coordinates analysis and retains the existing private seams used by integrations and tests. Focused modules own the pure scoring, structural-topology, and project-aggregation logic.
@@ -73,7 +73,7 @@ What each surface shows: [REPORTS.md](REPORTS.md).
 
 ## Remediation Loop (snapshot and prove)
 
-`snapshot` records the state a later check compares with: every AI-report item, the SHA-256 and measurement state of each analyzed file, excluded files, the measurement fingerprint (detector version, engine, effective configuration), the environment, test-file digests and suppressions, and since 3.23.1, for each JS/TS file with findings, the qualified names of the functions holding them (`languages/js_symbols.py`), sealed by a `self_digest`. After an agent's change, `prove` scans again (read-only) and writes a receipt that is `REVIEWABLE` or `HOLD` with its reasons. A finding that disappeared is not taken as fixed: a suppression, an `fp:` declaration, a configuration change, an excluded or unparsable file, a deleted function (for JS/TS: one not found exactly once again, or a review candidate its rule no longer judges), a changed test file or a new finding holds the receipt. An item held only by a changed measurement keeps an advisory `comparison`, never a verdict. Tests are not run; a person accepts the change. The tool never edits code. See [AI_WORK_ORDER.md](AI_WORK_ORDER.md) and [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
+`snapshot` records the state a later check compares with: every AI-report item, the SHA-256 and measurement state of each analyzed file, excluded files, the measurement fingerprint (detector version, engine, effective configuration), the environment, test-file digests and suppressions, and since 3.23.1, for each JS/TS file with findings, the qualified names of the functions holding them (`languages/js_symbols.py`), and since 3.25.0 the score of each Python file with the values and weights it came from, sealed by a `self_digest`. `prove` first computes those scores again with its own copy of the formula (`service/score_check.py`) and refuses a snapshot that does not add up. After an agent's change, it scans again (read-only) and writes a receipt that is `REVIEWABLE` or `HOLD` with its reasons. A finding that disappeared is not taken as fixed: a suppression, an `fp:` declaration, a configuration change, an excluded or unparsable file, a deleted function (for JS/TS: one not found exactly once again, or a review candidate its rule no longer judges), a changed test file or a new finding holds the receipt. For a Python finding that is gone, the original file is looked up in git by its SHA-256 and analyzed again (`service/origin_check.py`): one it never had is held. An item held only by a changed measurement keeps an advisory `comparison`, never a verdict. Tests are not run; a person accepts the change. The tool never edits code. See [AI_WORK_ORDER.md](AI_WORK_ORDER.md) and [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
 
 ## Source Scope
 
@@ -103,16 +103,16 @@ Python structural coherence is derived from distributional code fingerprints (DC
 
 ## Operations And Enforcement
 
-The normal score, cleanup planning, and governance enforcement are separate layers:
+The normal score, cleanup planning, and enforcement are separate layers:
 
 - `scan` gives a baseline result.
 - `review` (an alias for `audit`) attributes changed-code findings against a git base.
 - `pulse` (an alias for `health`) prioritizes hotspots.
 - `sweep` gathers a bounded cleanup family (`dead-code`, `dupes`, `unused-deps`, `stale-suppressions`, `boundary-violations`) and attaches confidence and evidence.
 - `snapshot` / `prove` check an agent's fix (Remediation Loop above); `explain <rule>` prints a rule's review question and what a fix may not do.
-- `verify-governance` verifies a generated governance record and fails closed on a bad or untrusted record.
+- `--ci-mode` turns the result into an exit code; it does not change the score.
 
-Cleanup confidence is prioritization evidence, not permission for blind deletion. Governance verification checks the artifact contract; it does not make the mathematical score a compliance certification.
+Cleanup confidence is prioritization evidence, not permission for blind deletion. Neither a gate nor a receipt makes the mathematical score a compliance certification.
 
 ## History, Calibration, And Telemetry
 
@@ -136,5 +136,5 @@ The optional FastAPI service is a local integration surface. It binds `127.0.0.1
 - [CLI_USAGE.md](CLI_USAGE.md): complete command reference.
 - [CONFIGURATION.md](CONFIGURATION.md): config and adaptive init.
 - [PATTERNS.md](PATTERNS.md): pattern catalog and fix boundaries.
-- [GOVERNANCE.md](GOVERNANCE.md): artifact verification contract.
+- [GOVERNANCE.md](GOVERNANCE.md): what replaced the governance record.
 - [VALIDATION.md](VALIDATION.md): claims this implementation does not make.
