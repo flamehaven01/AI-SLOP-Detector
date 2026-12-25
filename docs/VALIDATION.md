@@ -66,7 +66,9 @@ distortion.
   whether it correlates with confounds (file size, module type, coding style).
 - Whether structural coherence (MST max-edge distance between file distributions)
   separates hollow or scaffolded projects from complete ones better than a
-  simpler baseline.
+  simpler baseline. Our own check for
+  3.25 found that it does not, so reports for people no longer show it
+  ([limits](GUIDE.md#structural-coherence-level)).
 
 The tool does not tell whether code was written by an AI; it reports static
 signals in the code itself, so authorship is not what a validation measures.

@@ -11,7 +11,6 @@ from slop_detector.renderer_glossary import (
     DEFICIT_BANDS,
     capability_notes,
     clone_metric_row,
-    coherence_display,
     ddc_value,
     file_metric_rows,
     incomplete_notes,
@@ -144,10 +143,6 @@ def _build_rich_summary_tables(result):
             "ML Scoring",
             f"[{style}]{ml_scoring['status'].upper()}[/{style}] (optional secondary signal)",
         )
-    coh = coherence_display(result)
-    if coh:
-        summary_table.add_row(coh["label"], f"{coh['value']} ({coh['direction']} is more cohesive)")
-        summary_table.add_row("Coherence Check", coh["coverage"])
 
     metrics_table = Table(title="Project Metrics", box=box.ROUNDED, header_style="bold cyan")
     metrics_table.add_column("Metric", style="cyan", no_wrap=True)

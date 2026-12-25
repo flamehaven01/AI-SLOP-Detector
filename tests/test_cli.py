@@ -273,7 +273,7 @@ def test_ml_capability_is_rendered_separately_from_core_score():
     assert "## ML Scoring Capability" in markdown_report
 
 
-def test_generate_text_report_project_shows_approximate_coherence():
+def test_generate_text_report_project_leaves_coherence_to_json():
     file_result = FileAnalysis(
         file_path="/test/file.py",
         ldr=LDRResult(100, 50, 50, 0.50, "B"),
@@ -301,12 +301,10 @@ def test_generate_text_report_project_shows_approximate_coherence():
     )
 
     report = generate_text_report(result)
-    assert "Structural Coherence:" in report
-    # Internal algorithm name is hidden from human output (kept only in JSON).
+    assert "coherence" not in report.lower()
     assert "vr_structural" not in report
     assert "MST" not in report
-    assert "sampled" in report  # large-project coverage shown in plain words
-    assert "81%" in report
+    assert "81%" not in report
 
 
 def test_generate_text_report_project_shows_priority_hotspots():
@@ -498,7 +496,7 @@ def test_generate_markdown_report_project():
     assert "Jargon" in report
 
 
-def test_generate_markdown_report_project_shows_approximate_coherence():
+def test_generate_markdown_report_project_leaves_coherence_to_json():
     file_result = FileAnalysis(
         file_path="/test/file.py",
         ldr=LDRResult(100, 50, 50, 0.50, "B"),
@@ -527,10 +525,8 @@ def test_generate_markdown_report_project_shows_approximate_coherence():
     )
 
     report = generate_markdown_report(result)
-    assert "## Structural Coherence" in report
-    # Internal algorithm name is hidden from human output (kept only in JSON).
+    assert "coherence" not in report.lower()
     assert "vr_structural" not in report
-    assert "sampled" in report
 
 
 def test_generate_markdown_report_project_shows_suppression_ledger():

@@ -191,7 +191,7 @@ Sections, in this order: Summary (score, status, counts, measurement state) /
 Findings by severity (file:line, rule and its id, evidence, suggestion) / Hollow review
 candidates (with the denominator of rule 4) / Coverage (what was and was not
 measured) / Next steps. Then, after a rule, the diagnostics earlier releases
-printed (metrics, since 3.24 with the low-density share and its files, ML scoring, coherence, suppressions, test files, hotspots,
+printed (metrics, since 3.24 with the low-density share and its files, ML scoring, suppressions, test files, hotspots,
 jargon); they read the result only. Tables stay narrow (at most 4-5 columns); long text
 goes into the row below, not into a wide column.
 

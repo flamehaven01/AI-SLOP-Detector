@@ -524,7 +524,7 @@ More sections of the guide (old links to this page land here):
 
 - <a id="verification-path"></a>[Verification path](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#verification-path): how to check a result yourself
 - <a id="scope-and-boundaries"></a>[Scope and boundaries](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#scope-and-boundaries): what it does not measure
-- <a id="key-features"></a>[Key features](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#key-features): `--init`, JS/TS, structural coherence, source held in memory
+- <a id="key-features"></a>[Key features](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#key-features): `--init`, JS/TS, source held in memory
 - <a id="claude-code-integration"></a>[Claude Code integration](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#claude-code-integration): the review, pulse and sweep loop
 - <a id="configuration"></a>[Configuration](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#configuration): `.slopconfig.yaml`, domains, ignores
 - <a id="inline-suppression"></a>[Inline suppression](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/GUIDE.md#inline-suppression): mute a rule on a line or a block; it stays in the suppression ledger

@@ -8,7 +8,6 @@ from slop_detector.finding_summary import get_finding_summary
 from slop_detector.renderer_glossary import (
     DEFICIT_BANDS,
     capability_notes,
-    coherence_display,
     ddc_value,
     file_metric_rows,
     incomplete_notes,
@@ -114,15 +113,6 @@ def _text_project_section(result) -> list:
         for idx, step in enumerate(steps, 1):
             lines.append(f"  {idx}. {step}")
         lines.append("")
-    coh = coherence_display(result)
-    if coh:
-        lines += [
-            "Structural Coherence:",
-            f"  Score: {coh['value']} ({coh['direction']} is more cohesive)",
-            f"  Checked: {coh['coverage']}",
-            f"  {coh['means']}",
-            "",
-        ]
     suppression_ledger = getattr(result, "suppression_ledger", [])
     if suppression_ledger:
         lines += [

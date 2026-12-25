@@ -116,12 +116,12 @@ Examples:
         "--topology-ceiling",
         type=int,
         metavar="N",
-        help="Maximum Python-file count for exact structural topology before fallback",
+        help="Compare every Python file for structural_coherence (JSON only) up to N files",
     )
     parser.add_argument(
         "--topology-mode",
         choices=["exact", "deterministic_approximate"],
-        help="Structural topology mode above the exact ceiling",
+        help="How structural_coherence (JSON only) is measured above that ceiling",
     )
     parser.add_argument(
         "--fix",

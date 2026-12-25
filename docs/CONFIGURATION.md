@@ -35,7 +35,7 @@ ignore:
   - ".venv/"
 
 advanced:
-  # Cross-file structure ("coherence") is measured exactly up to this many files.
+  # JSON only: `structural_coherence` compares every Python file up to this many files.
   exact_topology_ceiling: 300
   # Past that ceiling, fall back to deterministic sampling. Set "exact" to force full analysis.
   topology_mode_above_ceiling: deterministic_approximate

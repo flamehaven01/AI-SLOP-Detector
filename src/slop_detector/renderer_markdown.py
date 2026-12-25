@@ -12,7 +12,6 @@ from slop_detector.path_facts import facts_for
 from slop_detector.renderer_glossary import (
     DEFICIT_BANDS,
     capability_notes,
-    coherence_display,
     file_metric_rows,
     incomplete_notes,
     next_steps,
@@ -194,21 +193,6 @@ def _md_next_steps_section(result) -> list:
         lines.append(f"{idx}. {step}")
     lines.append("")
     return lines
-
-
-def _md_structural_coherence_section(result) -> list:
-    coh = coherence_display(result)
-    if not coh:
-        return []
-    return [
-        "## Structural Coherence",
-        "| Metric | Value |",
-        "| :--- | :--- |",
-        f"| Structure coherence | {coh['value']} ({coh['direction']} is more cohesive) |",
-        f"| Checked | {coh['coverage']} |",
-        f"| What it means | {coh['means']} |",
-        "",
-    ]
 
 
 def _md_suppression_section(result) -> list:
@@ -439,7 +423,6 @@ def generate_markdown_report(result) -> str:
     if is_project:
         lines += _md_project_metrics_section(result)
         lines += _md_ml_scoring_section(result)
-        lines += _md_structural_coherence_section(result)
         lines += _md_suppression_section(result)
         lines += _md_test_evidence_section(result)
         lines += _md_priority_hotspots_section(result)

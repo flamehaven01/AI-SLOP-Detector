@@ -449,10 +449,17 @@ five penalty fields equals `total` within `0.01` when `deficit_score < 100`.
 | `vr_structural_approx` | Deterministic approximation of the same signal above the exact topology ceiling | At least two parsed Python files, with file count above `advanced.exact_topology_ceiling` |
 | `none` | No coherence computed | Empty project, single file, or all files unparseable |
 
+The value compares how often each kind of syntax node appears in each file. It
+does not look at imports or calls, so it does not say how connected the files
+are.
+
 **Limits.** The value is one minus the largest distance on the minimum spanning
-tree, so the single most unusual file sets it. In the projects checked for
-3.24.0 that was always a very small file, such as a module of a few statements:
-do not read a low value as a badly structured project. Above the ceiling the
+tree, so the single most unusual file sets it, often a very small one: adding a
+module with one import line can lower it by half or more. It does not
+tell code from empty functions either. For these reasons the text, Markdown and
+terminal reports leave it out since 3.25; JSON and the API keep it.
+Do not read a low value as a badly structured project. The lowest possible value
+is about 0.17, not 0. Above the ceiling the
 value comes from a sample of the files and can differ from the exact one (by
 0.23 in the worst of those projects); `topology_mode_above_ceiling: exact`
 measures all files. It does not feed the deficit score.
@@ -662,10 +669,11 @@ It is never committed and accumulates across all projects you scan.
 **Structural Coherence** — project-level signal
 ```python
 project = detector.analyze_project("./src")
-print(project.structural_coherence)  # 0.0 – 1.0
+print(project.structural_coherence)  # about 0.17 – 1.0
 ```
-Experimental. Use for longitudinal comparison within a project, not as an
-absolute gate. Exact MST topology is used up to
+Experimental, in JSON and the API only. One added or removed file can change it
+more than real work does, so do not use it as a gate or as a trend
+([limits](#structural-coherence-level)). Exact MST topology is used up to
 `advanced.exact_topology_ceiling` (default `300` files); above that the engine
 switches to a deterministic approximation and reports
 `coherence_level = "vr_structural_approx"`. [docs/ARCHITECTURE.md →](ARCHITECTURE.md)

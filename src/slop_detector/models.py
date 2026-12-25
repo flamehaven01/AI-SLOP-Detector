@@ -404,8 +404,8 @@ class ProjectAnalysis:
     go_file_results: List[Any] = field(default_factory=list)
     # Rust analysis results (RustFileAnalysis objects)
     rust_file_results: List[Any] = field(default_factory=list)
-    # v3.0: structural coherence — max H0 persistence (MST-based) over file DCFs.
-    # 1.0 = all files structurally uniform. Low = distinct structural clusters (AI/human mix signal).
+    # 1 - the longest edge of the MST over file DCFs. The single most distant file
+    # sets it, so it is kept for JSON readers and not shown in reports.
     structural_coherence: float = 1.0
     coherence_level: str = "none"  # "vr_structural" | "vr_structural_approx" | "none"
     suppressed_issue_count: int = 0

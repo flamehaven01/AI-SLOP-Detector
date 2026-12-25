@@ -99,7 +99,7 @@ The detailed formula and ranges live in [MATH_MODELS.md](MATH_MODELS.md). A stat
 
 `ProjectAnalysis` keeps language result arrays separate while calculating a project-level deficit. The weighted deficit uses analyzed line counts when weighted analysis is enabled. Project LDR is the line-weighted mean of the files; `ldr_low_density_files` names the files below the acceptable LDR, so a weighted mean does not hide them ([MATH_MODELS.md](MATH_MODELS.md#6-project-level-aggregation)).
 
-Python structural coherence is derived from distributional code fingerprints (DCF) and an MST over pairwise square-root Jensen-Shannon distances. Exact calculation is used through the configured ceiling; above it, the default is a deterministic sample. The report exposes whether the result is exact or approximate through `coherence_level`. The value is set by the single most distant file, often a very small one: see its limits in [GUIDE.md](GUIDE.md#structural-coherence-level).
+Python structural coherence is derived from distributional code fingerprints (DCF) and an MST over pairwise square-root Jensen-Shannon distances. Exact calculation is used through the configured ceiling; above it, the default is a deterministic sample. Only the JSON and API results carry it, with `coherence_level` saying whether it is exact or approximate; the reports for people leave it out since 3.25, because the single most distant file sets it. See its limits in [GUIDE.md](GUIDE.md#structural-coherence-level).
 
 ## Operations And Enforcement
 
