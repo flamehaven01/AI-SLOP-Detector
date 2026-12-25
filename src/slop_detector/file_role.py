@@ -18,7 +18,7 @@ from slop_detector.path_facts import PathFacts, facts_for
 class FileRole(Enum):
     SOURCE = "source"  # ordinary source module — full analysis
     INIT = "init"  # __init__.py — skip LDR, skip DDC
-    RE_EXPORT = "re_export"  # module whose body is only imports + __all__ — skip DDC
+    RE_EXPORT = "re_export"  # module of imports and assignments, no methods — skip DDC
     TEST = "test"  # test file — already excluded by .slopconfig; kept for API
     MODEL = "model"  # has a @dataclass; descriptive only, skips no metric
     CORPUS = "corpus"  # intentional slop corpus (tests/corpus/**); skips no metric
@@ -87,8 +87,16 @@ def classify_file(
         1 for n in body_nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
     )
 
-    # RE_EXPORT: ≥70% of body is import statements (+ optional __all__ assign)
-    if total > 0 and (import_nodes + assign_nodes) / total >= 0.70 and func_nodes == 0:
+    # RE_EXPORT: ≥70% of body is import statements (+ optional __all__ assign). A class is
+    # one statement whatever its size: one with methods is code, not a re-export (3.25).
+    has_method = any(
+        isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in body_nodes
+        if isinstance(node, ast.ClassDef)
+        for item in node.body
+    )
+    code = func_nodes > 0 or has_method
+    if total > 0 and (import_nodes + assign_nodes) / total >= 0.70 and not code:
         return FileRole.RE_EXPORT
 
     # MODEL: dataclass-heavy file — check for @dataclass decorator before RE_EXPORT ratio

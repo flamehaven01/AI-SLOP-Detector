@@ -11,6 +11,8 @@ import ast
 import pytest
 
 from slop_detector.config import Config
+from slop_detector.core import SlopDetector
+from slop_detector.file_role import classify_file
 from slop_detector.metrics.ddc import DDCCalculator
 
 
@@ -181,3 +183,164 @@ def test_an_optional_import_with_a_fallback_is_not_unused(code):
 
 def test_an_optional_import_without_one_is():
     assert _unused("try:\n    import os\nexcept ImportError:\n    pass\n") == ["os"]
+
+
+# -- D7. star imports ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from os import *\n",
+        "from os.path import *\n",
+        "from .os import *\n",
+        "from os import *\n\nprint(getcwd())\n",
+        "try:\n    from os import *\nexcept ImportError:\n    pass\n",
+    ],
+)
+def test_a_star_import_is_not_judged(code):
+    """One file does not show which names it brings in, so it is neither used nor unused."""
+    result = _ddc(code)
+    assert result.unused == [] and result.usage_ratio == 1.0 and result.runtime_import_count == 0
+
+
+def test_a_star_import_does_not_hide_an_unused_one():
+    result = _ddc("from os import *\nimport sys\nimport json\n\njson.dumps(1)\n")
+    assert result.unused == ["sys"] and result.runtime_import_count == 2
+
+
+def test_two_star_imports_are_both_listed():
+    assert _ddc("from os import *\nfrom json import *\n").imported == ["json", "os"]
+
+
+def test_a_heavy_star_import_is_not_a_fake_import():
+    assert _ddc("from numpy import *\n\nprint(array([1]))\n").fake_imports == []
+    assert _ddc("import numpy\n").fake_imports == ["numpy"]
+
+
+# -- D8. marks of a deliberate import ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from os import sep  # noqa\n",
+        "import os  # NOQA\n",
+        "import os  #noqa\n",
+        "import os  # noqa kept for plugins\n",
+        "import os  #noqa:F401\n",
+        "import os  # noqa : F401\n",
+        "from os import (  # noqa\n    sep,\n)\n",
+        "from os import (\n    sep,  # noqa\n)\n",
+    ],
+)
+def test_noqa_without_a_code_covers_every_rule(code):
+    assert _unused(code + "import sys\n") == ["sys"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import os  # noqa: E402\n",
+        "import os  # noqa : E402\n",
+        "import os  # noqap\n",
+        "import os  # F401\n",
+        "# noqa\nimport os\n",
+        "import os\n# noqa\n",
+        "x = 1  # noqa\nimport os\n",
+    ],
+)
+def test_noqa_for_another_rule_or_line_does_not(code):
+    assert _unused(code) == ["os"]
+
+
+@pytest.mark.parametrize("code", ["from os import sep as sep\n", "import os as os\n"])
+def test_an_import_renamed_to_itself_is_a_re_export(code):
+    assert _unused(code + "import sys\n") == ["sys"]
+
+
+@pytest.mark.parametrize("code", ["from os import sep as s\n", "import os as o\n"])
+def test_any_other_rename_is_not(code):
+    assert _unused(code) == ["os"]
+
+
+def test_del_reads_the_name():
+    assert _unused("import os\nimport sys\n\ndel os\n") == ["sys"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "import os  # noqa",
+        "import os  # noqa: F401",
+        "import os as os",
+        "import os\n__all__ = ['os']",
+        "from os import *\nimport os",
+    ],
+)
+def test_a_marked_import_the_code_uses_is_used(line):
+    """The mark excuses an import nobody reads here; it does not take back a use."""
+    result = _ddc(f"{line}\nimport sys\n\nprint(os.sep)\n")
+    assert result.unused == ["sys"]
+    assert result.runtime_import_count == 2 and result.usage_ratio == 0.5
+
+
+def test_a_rename_marks_its_own_module_only():
+    assert _unused("import os as os, sys\n") == ["sys"]
+
+
+# -- D9. which files only re-export --------------------------------------------------------
+
+IMPORTS = "import os\nimport sys\nimport json\n"
+
+
+def _role(code):
+    return classify_file("m.py", code, ast.parse(code)).value
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        IMPORTS + "\n\nclass C:\n    def f(self):\n        return 1\n",
+        IMPORTS + "\n\nclass C:\n    async def f(self):\n        return 1\n",
+        IMPORTS + "\n\nclass C:\n    x = 1\n\n    @property\n    def f(self):\n        return 1\n",
+        IMPORTS + "\n\nclass A:\n    pass\n\n\nclass C(A):\n    def f(self):\n        return 1\n"
+        "\n\nx = y = z = 1\nw = 2\nv = 3\nu = 4\n",
+    ],
+)
+def test_a_module_whose_class_has_methods_is_code(code):
+    assert _role(code) == "source"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        IMPORTS,
+        IMPORTS + "__all__ = ['os']\n",
+        IMPORTS + "\n\nclass MissingError(Exception):\n    pass\n",
+        IMPORTS + "\n\nclass Limits:\n    top = 3\n",
+        IMPORTS
+        + "try:\n    from a import f\nexcept ImportError:\n\n    def f():\n        return 1\n",
+    ],
+)
+def test_a_module_that_only_re_exports_is_still_one(code):
+    assert _role(code) == "re_export"
+
+
+def test_the_unused_imports_of_a_class_file_reach_the_score(tmp_path):
+    body = "\n\nclass C:\n    def f(self):\n        return os.sep\n"
+    scores = {}
+    for name, imports in (("clean", "import os\n" * 3), ("unused", IMPORTS)):
+        (tmp_path / f"{name}.py").write_text(imports + body, encoding="utf-8")
+        scores[name] = SlopDetector().analyze_file(str(tmp_path / f"{name}.py")).deficit_score
+    assert scores["unused"] > scores["clean"]
+
+
+def test_a_top_level_function_makes_it_code():
+    assert _role(IMPORTS + "\n\ndef f():\n    return os.sep\n") == "source"
+
+
+def test_a_re_export_is_at_least_seventy_percent_imports_and_assignments():
+    seven = IMPORTS + "a = 1\nb = 2\nc = 3\nd = 4\n"
+    assert _role(seven + "print(1)\nprint(2)\nprint(3)\n") == "re_export"
+    assert _role(seven + "print(1)\nprint(2)\nprint(3)\nprint(4)\n") == "source"

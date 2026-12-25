@@ -13,15 +13,22 @@ stored on a function node, which clone identity deep-copies and rewrites (a
 copy is a new node, never found in the scope).
 
 Below the walks: what `if TYPE_CHECKING:` and `__all__` look like, read by the import
-graph, the import rules, the connection evidence and DDC.
+graph, the import rules, the connection evidence and DDC; and how `# noqa` is written,
+read by DDC and the lint suppression rule.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
+
+# Bare as flake8 and ruff read it: the noqa word not followed by a colon,
+# even with text after it.
+NOQA_BARE = re.compile(r"#\s*noqa\b(?!\s*:)", re.IGNORECASE)
+NOQA_SPECIFIC = re.compile(r"#\s*noqa\s*:\s*[\w,\s]+", re.IGNORECASE)
 
 _ATTRIBUTE = "_slop_walk_nodes"
 _SHARED_KINDS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)

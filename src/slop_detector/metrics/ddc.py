@@ -5,7 +5,13 @@ from __future__ import annotations
 import ast
 from typing import Set
 
-from slop_detector.ast_index import dunder_all, is_type_checking, walk_nodes
+from slop_detector.ast_index import (
+    NOQA_BARE,
+    NOQA_SPECIFIC,
+    dunder_all,
+    is_type_checking,
+    walk_nodes,
+)
 from slop_detector.models import DDCResult
 
 # Modules that exist purely for type annotations and are never referenced at
@@ -20,6 +26,11 @@ _ANNOTATION_ONLY_MODULES: frozenset[str] = frozenset(
         "typing_extensions",  # Annotated, Protocol, TypeAlias, ...
     }
 )
+
+
+def _silences_unused_import(line: str) -> bool:
+    specific = NOQA_SPECIFIC.search(line)
+    return bool(NOQA_BARE.search(line) or (specific and "F401" in specific.group(0).upper()))
 
 
 class DDCCalculator:
@@ -48,13 +59,9 @@ class DDCCalculator:
         # Collect imports (alias -> library)
         imports_map, type_checking_imports = self._collect_imports(tree, content)
 
-        # noqa: F401 imports — treat as intentional re-exports, never flag unused
-        noqa_libs = self._collect_noqa_imports(tree, content)
-        type_checking_imports |= noqa_libs
-
-        # __all__ members — if imported name is re-exported via __all__, treat as used
-        all_exported = self._collect_all_members(tree, imports_map)
-        type_checking_imports |= all_exported
+        # Imports that need no reader here: never flagged unused
+        marked = self._collect_marked_imports(tree, content)
+        marked |= self._collect_all_members(tree, imports_map)
 
         # All imported libraries
         all_imported_libs = set(imports_map.values())
@@ -77,6 +84,9 @@ class DDCCalculator:
             if name in imports_map:
                 actually_used.add(imports_map[name])
 
+        # A mark excuses an import nobody reads; one the code uses is counted as used
+        type_checking_imports |= marked - actually_used
+
         # Calculate metrics
         actually_used_list = sorted(list(actually_used))
         excluded = type_checking_imports | annotation_only_libs
@@ -86,7 +96,7 @@ class DDCCalculator:
         )
 
         # usage_ratio: fraction of runtime-expected imports that are actually used.
-        # Imports that are excluded (type-checking / annotation-only / noqa / __all__)
+        # Imports that are excluded (type-checking / annotation-only / marked)
         # are excluded from BOTH numerator and denominator — they are not "unused",
         # they are simply not expected to have a runtime footprint.
         runtime_imports = all_imported_libs - excluded
@@ -155,31 +165,29 @@ class DDCCalculator:
                     else:
                         for alias in node.names:
                             name_to_use = alias.asname or alias.name
+                            if alias.name == "*":
+                                name_to_use = f"{node.module}.*"  # no name of its own
                             if lib not in type_checking_imports:
                                 imports_map[name_to_use] = lib
 
         return imports_map, type_checking_imports
 
     @staticmethod
-    def _collect_noqa_imports(tree: ast.AST, content: str) -> Set[str]:
-        """Return libs whose import statement has '# noqa: F401' on any of its lines, treated
-        as intentional re-exports."""
-        noqa_libs: Set[str] = set()
-        if "F401" not in content:
-            return noqa_libs
+    def _collect_marked_imports(tree: ast.AST, content: str) -> Set[str]:
+        """Return libs whose import says that nobody has to read it here: `# noqa` for F401
+        or for every rule, on any line of the statement; a name renamed to itself
+        (`x as x`), which re-exports it; and `*`, whose names this file does not show."""
+        marked: Set[str] = set()
         lines = content.split("\n")  # as ast counts them: splitlines() also breaks at a form feed
         for node in walk_nodes(tree):
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
-            statement = lines[node.lineno - 1 : node.end_lineno]
-            if any("# noqa" in line and "F401" in line for line in statement):
-                modules = (
-                    [alias.name for alias in node.names]
-                    if isinstance(node, ast.Import)
-                    else [node.module or ""]
-                )
-                noqa_libs.update(module.split(".")[0] for module in modules if module)
-        return noqa_libs
+            silenced = any(map(_silences_unused_import, lines[node.lineno - 1 : node.end_lineno]))
+            for alias in node.names:
+                if silenced or alias.name in ("*", alias.asname):
+                    module = alias.name if isinstance(node, ast.Import) else node.module or ""
+                    marked.add(module.split(".")[0])
+        return marked
 
     @staticmethod
     def _collect_all_members(tree: ast.AST, imports_map: dict[str, str]) -> Set[str]:
@@ -251,11 +259,11 @@ class UsageCollector(ast.NodeVisitor):
             self.generic_visit(node)
 
     def visit_Name(self, node):
-        if isinstance(node.ctx, (ast.Load, ast.Store)):
-            if self.in_annotation:
-                self.annotation_used.add(node.id)
-            else:
-                self.used.add(node.id)
+        """A read, an assignment (`yaml = None`, see MATH_MODELS) or a `del`."""
+        if self.in_annotation:
+            self.annotation_used.add(node.id)
+        else:
+            self.used.add(node.id)
         self.generic_visit(node)
 
     def visit_Attribute(self, node):

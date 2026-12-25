@@ -192,13 +192,16 @@ usage_ratio = len(used_runtime_imports) / len(runtime_imports)    (if any, else 
 Where `runtime_imports` are the imported libraries expected to have a runtime
 footprint and `used_runtime_imports` are those whose imported names are used in
 code. Imports under `TYPE_CHECKING`, libraries used only in type annotations,
-annotation-only modules such as `__future__`, `# noqa: F401` imports and names
-listed in `__all__` are left out of both counts:
-they are not unused, they are not expected to run.
+annotation-only modules such as `__future__`, and imports marked as deliberate are
+left out of both counts: they are not unused, they are not expected to run. The marks
+are `# noqa` (bare, or naming `F401`), a name listed in `__all__`, and a name renamed
+to itself (`from m import x as x`). A star import is left out as well: the file does
+not show which names it brings in. Since 3.25.0 a marked import that the code does use
+is counted as used.
 
 A use is counted where the name appears in code that runs, default values and
 decorators included. Since 3.25.0 a name in an annotation written as a string
-(`p: "os.PathLike"`) counts as an annotation, `# noqa: F401` applies on any line of
+(`p: "os.PathLike"`) counts as an annotation, `# noqa` applies on any line of
 its import statement, `__all__: list = [...]` and `__all__ += [...]` are read, and
 only the `if` branch of `TYPE_CHECKING` (or `typing.TYPE_CHECKING`) is left out: its
 `else` branch runs. A name the file only assigns, such as the `yaml = None` fallback
@@ -292,7 +295,7 @@ DDC counts as 1.0 and a skipped inflation as 0 (`SkipProxy` in
 | File | Skipped |
 |---|---|
 | `__init__.py` (INIT) | LDR, DDC |
-| a module whose top-level statements are at least 70% imports and assignments, with no top-level function (RE_EXPORT) | DDC |
+| a module whose top-level statements are at least 70% imports and assignments, with no top-level function and (since 3.25.0) no class that has methods (RE_EXPORT) | DDC |
 | a module whose top-level classes all derive from `Protocol` / `ABC` / `ABCMeta`, with no top-level function (STUB) | LDR (until 3.24.1 also the pattern checks) |
 | no executable code (empty, comments or a docstring only) | LDR, DDC (flag `no_executable_code`) |
 | any file under `--patterns-only` (`advanced.patterns_only`) | LDR, inflation, DDC |

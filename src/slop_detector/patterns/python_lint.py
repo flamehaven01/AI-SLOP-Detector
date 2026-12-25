@@ -9,13 +9,9 @@ import tokenize
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import NOQA_BARE, NOQA_SPECIFIC, walk_nodes
 from slop_detector.patterns.base import Axis, BasePattern, Issue, Severity
 
-# Bare as flake8 and ruff read it: the noqa word not followed by a colon,
-# even with text after it.
-_NOQA_BARE = re.compile(r"#\s*noqa\b(?!\s*:)", re.IGNORECASE)
-_NOQA_SPECIFIC = re.compile(r"#\s*noqa\s*:\s*[\w,\s]+", re.IGNORECASE)
 # As mypy reads it: a comment that starts with the type-ignore words, whole word.
 _TYPE_IGNORE = re.compile(r"#\s*type\s*:\s*ignore(?=$|[\s\[#])", re.IGNORECASE)
 _PYLINT_DISABLE = re.compile(r"#\s*pylint\s*:\s*disable\s*=", re.IGNORECASE)
@@ -94,7 +90,7 @@ class LintEscapePattern(BasePattern):
         issues: list[Issue] = []
 
         for lineno, column, raw in self._candidate_lines(tree, content):
-            if _NOQA_BARE.search(raw):
+            if NOQA_BARE.search(raw):
                 issues.append(
                     self.create_issue(
                         file=file,
@@ -109,8 +105,8 @@ class LintEscapePattern(BasePattern):
                         severity_override=Severity.HIGH,
                     )
                 )
-            elif _NOQA_SPECIFIC.search(raw):
-                code_match = _NOQA_SPECIFIC.search(raw)
+            elif NOQA_SPECIFIC.search(raw):
+                code_match = NOQA_SPECIFIC.search(raw)
                 code = code_match.group(0).split(":", 1)[-1].strip() if code_match else "?"
                 issues.append(
                     self.create_issue(
