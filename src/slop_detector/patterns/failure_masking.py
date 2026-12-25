@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 from typing import List, Optional, Set
 
+from slop_detector.ast_index import source_lines
 from slop_detector.patterns.base import ASTPattern, Axis, Issue, Severity
 from slop_detector.patterns.placeholder import _is_cosmetic
 
@@ -232,7 +233,7 @@ class FailureAsSuccessPattern(ASTPattern):
             return None
         # A default after a failed lookup is a decision (`return "us-east-1"`);
         # only a value its own comment calls invented is a fabricated result.
-        lines = content.splitlines()[node.end_lineno : final.end_lineno]
+        lines = source_lines(content)[node.end_lineno : final.end_lineno]
         notes = [line.split("#", 1)[1].strip() for line in lines if "#" in line]
         note = next((n for n in notes if any(w in n.lower() for w in _INVENTED_WORDS)), None)
         if note is None:

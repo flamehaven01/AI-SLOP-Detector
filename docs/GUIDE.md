@@ -790,6 +790,9 @@ def compatibility_layer():
 - `# slop-disable <pattern_id|all>`
 - `# slop-enable <pattern_id|all>`
 
+Only a comment counts: a directive quoted in a string or docstring is text (since
+3.25.0).
+
 Suppressed findings are removed from scoring, but they are still recorded in the
 suppression ledger so reviewers can see which lines were muted.
 

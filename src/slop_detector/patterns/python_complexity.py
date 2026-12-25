@@ -7,7 +7,7 @@ import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import source_lines, walk_nodes
 from slop_detector.patterns.base import Axis, BasePattern, Issue, Severity
 
 GOD_FUNCTION_LINES = 50
@@ -284,7 +284,7 @@ class DeepNestingPattern(BasePattern):
 
     def check(self, tree: ast.AST, file: Path, content: str) -> list[Issue]:
         issues: list[Issue] = []
-        lines = content.splitlines()
+        lines = source_lines(content)
 
         for node in walk_nodes(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -340,7 +340,7 @@ class NestedComplexityPattern(BasePattern):
 
     def check(self, tree: ast.AST, file: Path, content: str) -> list[Issue]:
         issues: list[Issue] = []
-        lines = content.splitlines()
+        lines = source_lines(content)
         for node in walk_nodes(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue

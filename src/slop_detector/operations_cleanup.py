@@ -6,6 +6,7 @@ import ast
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from slop_detector.ast_index import raises_not_implemented
 from slop_detector.clone_signals import EXACT_DUPLICATE_PAIR_ID
 from slop_detector.metrics.ldr import is_empty_function
 from slop_detector.operations_architecture import (
@@ -122,12 +123,7 @@ def _is_stub_function(func: ast.AST) -> bool:
     body = list(getattr(func, "body", []))
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
         body = body[1:]
-    return (
-        len(body) == 1
-        and isinstance(body[0], ast.Raise)
-        and body[0].exc is not None
-        and _name_of(body[0].exc) == "NotImplementedError"
-    )
+    return len(body) == 1 and raises_not_implemented(body[0])
 
 
 def _functions(nodes, owner: Optional[ast.ClassDef] = None):

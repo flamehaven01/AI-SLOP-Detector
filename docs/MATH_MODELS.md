@@ -50,7 +50,9 @@ Where:
 
 Since 3.25.0 these are statements of the syntax tree. Until 3.24.2 they were found by
 the text of the line, so `pass` inside a multi-line string counted as empty, `pass  # why`
-counted as logic, and only the first line of a multi-line `raise` was empty.
+counted as logic, and only the first line of a multi-line `raise` was empty. A line of
+a string that starts with `#` is a line of the string, not a comment, here and in the
+`logic_lines` of Section 2 (until 3.24.2 it was left out).
 
 ### Grade Table
 

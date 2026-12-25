@@ -9,7 +9,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import source_lines, walk_nodes
 
 
 class Severity(Enum):
@@ -188,7 +188,7 @@ class RegexPattern(BasePattern):
     def check(self, tree: ast.AST, file: Path, content: str) -> list[Issue]:
         """Search content for regex matches."""
         issues = []
-        lines = content.split("\n")
+        lines = source_lines(content)
 
         # Type guard for mypy
         pattern = self.pattern

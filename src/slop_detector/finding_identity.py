@@ -29,7 +29,7 @@ import hashlib
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import source_lines, walk_nodes
 from slop_detector.claims import _qualname
 
 MODULE = "<module>"
@@ -182,7 +182,7 @@ def locate(findings: List[Any], tree: ast.AST, content: str, name_symbol: bool =
         return
     spans = _spans(tree)
     index = _Addresses(tree)
-    lines = content.splitlines()
+    lines = source_lines(content)
     for finding in findings:
         line = int(finding.line or 0)
         holder = _holder(spans, line)
@@ -250,7 +250,7 @@ def bind_lines(result: Any, content: str, digest: str) -> Any:
     their order on the line (Go, which has no column); a finding alone on its
     line keeps the line locator."""
     result.source_sha256, result.content_origin = digest, "file_bytes"
-    lines = content.splitlines()
+    lines = source_lines(content)
     shared = Counter((issue.pattern_id, int(issue.line or 0)) for issue in result.issues)
     order: Counter = Counter()
     for issue in result.issues:

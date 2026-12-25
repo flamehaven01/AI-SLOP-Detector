@@ -22,7 +22,7 @@ from slop_detector.ast_index import walk_nodes
 from slop_detector.patterns.declared_intent import (
     _body_without_docstring,
     _first_sentence,
-    _raises_not_implemented,
+    _only_raises_not_implemented,
     declared_intent,
 )
 
@@ -231,7 +231,7 @@ def _not_analyzed(function, intent, is_test: Optional[bool]) -> Optional[str]:
 
 def _is_stub(function) -> bool:
     """`pass`, `...` or `raise NotImplementedError` only, after the docstring."""
-    if _raises_not_implemented(function):
+    if _only_raises_not_implemented(function):
         return True
     body = _body_without_docstring(function)
     return all(

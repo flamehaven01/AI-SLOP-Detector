@@ -8,7 +8,7 @@ import tokenize
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import hash_text_rows, source_lines, walk_nodes
 from slop_detector.claims import NEGATION
 from slop_detector.models import InflationResult
 
@@ -92,7 +92,7 @@ def _prose_spans(content: str) -> Optional[Spans]:
         tokens = list(tokenize.generate_tokens(io.StringIO(content).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError):
         return None
-    lines = content.splitlines()
+    lines = source_lines(content)
     legal = _legal_rows(tokens)
     for tok in tokens:
         if tok.type not in _PROSE_TOKENS:
@@ -301,8 +301,13 @@ class InflationCalculator:
 
     def calculate(self, file_path: str, content: str, tree: ast.AST) -> InflationResult:
         """Calculate Inflation with context awareness (v2.8.0 scoped formula)."""
-        lines = content.splitlines()
-        logic_lines = sum(1 for ln in lines if ln.strip() and not ln.strip().startswith("#"))
+        lines = source_lines(content)
+        text_rows = hash_text_rows(tree, lines)
+        logic_lines = sum(
+            1
+            for row, ln in enumerate(lines, 1)
+            if ln.strip() and (row in text_rows or not ln.strip().startswith("#"))
+        )
         avg_complexity = self._calculate_avg_complexity(content, tree)
         is_config_file = self._is_config_file(file_path, tree)
 

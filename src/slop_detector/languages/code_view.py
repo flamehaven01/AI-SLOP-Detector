@@ -3,7 +3,7 @@
 `code_lines` returns the source's lines with the text of string literals and
 comments replaced by spaces of the same length, so a rule's regex sees only
 code and a match keeps its line and column. Line breaks are kept, so the
-view has as many lines as `content.splitlines()`.
+view has as many lines as `source_lines(content)`.
 
 Read as text (not code):
   js  "..." and '...' strings, `...` templates (the ${...} inside one is
@@ -19,8 +19,10 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-# Characters str.splitlines() breaks on: kept so the view splits the same way.
-_BREAKS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e") | {chr(0x85), chr(0x2028), chr(0x2029)}
+from slop_detector.ast_index import source_lines
+
+# Characters source_lines() breaks on: kept so the view splits the same way.
+_BREAKS = frozenset("\n\r")
 # After one of these (or at the start), a / starts a regular expression literal.
 _REGEX_AFTER = frozenset("(,=:[!&|?{};+-*%<>~^")
 _REGEX_KEYWORDS = frozenset(
@@ -56,11 +58,14 @@ def views(content: str, dialect: str) -> Tuple[List[str], List[str], List[bool]]
     comments = "".join(
         c if scanner.in_comment[k] or c in _BREAKS else " " for k, c in enumerate(content)
     )
-    ends_in_comment, offset = [], 0
-    for line in content.splitlines(keepends=True):
-        offset += len(line)
-        ends_in_comment.append(line[-1:] in _BREAKS and scanner.in_comment[offset - 1])
-    return code.splitlines(), comments.splitlines(), ends_in_comment
+    ends_in_comment = [
+        scanner.in_comment[k]
+        for k, c in enumerate(content)
+        if c == "\n" or (c == "\r" and content[k + 1 : k + 2] != "\n")
+    ]
+    if content and content[-1] not in _BREAKS:
+        ends_in_comment.append(False)
+    return source_lines(code), source_lines(comments), ends_in_comment
 
 
 class _Scanner:

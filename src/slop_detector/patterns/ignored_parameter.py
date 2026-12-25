@@ -21,6 +21,7 @@ import ast
 import re
 from typing import Callable, Dict, FrozenSet, List, Optional, Set, Tuple
 
+from slop_detector.ast_index import raises_not_implemented
 from slop_detector.patterns.base import Axis, Issue, Severity
 from slop_detector.patterns.declared_intent import _SCOPE_NODES, _local_names
 from slop_detector.patterns.placeholder import _PURE_BUILTINS, _IntentAwarePattern, _is_cosmetic
@@ -274,7 +275,7 @@ def _is_stub_body(function: ast.AST) -> bool:
             continue
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
             continue
-        if isinstance(stmt, ast.Raise) and "NotImplementedError" in ast.dump(stmt):
+        if raises_not_implemented(stmt):
             continue
         return False
     return True

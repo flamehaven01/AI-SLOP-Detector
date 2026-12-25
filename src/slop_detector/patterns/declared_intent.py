@@ -34,7 +34,7 @@ import ast
 import re
 from typing import Dict, List, Optional, Set, Union
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import raises_not_implemented, walk_nodes
 
 FunctionNode = Union[ast.FunctionDef, ast.AsyncFunctionDef]
 
@@ -77,15 +77,10 @@ def _says_placeholder(function: ast.AST) -> bool:
     return bool(doc and _PLACEHOLDER_DOC.search(doc))
 
 
-def _raises_not_implemented(function: ast.AST) -> bool:
+def _only_raises_not_implemented(function: ast.AST) -> bool:
     """The body (after a docstring) is `raise NotImplementedError`, `pass` aside."""
     body = _body_without_docstring(function)
-    if not body or not isinstance(body[-1], ast.Raise):
-        return False
-    exc = body[-1].exc
-    if isinstance(exc, ast.Call):
-        exc = exc.func
-    if not (isinstance(exc, ast.Name) and exc.id == "NotImplementedError"):
+    if not body or not raises_not_implemented(body[-1]):
         return False
     return all(isinstance(n, ast.Pass) for n in body[:-1])
 
@@ -347,7 +342,8 @@ class DeclaredIntent:
         siblings = [
             n
             for n in klass.body
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and _raises_not_implemented(n)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and _only_raises_not_implemented(n)
         ]
         return len(siblings) >= 2
 

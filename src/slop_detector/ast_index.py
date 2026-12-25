@@ -13,17 +13,20 @@ stored on a function node, which clone identity deep-copies and rewrites (a
 copy is a new node, never found in the scope).
 
 Below the walks: what `if TYPE_CHECKING:` and `__all__` look like, read by the import
-graph, the import rules, the connection evidence and DDC; and how `# noqa` is written,
-read by DDC and the lint suppression rule.
+graph, the import rules, the connection evidence and DDC; how `# noqa` is written, read
+by DDC and the lint suppression rule; and where a line ends, which line is a comment and
+what raising NotImplementedError looks like, read by the metrics and the rules.
 """
 
 from __future__ import annotations
 
 import ast
+import io
 import re
+import tokenize
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 # Bare as flake8 and ruff read it: the noqa word not followed by a colon,
 # even with text after it.
@@ -65,6 +68,45 @@ def walk_nodes(tree: ast.AST) -> List[ast.AST]:
         entry = (tree, list(ast.walk(tree)))
         scope[id(tree)] = entry
     return entry[1]
+
+
+def source_lines(content: str) -> List[str]:
+    """The lines of a source as the syntax tree numbers them. `str.splitlines()` also
+    breaks at a form feed and other separators, which moves every line after one."""
+    lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return lines if lines[-1] else lines[:-1]
+
+
+def comment_rows(lines: List[str]) -> Optional[Set[int]]:
+    """Rows that hold a comment; None when the source cannot be tokenized."""
+    source = io.StringIO("\n".join(lines) + "\n", newline="\n")
+    try:
+        tokens = tokenize.generate_tokens(source.readline)
+        return {token.start[0] for token in tokens if token.type == tokenize.COMMENT}
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return None
+
+
+def hash_text_rows(tree: ast.AST, lines: List[str]) -> Set[int]:
+    """Rows that start with `#` and are not a comment: text inside a string. A comment
+    between two parts of one string is told apart by the tokenizer, which reads only a
+    file with such a row."""
+    rows: Set[int] = set()
+    for node in walk_nodes(tree):
+        if isinstance(node, ast.Constant) and (node.end_lineno or 0) > node.lineno:
+            for row in range(node.lineno + 1, (node.end_lineno or 0) + 1):
+                if lines[row - 1].lstrip().startswith("#"):
+                    rows.add(row)
+    comments = comment_rows(lines) if rows else None
+    return rows - comments if comments is not None else set()
+
+
+def raises_not_implemented(node: ast.AST) -> bool:
+    """`raise NotImplementedError`, called or not."""
+    if not isinstance(node, ast.Raise):
+        return False
+    raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+    return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
 
 
 def is_type_checking(test: ast.AST) -> bool:

@@ -9,7 +9,7 @@ import tokenize
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from slop_detector.ast_index import NOQA_BARE, NOQA_SPECIFIC, walk_nodes
+from slop_detector.ast_index import NOQA_BARE, NOQA_SPECIFIC, source_lines, walk_nodes
 from slop_detector.patterns.base import Axis, BasePattern, Issue, Severity
 
 # As mypy reads it: a comment that starts with the type-ignore words, whole word.
@@ -79,7 +79,7 @@ class LintEscapePattern(BasePattern):
         # A source the tokenizer rejects: the 3.19 rule (lines with a string are skipped).
         string_lines = self._string_literal_lines(tree)
         candidates = []
-        for lineno, raw in enumerate(content.splitlines(), start=1):
+        for lineno, raw in enumerate(source_lines(content), start=1):
             stripped = raw.lstrip()
             if stripped and not stripped.startswith("#") and lineno not in string_lines:
                 column = raw.find("#")

@@ -10,6 +10,7 @@ from slop_detector.ast_index import (
     NOQA_SPECIFIC,
     dunder_all,
     is_type_checking,
+    source_lines,
     walk_nodes,
 )
 from slop_detector.models import DDCResult
@@ -178,7 +179,7 @@ class DDCCalculator:
         or for every rule, on any line of the statement; a name renamed to itself
         (`x as x`), which re-exports it; and `*`, whose names this file does not show."""
         marked: Set[str] = set()
-        lines = content.split("\n")  # as ast counts them: splitlines() also breaks at a form feed
+        lines = source_lines(content)
         for node in walk_nodes(tree):
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue

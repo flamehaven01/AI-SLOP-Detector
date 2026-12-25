@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from slop_detector.ast_index import source_lines
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.finding_identity import bind_lines, read_source
 from slop_detector.languages.code_view import code_lines
@@ -441,7 +442,7 @@ class JSAnalyzer:
         lang = _TSX_LANG if is_tsx else (_TS_LANG if is_ts else _JS_LANG)
         root = TSParser(lang).parse(content.encode("utf-8", errors="replace")).root_node
 
-        lines = content.splitlines()
+        lines = source_lines(content)
         total = len(lines)
         blank_lines_set, comment_lines_set = self._classify_lines(root, lines)
         code_lines = sum(
@@ -672,7 +673,7 @@ class JSAnalyzer:
         self, file_path: str, content: str, language: str, is_ts: bool
     ) -> JSFileAnalysis:
         """Regex-based fallback when tree-sitter is unavailable."""
-        lines = content.splitlines()
+        lines = source_lines(content)
         total = len(lines)
         blank = 0
         comment = 0

@@ -4,7 +4,7 @@ import ast
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union, cast
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import source_lines, walk_nodes
 
 DocstringNode = Union[ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef]
 
@@ -239,7 +239,7 @@ class DocstringInflationDetector:
 
     def _count_module_implementation_lines(self, tree: ast.Module, content: str) -> int:
         """Count module-level implementation lines."""
-        lines = content.splitlines()
+        lines = source_lines(content)
         total_lines = len(lines)
 
         # Count docstring lines to subtract

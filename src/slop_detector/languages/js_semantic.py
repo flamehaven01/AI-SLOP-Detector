@@ -33,6 +33,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from slop_detector.ast_index import source_lines
 from slop_detector.finding_identity import fingerprint
 from slop_detector.languages.js_facts import ModuleFacts, RuleOutcome, module_facts
 from slop_detector.languages.js_rule_async import async_completion
@@ -169,7 +170,7 @@ def bind_semantic(findings: List[SemanticFinding], content: str) -> None:
     """Address each candidate by its line text and line, as finding_identity.bind_lines
     does for the structural issues: one candidate of a kind on a line keeps L<line>,
     several are told apart by their order."""
-    lines = content.splitlines()
+    lines = source_lines(content)
     shared = Counter((f.kind, f.line) for f in findings)
     order: Counter = Counter()
     for f in findings:

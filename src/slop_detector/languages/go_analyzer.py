@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from slop_detector.ast_index import source_lines
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.finding_identity import bind_lines, read_source
 from slop_detector.languages import go_ast
@@ -295,7 +296,7 @@ class GoAnalyzer:
     # ------------------------------------------------------------------
 
     def _analyze_ast(self, file_path: str, content: str, root: Any, data: bytes) -> GoFileAnalysis:
-        lines = content.splitlines()
+        lines = source_lines(content)
         view, notes, ends_in_comment = views(content, "go")
         blank = comment = 0
         issues: List[GoIssue] = []
@@ -350,7 +351,7 @@ class GoAnalyzer:
     # ------------------------------------------------------------------
 
     def _analyze_regex(self, file_path: str, content: str) -> GoFileAnalysis:
-        lines = content.splitlines()
+        lines = source_lines(content)
         total = len(lines)
         blank = comment = 0
         issues: List[GoIssue] = []

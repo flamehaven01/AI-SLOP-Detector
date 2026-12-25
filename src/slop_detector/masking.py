@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, Tuple
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import source_lines, walk_nodes
 from slop_detector.models import MaskedIssue
 from slop_detector.path_facts import PathFacts, facts_for
 from slop_detector.patterns.base import Issue, Severity
@@ -49,7 +49,7 @@ class FrameworkMasker:
 
     @staticmethod
     def _line_text(content: str, line_number: int) -> str:
-        lines = content.splitlines()
+        lines = source_lines(content)
         if 1 <= line_number <= len(lines):
             return lines[line_number - 1]
         return ""

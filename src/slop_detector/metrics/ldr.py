@@ -6,7 +6,7 @@ import ast
 import builtins
 from typing import Iterator, Mapping
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import hash_text_rows, raises_not_implemented, source_lines, walk_nodes
 from slop_detector.models import LDRResult
 
 
@@ -67,20 +67,13 @@ def _returns_name_set_to_none(first: ast.stmt, last: ast.stmt) -> bool:
     )
 
 
-def _raises_not_implemented(node: ast.AST) -> bool:
-    if not isinstance(node, ast.Raise):
-        return False
-    raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-    return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
-
-
 def placeholder_line_numbers(tree: ast.AST, lines: list[str]) -> set[int]:
     """Lines of the `pass`, `...` and `raise NotImplementedError` statements that share no
     line with other code (`if x: pass` is code; a comment beside the statement is not)."""
     rows: set[int] = set()
     for node in walk_nodes(tree):
         if isinstance(node, ast.stmt) and (
-            isinstance(node, ast.Pass) or _is_ellipsis_stmt(node) or _raises_not_implemented(node)
+            isinstance(node, ast.Pass) or _is_ellipsis_stmt(node) or raises_not_implemented(node)
         ):
             end = node.end_lineno or node.lineno
             before = lines[node.lineno - 1][: node.col_offset]  # blank, or there is code
@@ -96,7 +89,7 @@ def _is_declaration_body(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> b
     if is_empty_function(func_node):
         return True
     body = [node for node in func_node.body if not _is_docstring_stmt(node)]
-    return len(body) == 1 and _raises_not_implemented(body[0])
+    return len(body) == 1 and raises_not_implemented(body[0])
 
 
 def _module_statements(body: list[ast.stmt], top: bool = True) -> Iterator[tuple[ast.stmt, bool]]:
@@ -267,7 +260,7 @@ class LDRCalculator:
         if _Path(file_path).name == "__init__.py":
             non_empty = [
                 ln
-                for i, ln in enumerate(content.splitlines(), 1)
+                for i, ln in enumerate(source_lines(content), 1)
                 if ln.strip() and not ln.strip().startswith("#") and i not in docstring_lines
             ]
             if len(non_empty) == 0:
@@ -302,13 +295,15 @@ class LDRCalculator:
         declaration_lines = 0
 
         # Use enumerate to get 1-based line numbers matching AST
-        lines = content.split("\n")
+        lines = source_lines(content)
+        text_rows = hash_text_rows(tree, lines)
         empty_rows = empty_func_lines | placeholder_line_numbers(tree, lines)
         for i, line in enumerate(lines, 1):
             stripped = line.strip()
 
             # Skip empty lines, comment-only lines, and docstring lines
-            if not stripped or stripped.startswith("#") or i in docstring_lines:
+            comment = stripped.startswith("#") and i not in text_rows
+            if not stripped or comment or i in docstring_lines:
                 continue
 
             total_lines += 1

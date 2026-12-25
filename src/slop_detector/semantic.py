@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple, Union
 
-from slop_detector.ast_index import walk_nodes
+from slop_detector.ast_index import raises_not_implemented, walk_nodes
 from slop_detector.patterns.declared_intent import declared_intent
 from slop_detector.patterns.ignored_parameter import (
     DYNAMIC_EXECUTORS as _DYNAMIC_EXECUTORS,
@@ -762,10 +762,7 @@ def _left_to_subclasses(method: FunctionNode) -> bool:
     """The body ends in `raise NotImplementedError`: a subclass, possibly in
     another module, supplies the method that `self.` dispatches to."""
     body = _reachable(method.body)
-    exc = body[-1].exc if body and isinstance(body[-1], ast.Raise) else None
-    if isinstance(exc, ast.Call):
-        exc = exc.func
-    return isinstance(exc, ast.Name) and exc.id == "NotImplementedError"
+    return bool(body) and raises_not_implemented(body[-1])
 
 
 def _parents(nodes: List[ast.AST]) -> Dict[ast.AST, ast.AST]:

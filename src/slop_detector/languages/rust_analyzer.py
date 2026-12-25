@@ -27,6 +27,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from slop_detector.ast_index import source_lines
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.finding_identity import bind_lines, read_source
 
@@ -543,7 +544,7 @@ def _analyze(
     comments: List[_Comment],
     ast_mode: bool,
 ) -> RustFileAnalysis:
-    lines = content.splitlines()
+    lines = source_lines(content)
     spans = _test_spans(tokens)
     calls = _macro_issues(tokens, spans)
     issues = sorted(calls + _comment_issues(comments, spans), key=lambda i: (i.line, i.column))

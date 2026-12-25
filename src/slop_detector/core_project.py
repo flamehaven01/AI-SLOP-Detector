@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from slop_detector import language_registry as registry
+from slop_detector.ast_index import source_lines
 from slop_detector.config import Config
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.file_role import role_skips
@@ -441,7 +442,7 @@ def create_error_analysis(file_path: str, error: str, content: str = "") -> File
     """
     from slop_detector.models import DDCResult, InflationResult, LDRResult
 
-    lines = sum(1 for ln in content.splitlines() if ln.strip() and not ln.strip().startswith("#"))
+    lines = sum(1 for ln in source_lines(content) if ln.strip() and not ln.strip().startswith("#"))
     return FileAnalysis(
         file_path=file_path,
         ldr=LDRResult(lines, 0, lines, 0.0, "N/A"),

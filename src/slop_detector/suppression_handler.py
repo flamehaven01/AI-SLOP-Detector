@@ -13,6 +13,7 @@ import hashlib
 import re
 from typing import List, Optional, Tuple
 
+from slop_detector.ast_index import comment_rows, source_lines
 from slop_detector.models import SuppressionDirective, SuppressionLedgerEntry
 
 _SUPPRESSION_RE = re.compile(r"^\s*#\s*slop-(disable-next-line|disable|enable)\b(?:\s+(.+?))?\s*$")
@@ -25,9 +26,12 @@ class SuppressionHandler:
     @staticmethod
     def parse_comment_suppressions(content: str) -> List[SuppressionDirective]:
         directives: List[SuppressionDirective] = []
-        for lineno, line in enumerate(content.splitlines(), start=1):
-            match = _SUPPRESSION_RE.match(line)
-            if not match:
+        lines = source_lines(content)
+        matches = [(n, m) for n, m in enumerate(map(_SUPPRESSION_RE.match, lines), 1) if m]
+        # Quoted in a string (a docstring that shows how to write one) it is only text.
+        comments = comment_rows(lines) if matches else None
+        for lineno, match in matches:
+            if comments is not None and lineno not in comments:
                 continue
             kind, payload = match.groups()
             scope = "next_line" if kind == "disable-next-line" else "block"

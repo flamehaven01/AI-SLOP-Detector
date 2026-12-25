@@ -6,6 +6,7 @@ import ast
 import re
 from typing import List, Optional, Union
 
+from slop_detector.ast_index import raises_not_implemented, source_lines
 from slop_detector.patterns.base import ASTPattern, Axis, Issue, RegexPattern, Severity
 from slop_detector.patterns.declared_intent import (
     _TIME_LIMITED,
@@ -383,7 +384,7 @@ class _IntentAwarePattern(ASTPattern):
     def check(self, tree: ast.AST, file, content) -> List[Issue]:
         self._intent = declared_intent(tree)
         if self._intent.source_lines is None and isinstance(content, str):
-            self._intent.source_lines = content.splitlines()
+            self._intent.source_lines = source_lines(content)
         try:
             return super().check(tree, file, content)
         finally:
@@ -549,13 +550,7 @@ class NotImplementedPattern(_IntentAwarePattern):
         if self._declared(node, body[-1]):
             return None
         note = _cosmetic_note(body)
-        exc = body[-1].exc
-        is_not_impl = (
-            isinstance(exc, ast.Call)
-            and isinstance(exc.func, ast.Name)
-            and exc.func.id == "NotImplementedError"
-        ) or (isinstance(exc, ast.Name) and exc.id == "NotImplementedError")
-        if is_not_impl:
+        if raises_not_implemented(body[-1]):
             return self.create_issue_from_node(
                 node,
                 file,
