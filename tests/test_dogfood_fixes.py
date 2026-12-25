@@ -82,7 +82,8 @@ def _words(root: Path, source: str) -> List[str]:
     ]
 
 
-def test_a_dict_key_in_a_vocabulary_table_is_not_a_claim(root):
+def test_the_entries_of_a_dict_literal_are_not_claims(root):
+    assert _words(root, 'CONFIG = {"summary": "a scalable service"}\n') == []  # data since 3.25
     source = 'REQUIREMENTS = {\n    "production-ready": ["tests"],\n    "scalable": ["cache"],\n}\n'
     assert _words(root, source) == []
 
@@ -110,7 +111,6 @@ def test_argparse_help_and_description_are_not_claims(root):
         ),
         ('import logging\nlogging.info("production-ready service")\n', "production-ready"),
         ('message = "a scalable service"\n', "scalable"),
-        ('CONFIG = {"summary": "a scalable service"}\n', "scalable"),
         (
             'import argparse\nargparse.ArgumentParser().error("needs a scalable service")\n',
             "scalable",
@@ -121,7 +121,6 @@ def test_argparse_help_and_description_are_not_claims(root):
         "docstring",
         "log-message",
         "assigned-string",
-        "dict-value",
         "non-metadata-call",
     ],
 )

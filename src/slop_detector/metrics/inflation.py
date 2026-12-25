@@ -10,7 +10,6 @@ from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from slop_detector.ast_index import walk_nodes
 from slop_detector.claims import NEGATION
-from slop_detector.metrics.ldr import docstring_line_numbers
 from slop_detector.models import InflationResult
 
 logger = logging.getLogger(__name__)
@@ -109,8 +108,8 @@ def _prose_spans(content: str) -> Optional[Spans]:
     return spans
 
 
-# Strings whose role is metadata, not prose (claim-source boundary): keys of a
-# dict literal (vocabulary tables) and argparse help / description text.
+# Strings whose role is metadata, not prose (claim-source boundary): entries of a dict,
+# list, tuple or set literal (tables), and argparse help / description text.
 _CLI_TEXT_CALLS = frozenset(
     {
         "ArgumentParser",
@@ -133,7 +132,9 @@ def _metadata_spans(tree: ast.AST, lines: List[str]) -> Spans:
     nodes: List[ast.expr] = []
     for node in walk_nodes(tree):
         if isinstance(node, ast.Dict):
-            nodes.extend(key for key in node.keys if key is not None)
+            nodes.extend(entry for entry in [*node.keys, *node.values] if entry is not None)
+        elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            nodes.extend(node.elts)
         elif isinstance(node, ast.Call):
             func = node.func
             name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
@@ -289,6 +290,9 @@ class InflationCalculator:
         "architecture": ["multiprocessing", "concurrent", "asyncio"],
         "quality": ["numba", "cython"],
     }
+    # The claims such a use is evidence of: concurrent, cached or compiled code can be
+    # scalable or fast. It says nothing about robust, production-ready and the rest.
+    SUPPORTABLE = frozenset({"scalable", "performant", "optimized"})
 
     def __init__(self, config):
         """Initialize with config."""
@@ -328,7 +332,6 @@ class InflationCalculator:
         justified_jargon = []
         jargon_details = []
         func_scopes = self._build_function_scopes(tree, lines)
-        docstrings = docstring_line_numbers(tree)
         # Tokenized at most once per file, and only once a jargon candidate is
         # found: most files have none, and tokenizing them dominated the cost.
         prose: Optional[Spans] = None
@@ -337,8 +340,6 @@ class InflationCalculator:
         tokenized = False
 
         for line_idx, line in enumerate(lines, 1):
-            if line_idx not in docstrings and self._is_data_literal_entry(line):
-                continue
             line_lower = line.lower()
             for category, word, lowered, pattern in _WORD_PATTERNS:
                 # A regex hit needs the word as a substring: skip the regex otherwise.
@@ -352,11 +353,11 @@ class InflationCalculator:
                     if not _in_prose(prose, line_idx, match.start(), match.end()):
                         continue  # import path, attribute, or identifier: code, not a claim
                     if metadata and _in_prose(metadata, line_idx, match.start(), match.end()):
-                        continue  # dict key or CLI help text: metadata, not a claim
+                        continue  # table entry or CLI help text: metadata, not a claim
                     if _is_negated(line, match.start(), prose, line_idx):
                         continue  # "not robust" claims nothing
                     jargon_found.append(word)
-                    is_justified = self._is_jargon_justified_scoped(
+                    is_justified = word in self.SUPPORTABLE and self._is_jargon_justified_scoped(
                         category, line_idx, func_scopes, justifiers
                     )
                     if is_justified:
@@ -370,12 +371,6 @@ class InflationCalculator:
                         }
                     )
         return jargon_found, justified_jargon, jargon_details
-
-    @staticmethod
-    def _is_data_literal_entry(line: str) -> bool:
-        """Return True for standalone quoted literals inside list-like vocab tables."""
-        stripped = line.strip()
-        return bool(re.fullmatch(r"[rubfRUBF]{0,2}([\"\']).*?\1,?", stripped))
 
     # Minimum denominator for jargon density: prevents single hits in tiny files
     # (e.g. a 7-line constants file) from producing disproportionately high scores.
@@ -514,9 +509,15 @@ class InflationCalculator:
 
 
 # (category, word, lowercase word, whole-word pattern) in JARGON order, compiled
-# once: the scan used to escape and look up every pattern on every line.
+# once: the scan used to escape and look up every pattern on every line. After a blank,
+# a quote or the start of the line, `--word` is the name of an option, not a claim.
 _WORD_PATTERNS = [
-    (category, word, word.lower(), re.compile(r"\b" + re.escape(word.lower()) + r"\b"))
+    (
+        category,
+        word,
+        word.lower(),
+        re.compile(r"(?<![\s\"'`]--)(?<!^--)\b" + re.escape(word.lower()) + r"\b"),
+    )
     for category, words in InflationCalculator.JARGON.items()
     for word in words
 ]

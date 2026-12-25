@@ -11,6 +11,7 @@ import ast
 import pytest
 
 from slop_detector.config import Config
+from slop_detector.core import SlopDetector
 from slop_detector.metrics.ldr import LDRCalculator, is_empty_function
 
 
@@ -123,3 +124,97 @@ def test_returning_a_name_that_was_just_set_to_none_is_empty(body):
 )
 def test_any_other_body_is_not(body):
     assert not _empty(f"def f():\n    {body}\n")
+
+
+# -- L6. a base name does not excuse an empty body -----------------------------------------
+
+
+def _class_file(base, body):
+    methods = "".join(f"    def m{i}(self, x):\n        {body}\n\n" for i in range(8))
+    return f"from abc import ABC\n\nfrom q import Base\n\n\nclass Loader({base}):\n{methods}"
+
+
+def _scan(tmp_path, code, config=None):
+    path = tmp_path / "m.py"
+    path.write_text(code, encoding="utf-8")
+    settings = None
+    if config:
+        settings = tmp_path / "c.yaml"
+        settings.write_text(config, encoding="utf-8")
+    return SlopDetector(config_path=str(settings) if settings else None).analyze_file(str(path))
+
+
+def test_empty_methods_weigh_the_same_whatever_the_base(tmp_path):
+    abc, plain = (_scan(tmp_path, _class_file(base, "pass")) for base in ("ABC", "Base"))
+    assert abc.ldr.ldr_score == plain.ldr.ldr_score < 0.3
+    assert abc.deficit_breakdown["ldr_penalty"] > 0
+    assert any("Logic density" in w for w in abc.warnings)
+
+
+@pytest.mark.parametrize("body", ["...", "pass", "raise NotImplementedError"])
+def test_a_real_interface_still_loses_nothing(tmp_path, body):
+    methods = "".join(
+        f"    @abstractmethod\n    def m{i}(self, x):\n        {body}\n\n" for i in range(8)
+    )
+    abc = f"from abc import ABC, abstractmethod\n\n\nclass Loader(ABC):\n{methods}"
+    protocol = "from typing import Protocol\n\n\nclass Loader(Protocol):\n" + methods.replace(
+        "    @abstractmethod\n", ""
+    )
+    for code in (abc, protocol):
+        result = _scan(tmp_path, code)
+        assert result.file_role == "stub"
+        assert (result.ldr.ldr_score, result.deficit_breakdown["ldr_penalty"]) == (1.0, 0.0)
+
+
+def test_an_interface_may_have_empty_hooks_but_must_declare_something(tmp_path):
+    hook = "    def on_start(self):\n        pass\n"
+    abstract = "    @abstractmethod\n    def load(self, x): ...\n\n"
+    head = "from abc import ABC, abstractmethod\n\n\n"
+    roles = {}
+    for name, body in {
+        "declares": f"class A(ABC):\n{abstract}{hook}",
+        "only the base": f"class A(ABC):\n{hook}",
+        "one of two": f"class A(ABC):\n{abstract}{hook}\n\nclass B(ABC):\n{hook}",
+        "no method": "class A(ABC):\n    x = 1\n",
+    }.items():
+        result = _scan(tmp_path, head + body)
+        roles[name] = (result.file_role, result.deficit_breakdown["ldr_penalty"] > 0)
+    assert roles == {
+        "declares": ("stub", False),
+        "only the base": ("source", True),
+        "one of two": ("source", True),
+        "no method": ("stub", False),
+    }
+
+
+# -- L7. the warning follows the configured thresholds -------------------------------------
+
+HALF_EMPTY = "import a\n\n\ndef g(x):\n    pass\n\n\ndef h(x):\n    return a.b(x)\n"  # LDR 0.6
+
+
+def _density_warnings(tmp_path, code, config=None):
+    return [w.split(":")[0] for w in _scan(tmp_path, code, config).warnings if "density" in w]
+
+
+@pytest.mark.parametrize(
+    "ldr, expected",
+    [
+        ("{acceptable: 0.95}", ["WARNING"]),
+        ("{acceptable: 0.95, critical: 0.8}", ["CRITICAL"]),
+        ("{acceptable: 0.6}", []),
+        ("{acceptable: 0.61}", ["WARNING"]),
+    ],
+)
+def test_the_density_warning_follows_the_config(tmp_path, ldr, expected):
+    assert _density_warnings(tmp_path, HALF_EMPTY, f"thresholds:\n  ldr: {ldr}\n") == expected
+
+
+def test_the_default_density_warnings_are_unchanged(tmp_path):
+    assert _density_warnings(tmp_path, HALF_EMPTY) == []
+    assert _density_warnings(tmp_path, HALF_EMPTY + "\n\ndef k(x):\n    pass\n") == ["WARNING"]
+    assert _density_warnings(tmp_path, _class_file("Base", "pass")) == ["CRITICAL"]
+
+
+def test_a_threshold_does_not_change_the_score(tmp_path):
+    strict = _scan(tmp_path, HALF_EMPTY, "thresholds:\n  ldr: {acceptable: 0.95}\n")
+    assert strict.deficit_score == _scan(tmp_path, HALF_EMPTY).deficit_score

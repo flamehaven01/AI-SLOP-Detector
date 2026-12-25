@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from slop_detector.ast_index import walk_nodes
+from slop_detector.metrics.ldr import declared_line_numbers
 from slop_detector.path_facts import PathFacts, facts_for
 
 
@@ -22,7 +23,7 @@ class FileRole(Enum):
     TEST = "test"  # test file — already excluded by .slopconfig; kept for API
     MODEL = "model"  # has a @dataclass; descriptive only, skips no metric
     CORPUS = "corpus"  # intentional slop corpus (tests/corpus/**); skips no metric
-    STUB = "stub"  # classes all named Protocol/ABC — skip LDR (bodies are `...`)
+    STUB = "stub"  # interface classes (Protocol/ABC) that declare; skip LDR
 
 
 # Which metric checks to suppress per role.
@@ -38,8 +39,8 @@ ROLE_SKIP: dict[FileRole, frozenset[str]] = {
     # CORPUS: analyzed normally. Project scans leave the fixtures out through
     # the `ignore` list ("tests/**" is in the default and in .slopconfig.yaml).
     FileRole.CORPUS: frozenset(),
-    # STUB: the role is read from the names of the bases, so the pattern rules still
-    # run (3.24.2): they know a declaration, and a class with code in it is code.
+    # STUB: an empty hook beside the declarations of an interface is not missing logic. The
+    # pattern rules still run (3.24.2): a class with code in it is code.
     FileRole.STUB: frozenset({"ldr"}),
 }
 
@@ -112,8 +113,8 @@ def classify_file(
                     return FileRole.MODEL
 
     # STUB / INTERFACE: all top-level class definitions inherit from Protocol or ABC
-    # and there are no top-level function definitions. These files consist entirely
-    # of `...`-body stubs, so LDR is structurally near zero — not a logic deficit.
+    # and there are no top-level function definitions. A class that has methods and declares
+    # none of them only borrows the name of the base: its empty bodies count (3.25).
     _abstract_bases = frozenset({"Protocol", "ABC", "ABCMeta"})
 
     def _is_abstract_base(node: ast.ClassDef) -> bool:
@@ -126,7 +127,13 @@ def classify_file(
 
     class_nodes = [n for n in body_nodes if isinstance(n, ast.ClassDef)]
     if class_nodes and func_nodes == 0 and all(_is_abstract_base(c) for c in class_nodes):
-        return FileRole.STUB
+        declared = declared_line_numbers(tree)
+        methods = [
+            [m.lineno for m in c.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            for c in class_nodes
+        ]
+        if all(not rows or declared.intersection(rows) for rows in methods):
+            return FileRole.STUB
 
     return FileRole.SOURCE
 

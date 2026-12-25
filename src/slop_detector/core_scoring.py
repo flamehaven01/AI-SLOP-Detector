@@ -6,6 +6,7 @@ import re
 from math import exp, log
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from slop_detector.config import Config
 from slop_detector.diagnostic_bands import classify_deficit
 from slop_detector.metrics.hallucination_deps import namespace_import_names
 from slop_detector.models import SlopStatus
@@ -60,14 +61,18 @@ def compute_gqg(
 
 
 def build_metric_warnings(
-    ldr: Any, inflation: Any, ddc: Any, skip: frozenset = frozenset()
+    ldr: Any,
+    inflation: Any,
+    ddc: Any,
+    skip: frozenset = frozenset(),
+    ldr_thresholds: Mapping[str, float] = Config.DEFAULT_CONFIG["thresholds"]["ldr"],
 ) -> List[str]:
     """Generate threshold warnings for metrics that apply to a file role."""
     warnings: List[str] = []
     if "ldr" not in skip:
-        if ldr.ldr_score < 0.30:
+        if ldr.ldr_score < ldr_thresholds["critical"]:
             warnings.append(f"CRITICAL: Logic density only {ldr.ldr_score:.2%}")
-        elif ldr.ldr_score < 0.60:
+        elif ldr.ldr_score < ldr_thresholds["acceptable"]:
             warnings.append(f"WARNING: Low logic density {ldr.ldr_score:.2%}")
     if "inflation" not in skip:
         if inflation.inflation_score > 1.0:
@@ -214,6 +219,7 @@ def calculate_slop_status(
     ddc: Any,
     pattern_issues: Optional[List[Issue]] = None,
     skip: frozenset = frozenset(),
+    ldr_thresholds: Mapping[str, float] = Config.DEFAULT_CONFIG["thresholds"]["ldr"],
 ) -> tuple[float, SlopStatus, List[str], Dict[str, float]]:
     """Calculate the deterministic score, status, warnings, and attribution."""
     pattern_issues = pattern_issues or []
@@ -245,7 +251,7 @@ def calculate_slop_status(
         base_deficit_score,
         deficit_score,
     )
-    warnings = build_metric_warnings(ldr, inflation, ddc, skip=skip)
+    warnings = build_metric_warnings(ldr, inflation, ddc, skip, ldr_thresholds)
     if critical_patterns:
         warnings.append(f"PATTERNS: {len(critical_patterns)} critical issues found")
     if high_patterns:

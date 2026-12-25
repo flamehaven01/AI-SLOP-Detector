@@ -901,7 +901,13 @@ class SlopDetector:
     ) -> tuple[float, SlopStatus, List[str], Dict[str, float]]:
         """Backward-compatible facade for deterministic score calculation."""
         return calculate_slop_status(
-            self.config.get_weights(), ldr, inflation, ddc, pattern_issues, skip=skip
+            self.config.get_weights(),
+            ldr,
+            inflation,
+            ddc,
+            pattern_issues,
+            skip=skip,
+            ldr_thresholds=self.config.config["thresholds"]["ldr"],
         )
 
     def _compute_deficit_breakdown(

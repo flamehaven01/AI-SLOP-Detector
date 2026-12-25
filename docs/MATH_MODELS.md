@@ -65,6 +65,10 @@ Grades come from the configured LDR thresholds (defaults shown):
 | critical   | ldr >= 0.30    |
 | F          | ldr < 0.30     |
 
+The report warns below `acceptable` and marks it critical below `critical` (since
+3.25.0 at the configured values; until 3.24.2 always at 0.60 and 0.30). The warnings
+do not enter the score.
+
 ### Declarations
 
 Some empty lines only declare an interface. With the `abc_interface` exception
@@ -134,16 +138,22 @@ no function. A configuration file (a name matching
 scores 0 while that exception is enabled (the default).
 
 Jargon is counted only in prose: comments, docstrings, and string literals.
-Code tokens (identifiers, import paths), a leading license notice, dict keys,
-and argparse `help` / `description` / `epilog` / `usage` text are not claims.
+Code tokens (identifiers, import paths), a leading license notice, the entries of
+a dict, list, tuple or set literal (tables of words, labels or descriptions), an
+option name (`--fault-tolerant`), and argparse `help` / `description` / `epilog` /
+`usage` text are not claims.
+
+Since 3.25.0 this does not depend on the layout. Until 3.24.2 a string alone on its
+line was skipped whatever it was, so a message wrapped over two lines claimed nothing,
+and a table written on one line did. **Limit:** a real claim kept in such a table
+(`{"summary": "a scalable service"}`) is not counted.
 
 Since 3.25.0 a negated word is not a claim either ("not robust", "no robust way"):
 a negation counts when it stands before the word in the same clause, on the same line
 of the same comment or string. "Not only robust" and "not the fastest, but robust"
 still claim. A negation on the line above, or one that denies something else in the
 clause ("cannot fail because it is robust"), is not told apart. A docstring counts
-however many lines it takes; until 3.24.2 one written on a single line was skipped,
-like the quoted entries of a word table, which are still not claims.
+however many lines it takes; until 3.24.2 one written on a single line was skipped.
 
 ### Complexity Modifier Behaviour
 
@@ -296,7 +306,7 @@ DDC counts as 1.0 and a skipped inflation as 0 (`SkipProxy` in
 |---|---|
 | `__init__.py` (INIT) | LDR, DDC |
 | a module whose top-level statements are at least 70% imports and assignments, with no top-level function and (since 3.25.0) no class that has methods (RE_EXPORT) | DDC |
-| a module whose top-level classes all derive from `Protocol` / `ABC` / `ABCMeta`, with no top-level function (STUB) | LDR (until 3.24.1 also the pattern checks) |
+| a module whose top-level classes all derive from `Protocol` / `ABC` / `ABCMeta`, with no top-level function, where (since 3.25.0) each class that has methods declares at least one of them, as an abstract or a `Protocol` method (STUB) | LDR (until 3.24.1 also the pattern checks) |
 | no executable code (empty, comments or a docstring only) | LDR, DDC (flag `no_executable_code`) |
 | any file under `--patterns-only` (`advanced.patterns_only`) | LDR, inflation, DDC |
 
@@ -594,6 +604,10 @@ decorators and `.vectorize` for quality claims. An
 import statement alone justifies nothing; comments, strings, identifier names,
 and the claim word itself are never evidence. Jargon at module level (outside
 any function) is justified when the library is used anywhere in the file.
+
+Since 3.25.0 such a use supports only the claims it is evidence of: `scalable`,
+`performant` and `optimized`. Until 3.24.2 one `asyncio` call also justified
+"mission-critical", and one `@lru_cache` "state-of-the-art".
 
 ### Example
 

@@ -293,7 +293,7 @@ def _warn_ignored_keys(raw: Dict[str, Any]) -> None:
 class Config:
     """Configuration manager with YAML support and sensible defaults."""
 
-    DEFAULT_CONFIG = {
+    DEFAULT_CONFIG: Dict[str, Any] = {
         "version": "2.0",
         "thresholds": {
             "ldr": {

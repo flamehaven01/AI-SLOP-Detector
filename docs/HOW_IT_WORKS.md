@@ -201,9 +201,10 @@ flowchart TD
 
 More complexity raises the score: the modifier makes jargon in complex code
 cost more, it does not excuse it. A file with no logic lines scores 10 when it
-has any unjustified jargon, else 0. Architecture words are justified where the
-same function uses `multiprocessing`, `concurrent` or `asyncio`; quality words
-where it uses `numba` or `cython`, a cache decorator or `.vectorize`. The score's
+has any unjustified jargon, else 0. Only claims of speed or scale can be
+justified: "scalable" where the same function uses `multiprocessing`,
+`concurrent` or `asyncio`; "optimized" and "performant" where it uses `numba` or
+`cython`, a cache decorator or `.vectorize`. The score's
 inflation dimension is `1 - min(inflation, 2.0) / 2.0`, so values above 2.0 add
 nothing more. Formula details:
 [MATH_MODELS.md](MATH_MODELS.md).
