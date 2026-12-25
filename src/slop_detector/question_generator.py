@@ -432,7 +432,7 @@ class QuestionGenerator:
             "todo_comment": "When will this TODO be addressed? Is there a ticket for it?",
             "fixme_comment": "What needs to be fixed here? Is there a ticket tracking this?",
             "hack_comment": "What's the proper solution to replace this hack?",
-            "interface_only_class": "Should this be an Abstract Base Class (ABC) instead?",
+            "interface_only_class": "Is this an interface? Then mark its methods @abstractmethod; ABC alone declares nothing.",
             "bare_except": "What specific exceptions should be caught here?",
             "mutable_default_arg": "Is this mutable default argument intentional? It can cause bugs.",
             "star_import": "Which specific imports are actually needed from this module?",

@@ -6,7 +6,7 @@ import ast
 import re
 from typing import List, Optional, Union
 
-from slop_detector.ast_index import raises_not_implemented, source_lines
+from slop_detector.ast_index import methods_of, raises_not_implemented, source_lines
 from slop_detector.patterns.base import ASTPattern, Axis, Issue, RegexPattern, Severity
 from slop_detector.patterns.declared_intent import (
     _TIME_LIMITED,
@@ -47,8 +47,8 @@ def _has_abstractmethod(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> b
 def _is_overload(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
     """Return True for a `typing.overload` signature (its `...` body is required).
 
-    Only `@overload` and `@typing.overload`; another object's `.overload` or an
-    aliased `typing` module is not resolved here.
+    Only `@overload` and `@typing.overload` as written; DeclaredIntent.is_overload
+    also knows the names the module imports it by.
     """
     for d in node.decorator_list:
         if isinstance(d, ast.Name) and d.id == "overload":
@@ -393,6 +393,9 @@ class _IntentAwarePattern(ASTPattern):
     def _declared(self, node, stmt: ast.stmt) -> bool:
         return self._intent is not None and is_declared_body(self._intent, node, stmt)
 
+    def _overload(self, node) -> bool:
+        return _is_overload(node) or (self._intent is not None and self._intent.is_overload(node))
+
     def _registered(self, node) -> bool:
         return self._intent is not None and self._intent.is_registered_by_value(node)
 
@@ -510,7 +513,7 @@ class EllipsisPlaceholderPattern(_IntentAwarePattern):
     def check_node(self, node: ast.AST, file, content) -> Optional[Issue]:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             return None
-        if _has_abstractmethod(node) or _is_overload(node):
+        if _has_abstractmethod(node) or self._overload(node):
             return None
         body = _strip_docstring(node.body)
         if len(body) == 1 and not self._declared(node, body[0]):
@@ -869,7 +872,8 @@ class InterfaceOnlyClassPattern(_IntentAwarePattern):
         # subclasses is meant to hold contracts.
         if self._intent is not None and self._intent.is_interface_class(node):
             return None
-        methods = [n for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        # An @overload line is a signature of the method below it, not a method of its own.
+        methods = [m for m in methods_of(node) if not self._overload(m)]
         if not methods:
             return None
         placeholder_count = self._count_placeholder_methods(methods)
@@ -878,6 +882,6 @@ class InterfaceOnlyClassPattern(_IntentAwarePattern):
                 node,
                 file,
                 message=f"Class has {placeholder_count}/{len(methods)} placeholder methods",
-                suggestion="Use ABC (Abstract Base Class) if this is intentional, or implement methods",
+                suggestion="Implement the methods, or mark them @abstractmethod if this is an interface",
             )
         return None

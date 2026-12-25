@@ -71,6 +71,7 @@ def test_methods_of_declared_interfaces_are_contracts(tmp_path):
                 ...
 
         class Meta(metaclass=ABCMeta):
+            @abc.abstractmethod
             def close(self):
                 return None
 
@@ -182,9 +183,10 @@ def test_decorator_implemented_ellipsis_is_not_a_placeholder(tmp_path):
 
 def test_interface_only_class_respects_declared_and_subclassed_interfaces(tmp_path):
     source = """
-        from abc import ABC
+        from abc import ABC, abstractmethod
 
         class Port(ABC):
+            @abstractmethod
             def send(self):
                 pass
 
@@ -220,7 +222,7 @@ def test_interface_only_class_respects_declared_and_subclassed_interfaces(tmp_pa
                 pass
         """
     found = _findings(tmp_path, source)
-    assert [f for f in found if f[0] == "interface_only_class"] == [("interface_only_class", 32)]
+    assert [f for f in found if f[0] == "interface_only_class"] == [("interface_only_class", 33)]
 
 
 def test_concrete_subclass_of_an_abc_is_still_checked(tmp_path):

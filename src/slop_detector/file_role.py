@@ -11,8 +11,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-from slop_detector.ast_index import walk_nodes
-from slop_detector.metrics.ldr import declared_line_numbers
+from slop_detector.ast_index import declares_a_method, methods_of, walk_nodes
 from slop_detector.path_facts import PathFacts, facts_for
 
 
@@ -127,12 +126,7 @@ def classify_file(
 
     class_nodes = [n for n in body_nodes if isinstance(n, ast.ClassDef)]
     if class_nodes and func_nodes == 0 and all(_is_abstract_base(c) for c in class_nodes):
-        declared = declared_line_numbers(tree)
-        methods = [
-            [m.lineno for m in c.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            for c in class_nodes
-        ]
-        if all(not rows or declared.intersection(rows) for rows in methods):
+        if all(not methods_of(c) or declares_a_method(c) for c in class_nodes):
             return FileRole.STUB
 
     return FileRole.SOURCE

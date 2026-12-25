@@ -240,9 +240,19 @@ import os
 the module says it is meant to be that way. The placeholder patterns read the
 same module-level evidence:
 
-- methods of a declared interface (an `ABC` / `Protocol` base, subscripted or
-  qualified, or `metaclass=ABCMeta`) and base methods that a subclass in the
-  module overrides are contracts, not stubs;
+- methods of a declared interface and base methods that a subclass in the
+  module overrides are contracts, not stubs. An interface is a `Protocol`, or a
+  class with an `ABC` base (subscripted or qualified) or `metaclass=ABCMeta` that
+  declares at least one method: marked abstract, or raising
+  `NotImplementedError`;
+- naming `ABC` alone declares nothing (since 3.25.0): when no method of such a
+  class has code (`__init__` and other dunder methods aside), its empty methods
+  are read as if the base were not there, unless a docstring or comment says that
+  doing nothing is meant. **Limit:** beside a method with code, an empty one is
+  not reported, because an optional hook (`setup`, `teardown`) and a forgotten
+  method look the same in one file;
+- an `@overload` line is a signature, also as `t.overload` after
+  `import typing as t` (since 3.25.0);
 - an override of a module base that returns a constant or `None` is a hook
   implementation; an override that is `pass` or raises is still reported;
 - a `property` / `cached_property` / `classmethod` / `staticmethod` returning a
@@ -465,7 +475,7 @@ class DataProcessor:
     def process(self):
         return transform(self.data)
 
-# Option 2: Use ABC for proper interfaces
+# Option 2: Declare an interface: mark the methods, naming ABC alone is not enough
 from abc import ABC, abstractmethod
 
 class DataProcessor(ABC):

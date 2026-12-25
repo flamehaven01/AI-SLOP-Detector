@@ -597,10 +597,14 @@ def _tree(path: Path) -> Optional[ast.Module]:
 
 
 def _interfaces(path: Path) -> Set[str]:
+    from slop_detector.ast_index import source_lines
     from slop_detector.patterns.declared_intent import declared_interfaces
 
     tree = _tree(path)
-    return declared_interfaces(tree) if tree is not None else set()
+    if tree is None:
+        return set()
+    text = path.read_bytes().decode("utf-8-sig", errors="ignore")
+    return declared_interfaces(tree, source_lines(text))
 
 
 def _symbols(path: Path) -> Optional[Dict[str, List[tuple]]]:

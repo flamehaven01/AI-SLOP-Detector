@@ -4,8 +4,10 @@ A one-line body (`pass`, `...`, `raise NotImplementedError`, a constant) is
 unfinished code only when nothing in the module says it is meant to be that
 way. Evidence the module states:
 
-- the class is declared abstract: an `ABC` / `Protocol` base (subscripted or
-  qualified) or `metaclass=ABCMeta`;
+- the class is an interface: a `Protocol`, or an `ABC` base (subscripted or
+  qualified) or `metaclass=ABCMeta` with a method marked abstract or raising
+  NotImplementedError. A class that only names the base and has no code in any
+  method declares nothing: it is read like a class without the base;
 - the method is a base contract: a subclass defined in the module overrides it;
 - the method overrides a method its base (defined in the module) declares, so a
   constant answer is a hook implementation;
@@ -34,7 +36,12 @@ import ast
 import re
 from typing import Dict, List, Optional, Set, Union
 
-from slop_detector.ast_index import raises_not_implemented, walk_nodes
+from slop_detector.ast_index import (
+    declares_a_method,
+    methods_of,
+    raises_not_implemented,
+    walk_nodes,
+)
 
 FunctionNode = Union[ast.FunctionDef, ast.AsyncFunctionDef]
 
@@ -83,6 +90,16 @@ def _only_raises_not_implemented(function: ast.AST) -> bool:
     if not body or not raises_not_implemented(body[-1]):
         return False
     return all(isinstance(n, ast.Pass) for n in body[:-1])
+
+
+def _is_dunder(function: FunctionNode) -> bool:
+    return function.name.startswith("__") and function.name.endswith("__")
+
+
+def _is_empty_function(function: FunctionNode) -> bool:
+    from slop_detector.metrics.ldr import is_empty_function  # lazy: import cycle
+
+    return is_empty_function(function)
 
 
 def _simple_name(node: ast.expr) -> str:
@@ -252,10 +269,15 @@ class DeclaredIntent:
         for klass in classes:
             for base in klass.bases:
                 self._overridden.setdefault(_simple_name(base), set()).update(_methods(klass))
-        self._abstract: Set[ast.ClassDef] = {k for k in classes if self._declared_abstract(k)}
+        named = {k for k in classes if self._declared_abstract(k)}
+        self._abstract: Set[ast.ClassDef] = {k for k in named if declares_a_method(k)}
+        self._borrowed: Set[ast.ClassDef] = named - self._abstract
         self._name_refs, self._self_attr_refs, self._defined_in = _value_references(tree)
         self.module_bindings: Set[str] = _module_bindings(tree)
         self.nested_module_bindings: Set[str] = _nested_module_bindings(tree)
+        from slop_detector.metrics.ldr import _ImportedName  # lazy: import cycle
+
+        self._overload = _ImportedName(tree, {"typing", "typing_extensions"}, "overload")
         # Source lines, set by the first pattern that has the content.
         self.source_lines: Optional[list] = None
 
@@ -276,15 +298,26 @@ class DeclaredIntent:
         return parent if isinstance(parent, ast.ClassDef) else None
 
     def is_interface_class(self, klass: ast.ClassDef) -> bool:
-        """Declared abstract, or subclassed in the module."""
-        return klass in self._abstract or klass.name in self._overridden
+        """Declared abstract, or subclassed in the module. A class that only names the base
+        is one as far as its methods are contracts."""
+        if klass in self._abstract or klass.name in self._overridden:
+            return True
+        return klass in self._borrowed and any(map(self.is_contract, methods_of(klass)))
 
     def is_contract(self, function: FunctionNode) -> bool:
         """A method of a declared interface, or a base method a subclass overrides."""
         klass = self.enclosing_class(function)
         if klass is None:
             return False
-        return klass in self._abstract or function.name in self._overridden.get(klass.name, set())
+        if klass in self._abstract or function.name in self._overridden.get(klass.name, set()):
+            return True
+        # Beside code, an empty method may be an optional hook: the text of the file cannot
+        # tell. In a class without any code it is empty, unless it says that is meant.
+        return klass in self._borrowed and (
+            any(not _is_dunder(m) and not _is_empty_function(m) for m in methods_of(klass))
+            or _declares_noop(function)
+            or _explains_empty_body(self, function)
+        )
 
     def overrides_module_base(self, function: FunctionNode) -> bool:
         """The method overrides a method that a base defined in the module declares."""
@@ -347,6 +380,10 @@ class DeclaredIntent:
         ]
         return len(siblings) >= 2
 
+    def is_overload(self, function: FunctionNode) -> bool:
+        """Marked with typing.overload under whatever name the module imports it."""
+        return any(map(self._overload.is_named, function.decorator_list))
+
     @staticmethod
     def is_accessor(function: FunctionNode) -> bool:
         return any(_simple_name(d) in _ACCESSOR_DECORATORS for d in function.decorator_list)
@@ -369,10 +406,11 @@ def declared_intent(tree: ast.AST) -> DeclaredIntent:
     return cached
 
 
-def declared_interfaces(tree: ast.AST) -> Set[str]:
+def declared_interfaces(tree: ast.AST, lines: list) -> Set[str]:
     """Qualified names of the functions and classes the module makes an interface: what
     the rules exempt as one (is_contract, is_interface_class, a signature decorator)."""
     intent = declared_intent(tree)
+    intent.source_lines = lines
     names: Set[str] = set()
     stack = [(tree, "")]
     while stack:

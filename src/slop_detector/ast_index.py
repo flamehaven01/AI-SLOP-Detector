@@ -26,7 +26,7 @@ import re
 import tokenize
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple, Union
 
 # Bare as flake8 and ruff read it: the noqa word not followed by a colon,
 # even with text after it.
@@ -34,6 +34,10 @@ NOQA_BARE = re.compile(r"#\s*noqa\b(?!\s*:)", re.IGNORECASE)
 NOQA_SPECIFIC = re.compile(r"#\s*noqa\s*:\s*[\w,\s]+", re.IGNORECASE)
 
 _ATTRIBUTE = "_slop_walk_nodes"
+# abc's marks of an abstract method (the last three are its old spellings).
+_ABSTRACT_MARKS = frozenset(
+    {"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"}
+)
 _SHARED_KINDS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 # id(node) -> (node, its walk). Holding the node keeps its id from being reused.
 _SCOPE: ContextVar[Optional[Dict[int, Tuple[ast.AST, List[ast.AST]]]]] = ContextVar(
@@ -107,6 +111,30 @@ def raises_not_implemented(node: ast.AST) -> bool:
         return False
     raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
     return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
+
+
+def methods_of(klass: ast.ClassDef) -> List[Union[ast.FunctionDef, ast.AsyncFunctionDef]]:
+    return [n for n in klass.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def declares_a_method(klass: ast.ClassDef) -> bool:
+    """Whether a class that names an abstract base says what a subclass must supply: it is
+    a `Protocol`, or a method is marked abstract or raises NotImplementedError. Naming
+    `ABC` alone asks a subclass for nothing."""
+    if any(_last_name(base) == "Protocol" for base in klass.bases):
+        return True
+    return any(
+        any(_last_name(mark) in _ABSTRACT_MARKS for mark in method.decorator_list)
+        or any(raises_not_implemented(stmt) for stmt in method.body)
+        for method in methods_of(klass)
+    )
+
+
+def _last_name(node: ast.AST) -> str:
+    """`abc.ABC` -> ABC, `Protocol[T]` -> Protocol."""
+    if isinstance(node, ast.Subscript):
+        node = node.value
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
 
 
 def is_type_checking(test: ast.AST) -> bool:

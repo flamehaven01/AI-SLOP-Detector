@@ -136,7 +136,19 @@ def test_an_abstractmethod_decorator_does_not_fix_an_empty_method(prove):
 def test_an_interface_base_does_not_fix_a_class_without_code(prove, base):
     methods = "".join(f"    def m{i}(self):\n        pass\n\n" for i in range(4))
     before = CLASS + methods
-    assert prove(before, _as(base, before), "interface_only_class") == HIDDEN
+    # Naming ABC declares nothing (3.25.0): the finding is still there.
+    expected = HIDDEN if base == "(Protocol)" else KEPT
+    assert prove(before, _as(base, before), "interface_only_class") == expected
+
+
+@pytest.mark.parametrize("rule", ["pass_placeholder", "interface_only_class"])
+@pytest.mark.parametrize(
+    "why", ['        """Does nothing by default."""\n', "        # nothing to do\n"]
+)
+def test_a_base_and_a_reason_do_not_fix_a_class_without_code(prove, rule, why):
+    before = CLASS + SAVE
+    after = _as("(ABC)", before.replace("        pass\n", why + "        pass\n"))
+    assert prove(before, after, rule) == HIDDEN
 
 
 def test_another_empty_body_under_an_interface_base_is_not_a_fix(prove):

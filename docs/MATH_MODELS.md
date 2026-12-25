@@ -308,7 +308,7 @@ DDC counts as 1.0 and a skipped inflation as 0 (`SkipProxy` in
 |---|---|
 | `__init__.py` (INIT) | LDR, DDC |
 | a module whose top-level statements are at least 70% imports and assignments, with no top-level function and (since 3.25.0) no class that has methods (RE_EXPORT) | DDC |
-| a module whose top-level classes all derive from `Protocol` / `ABC` / `ABCMeta`, with no top-level function, where (since 3.25.0) each class that has methods declares at least one of them, as an abstract or a `Protocol` method (STUB) | LDR (until 3.24.1 also the pattern checks) |
+| a module whose top-level classes all derive from `Protocol` / `ABC` / `ABCMeta`, with no top-level function, where (since 3.25.0) each class that has methods is a `Protocol` or declares at least one method, marked abstract or raising `NotImplementedError` (STUB) | LDR (until 3.24.1 also the pattern checks) |
 | no executable code (empty, comments or a docstring only) | LDR, DDC (flag `no_executable_code`) |
 | any file under `--patterns-only` (`advanced.patterns_only`) | LDR, inflation, DDC |
 
