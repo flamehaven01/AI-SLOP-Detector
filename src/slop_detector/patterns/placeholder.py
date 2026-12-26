@@ -131,6 +131,18 @@ def _final_return(body: List[ast.stmt], shadowed: frozenset = frozenset()) -> Op
     return body[-1]
 
 
+def stub_raise(scope: ast.AST, shadowed: frozenset = frozenset()) -> Optional[ast.stmt]:
+    """The `raise NotImplementedError` that stands for a whole function or module: nothing but a
+    docstring and cosmetic lines comes before it. A raise that refuses one case of a
+    function that works is code, not a placeholder; LDR reads it the same way."""
+    body = _strip_docstring(getattr(scope, "body", []))
+    if not body or not raises_not_implemented(body[-1]):
+        return None
+    if not all(_is_cosmetic(stmt, shadowed) for stmt in body[:-1]):
+        return None
+    return body[-1]
+
+
 # Name parts saying the function exists to log: its log line is the work.
 _LOGGING_JOB_WORDS = frozenset(
     {"log", "trace", "audit", "record", "report", "notify", "emit", "warn", "debug", "echo"}
@@ -545,27 +557,21 @@ class NotImplementedPattern(_IntentAwarePattern):
             return None
         if _has_abstractmethod(node):
             return None
-        body = _strip_docstring(node.body)
-        if not body or not isinstance(body[-1], ast.Raise):
+        raised = stub_raise(node, self._shadowed())
+        if raised is None or self._declared(node, raised):
             return None
-        if not all(_is_cosmetic(stmt, self._shadowed()) for stmt in body[:-1]):
-            return None
-        if self._declared(node, body[-1]):
-            return None
-        note = _cosmetic_note(body)
-        if raises_not_implemented(body[-1]):
-            return self.create_issue_from_node(
-                node,
-                file,
-                message=(
-                    f"Function '{node.name}'{note} raises NotImplementedError"
-                    " - placeholder not implemented"
-                    if note
-                    else None
-                ),
-                suggestion="Implement the function or use ABC if intentional",
-            )
-        return None
+        note = _cosmetic_note(_strip_docstring(node.body))
+        return self.create_issue_from_node(
+            node,
+            file,
+            message=(
+                f"Function '{node.name}'{note} raises NotImplementedError"
+                " - placeholder not implemented"
+                if note
+                else None
+            ),
+            suggestion="Implement the function or use ABC if intentional",
+        )
 
 
 class EmptyExceptPattern(ASTPattern):

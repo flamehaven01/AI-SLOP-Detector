@@ -39,19 +39,28 @@ def test_a_line_that_only_looks_like_a_placeholder_is_code(code, lines):
     assert _counts(code) == (lines, 0)
 
 
-@pytest.mark.parametrize("stub", ["pass", "...", "raise NotImplementedError"])
+@pytest.mark.parametrize("stub", ["pass", "..."])
 def test_a_placeholder_is_still_empty(stub):
     assert _counts(f"def f(x):\n    if x:\n        {stub}\n    return x\n") == (4, 1)
+
+
+def test_a_function_that_only_raises_not_implemented_is_still_empty():
+    assert _counts("def f(x):\n    raise NotImplementedError\n") == (2, 1)
 
 
 # -- L2. a comment beside a placeholder ----------------------------------------------------
 
 
-@pytest.mark.parametrize("stub", ["pass", "...", "raise NotImplementedError", "pass;"])
+@pytest.mark.parametrize("stub", ["pass", "...", "pass;"])
 @pytest.mark.parametrize("comment", ["", "  # why", "  # noqa: S110"])
 def test_a_comment_does_not_change_the_count(stub, comment):
     code = f"def f(x):\n    if x:\n        {stub}{comment}\n    return x\n"
     assert _counts(code) == (4, 1)
+
+
+@pytest.mark.parametrize("comment", ["", "  # why", "  # noqa: S110"])
+def test_a_comment_beside_the_raise_does_not_either(comment):
+    assert _counts(f"def f(x):\n    raise NotImplementedError{comment}\n") == (2, 1)
 
 
 @pytest.mark.parametrize(
@@ -59,7 +68,6 @@ def test_a_comment_does_not_change_the_count(stub, comment):
     [
         "if x: pass",
         "if x: ...",
-        "if x: raise NotImplementedError",
         "pass; g(x)",
         'raise NotImplementedError("\uc544\uc9c1\uc544\uc9c1\uc544\uc9c1"); g(x)',
     ],
@@ -81,8 +89,57 @@ def test_a_placeholder_that_shares_its_line_with_code_is_code(line):
     ],
 )
 def test_the_whole_raise_is_empty(stmt, rows):
-    code = f"def f(x):\n    if x:\n        {stmt}\n    return x\n"
-    assert _counts(code) == (3 + rows, rows)
+    assert _counts(f"def f(x):\n    {stmt}\n") == (1 + rows, rows)
+
+
+@pytest.mark.parametrize(
+    "before",
+    ['"""Doc."""', "pass", 'print("later", x)', 'logger.info("later: %s", x)', "print(len(x))"],
+)
+def test_a_log_line_in_front_does_not_make_it_code(before):
+    """The rule `not_implemented` reads these as placeholders too."""
+    code = f"def f(x):\n    {before}\n    raise NotImplementedError(\n        'later'\n    )\n"
+    total, empty = _counts(code)
+    assert empty == 3 + (before == "pass")
+
+
+# -- L5. a raise that refuses one case -----------------------------------------------------
+
+MESSAGE = '(\n            "only the native backend"\n        )'
+
+
+@pytest.mark.parametrize("call", ["", "()", MESSAGE])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f(x):\n    if x:\n        raise NotImplementedError%s\n    return x\n",
+        "def f(x):\n    if x:\n        return x\n    else:\n        raise NotImplementedError%s\n",
+        "def f(x):\n    if x:\n        return x\n    raise NotImplementedError%s\n",
+        "def f(x):\n    y = g(x)\n    raise NotImplementedError%s\n",
+        "def f(x):\n    try:\n        g(x)\n    except E:\n        raise NotImplementedError%s\n",
+        "if g():\n    raise NotImplementedError%s\n",
+    ],
+)
+def test_a_raise_that_refuses_one_case_is_code(code, call):
+    """The function works; the raise says what it does not support."""
+    code = code % call
+    assert _counts(code) == (len(code.splitlines()), 0)
+
+
+@pytest.mark.parametrize("head", ["", '"""Doc."""\n', "# note\n"])
+def test_a_module_that_only_raises_is_a_placeholder(head):
+    total, empty = _counts(head + "raise NotImplementedError('x')\n")
+    assert (total, empty) == (1, 1)
+    assert _counts(head + "x = 1\nraise NotImplementedError('x')\n") == (2, 0)
+
+
+def test_ldr_and_the_rule_agree_on_which_raise_is_a_placeholder(tmp_path):
+    stub = "def f(x):\n    raise NotImplementedError\n"
+    guard = "def g(x):\n    if x > 1:\n        raise NotImplementedError\n    return x\n"
+    for code, found in ((stub, True), (guard, False)):
+        result = SlopDetector().analyze_code_string(code, filename="m.py")
+        assert ("not_implemented" in {i.pattern_id for i in result.pattern_issues}) is found
+        assert (_counts(code)[1] > 0) is found
 
 
 @pytest.mark.parametrize("name", ["ValueError", "errors.NotImplementedError", "NotImplemented"])

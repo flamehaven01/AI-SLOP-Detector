@@ -7,6 +7,7 @@ holds what was counted wrongly and, beside it, what must stay as it was.
 from __future__ import annotations
 
 import ast
+import sys
 
 import pytest
 
@@ -124,6 +125,115 @@ def test_any_other_string_is_not(code):
     assert _unused(code) == ["os"]
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from typing import TypeVar\n\nT = TypeVar('T', bound='os.PathLike | str')\n",
+        "import typing\n\nT = typing.TypeVar('T', 'os.PathLike', str)\n",
+        "import typing_extensions as te\n\nT = te.TypeVar('T', default='os.PathLike')\n",
+        "from typing import cast as c\n\ndef f(x):\n    return c('os.PathLike', x)\n",
+        "from typing import NewType\n\nP = NewType('P', 'os.PathLike')\n",
+        "from typing import Optional\n\nP = Optional['os.PathLike']\n",
+        "import typing as t\n\nP = t.Dict[str, t.List['os.PathLike']]\n",
+        "from typing import TypeAlias\n\nP: TypeAlias = 'os.PathLike'\n",
+        "from typing import TypedDict\n\nD = TypedDict('D', {'p': 'os.PathLike'})\n",
+        "from typing import NamedTuple\n\nN = NamedTuple('N', [('p', 'os.PathLike')])\n",
+        "from typing import Annotated\n\ndef f(p: Annotated['os.PathLike', 'text']): ...\n",
+    ],
+)
+def test_a_string_where_typing_expects_a_type_is_an_annotation(code):
+    result = _ddc("import os\n" + code)
+    assert result.unused == [] and result.actually_used == [] and result.runtime_import_count == 0
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from typing import TypeVar\n\nT = TypeVar('os')\n",  # the name of the variable
+        "from typing import cast\n\nx = cast(str, 'os')\n",  # the value
+        "from typing import Literal\n\nP = Literal['os']\n",
+        "from typing import Annotated\n\nP = Annotated[int, 'os']\n",  # any metadata
+        "from typing import Annotated\n\ndef f(p: Annotated[int, 'os']): ...\n",
+        "from typing import TypedDict\n\nD = TypedDict('D', {'os': int})\n",  # a key
+        "from db import cast\n\nx = cast('os', 1)\n",  # another cast
+        "x = {}['os']\n",
+        "x: str = 'os'\n",
+    ],
+)
+def test_any_other_string_beside_a_type_is_not(code):
+    assert "os" in _unused("import os\n" + code)
+
+
+def test_a_name_typing_reads_when_the_module_runs_is_used():
+    code = "import os\nfrom typing import TypeVar\n\nT = TypeVar('T', bound=os.PathLike)\n"
+    assert _ddc(code).actually_used == ["os"]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="type parameters are Python 3.12 syntax")
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f[T: os.PathLike](x: T): ...\n",
+        "async def f[T: (os.PathLike, str)](x: T): ...\n",
+        "def f[T: 'os.PathLike'](x: T): ...\n",
+        "class C[T: os.PathLike]: ...\n",
+        "type P = os.PathLike\n",
+        "type P[T: os.PathLike] = list[T]\n",
+        "type P = 'os.PathLike'\n",
+    ],
+)
+def test_the_bound_of_a_type_parameter_is_an_annotation(code):
+    """Python evaluates it only when asked for, as it does an annotation."""
+    result = _ddc("import os\n" + code)
+    assert result.unused == [] and result.actually_used == [] and result.runtime_import_count == 0
+
+
+# -- D10. a local variable with the name of an import ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f(os):\n    return os.sep\n",
+        "def f(*os, **k):\n    return os\n",
+        "def f(x):\n    for os, p in x:\n        print(os, p)\n",
+        "def f(x):\n    os = x()\n    return os.path(1)\n",
+        "def f(x):\n    with x as os:\n        return os()\n",
+        "def f(x):\n    try:\n        x()\n    except E as os:\n        print(os)\n",
+        "def f(os):\n    def g():\n        return os.sep\n    return g\n",
+        "def f(os):\n    class C:\n        x = os.sep\n    return C\n",
+        "async def f(os):\n    return os\n",
+        "f = lambda os: os.sep\n",
+        "x = [os.sep for os in y]\n",
+        "x = {os: 1 for a in y for os in a if os.sep}\n",
+        "def f():\n    def os(): pass\n    return os()\n",
+    ],
+)
+def test_a_local_name_is_not_a_use_of_the_import(code):
+    assert _unused("import os\n" + code) == ["os"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f(os=os.sep):\n    return os\n",  # the default is read outside
+        "def f(os: int = os.sep):\n    return os\n",
+        "@os.wraps\ndef f(os):\n    return os\n",
+        "def f(x):\n    return os.sep\n\ndef g(os):\n    return os\n",
+        "def f(os):\n    def g():\n        global os\n        return os.sep\n    return g\n",
+        "def f(os):\n    def g():\n        import os\n        return os.sep\n    return g\n",
+        "def f():\n    import os\n    os = os.path\n    return os\n",
+        "def f():\n    global os\n    os = 1\n",
+        "x = [os for os in os.environ]\n",  # the first iterable is read outside
+        "f = lambda os=os.sep: os\n",
+        "class C:\n    os = 1\n    def f(self):\n        return os.sep\n",  # not a scope of f
+        "def f(x):\n    x.os = 1\n    return os.sep\n",
+    ],
+)
+def test_a_read_of_the_import_beside_such_a_name_is_one(code):
+    assert _unused("import os\n" + code) == []
+
+
 # -- D6. noqa on an import over several lines ----------------------------------------------
 
 
@@ -179,6 +289,33 @@ def test_an_optional_import_with_a_fallback_is_not_unused(code):
     """The module never reads it, but this is how a module offers an optional name to the ones
     that import it. One file does not tell that from a forgotten import."""
     assert _unused(code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "try:\n    from os import sep\nexcept ImportError:\n    def sep():\n        return 1\n",
+        "try:\n    from os import sep\nexcept ImportError:\n    class sep:\n        x = 1\n",
+        "if OLD:\n    def sep():\n        return 1\nelse:\n    from os import sep\n",
+        "if A:\n    from os import sep\nelif B:\n    async def sep():\n        return 1\n",
+        "try:\n    if A:\n        from os import sep\nexcept ImportError:\n    def sep(): return 1\n",
+    ],
+)
+def test_a_fallback_written_as_a_function_or_class_is_one_too(code):
+    assert _unused(code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from os import sep\n\ndef sep():\n    return 1\n",  # replaces it, always
+        "try:\n    from os import sep\n    def sep(): return 1\nexcept ImportError:\n    pass\n",
+        "try:\n    from os import sep\nexcept ImportError:\n    def other(): return 1\n",
+        "try:\n    from os import sep\nexcept ImportError:\n    class C:\n        def sep(self): return 1\n",
+    ],
+)
+def test_another_definition_of_the_name_is_no_fallback(code):
+    assert _unused(code) == ["os"]
 
 
 def test_an_optional_import_without_one_is():

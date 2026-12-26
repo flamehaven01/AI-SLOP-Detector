@@ -166,12 +166,89 @@ _CLAUSE_END = re.compile(r"[.,;:!?()]|\bbut\b", re.I)
 _NOT_ONLY = re.compile(r"\bnot (?:only|just|merely|simply)\b", re.I)
 
 
-def _is_negated(line: str, start: int, spans: Optional[Spans], row: int) -> bool:
+_FIELD = re.compile(r"\{[^{}]*\}")  # of an f-string: its code is no part of the sentence
+_LINE_OPENING = re.compile(r"""\s*(?:\#+\s*|[a-z]{0,2}["']+\s*)?""", re.I)
+
+
+def _holding_string(tree: ast.AST, lines: List[str], row: int, start: int) -> Optional[ast.expr]:
+    """The whole string literal around a position: adjacent parts and f-string fields too."""
+    for node in walk_nodes(tree):  # outer nodes come first
+        if isinstance(node, ast.JoinedStr) or (
+            isinstance(node, ast.Constant) and isinstance(node.value, str)
+        ):
+            first = (node.lineno, _char_col(lines[node.lineno - 1], node.col_offset))
+            last_row = node.end_lineno or node.lineno
+            last = (last_row, _char_col(lines[last_row - 1], node.end_col_offset or 0))
+            if first <= (row, start) < last:
+                return node
+    return None
+
+
+def _is_negated(line: str, start: int, first: int, above: List[str]) -> bool:
     """Whether the word at `start` is denied: a negation before it in the same clause of
-    the same comment or string, on the same line ("not robust", not "not only robust")."""
-    first = max((a for a, b in (spans or {}).get(row, ()) if a <= start < b), default=0)
-    clause = _CLAUSE_END.split(line[first:start])[-1]
-    return NEGATION.search(_NOT_ONLY.sub("", clause)) is not None
+    the same comment or string ("not robust", not "not only robust"). `first` is where that
+    text begins on the line, `above` holds its earlier lines."""
+    text = line[first:start]
+    clause = _CLAUSE_END.split(_FIELD.sub("", text))
+    words = clause[-1]
+    for previous in reversed(above):
+        # A sentence goes on below when its next line opens with a small letter
+        opening = _LINE_OPENING.match(line)
+        rest = line[opening.end() if opening else 0 :]
+        if len(clause) > 1 or not rest[:1].islower() or previous.rstrip("\"'").endswith("\\n"):
+            break
+        clause = _CLAUSE_END.split(_FIELD.sub("", previous.rstrip("\"' ")))
+        words = f"{clause[-1]} {words}"
+        line = previous
+        if not previous.strip():
+            break
+    return NEGATION.search(_NOT_ONLY.sub("", words)) is not None
+
+
+_CODE_SPAN = re.compile(r"(`+)[^`]+\1")
+_WORD_WITH_SIGNS = re.compile(r"""[^\s"'`()<>,;]+""")
+_PATH = re.compile(r"^(?:\.{0,2}|~)/|://|/$|/.*\.[a-z]\w{0,4}$", re.I)
+
+
+def _is_name(line: str, start: int, end: int) -> bool:
+    """Whether a word is part of code in backticks, a file path or a URL."""
+    if any(m.start() < start and end < m.end() for m in _CODE_SPAN.finditer(line)):
+        return True
+    for m in _WORD_WITH_SIGNS.finditer(line):
+        if m.start() <= start and end <= m.end():
+            return _PATH.search(m.group(0).rstrip(".:")) is not None
+    return False
+
+
+def _is_value(string: ast.expr) -> bool:
+    """A string without a space is a key, a name or a path, not a sentence."""
+    parts = string.values if isinstance(string, ast.JoinedStr) else [string]
+    texts = [p.value for p in parts if isinstance(p, ast.Constant) and isinstance(p.value, str)]
+    return not any(re.search(r"\s", text) for text in texts)
+
+
+def _claims_nothing(
+    lines: List[str], tree: ast.AST, docstrings: Set[int], row: int, start: int, end: int
+) -> bool:
+    """Whether a listed word in a comment or string is denied there, or only part of a name."""
+    line = lines[row - 1]
+    if _is_name(line, start, end):
+        return True
+    string = _holding_string(tree, lines, row, start)
+    if string is not None:
+        if id(string) not in docstrings and _is_value(string):
+            return True
+        above = lines[string.lineno - 1 : row - 1]
+        column = _char_col(lines[string.lineno - 1], string.col_offset)
+        if above:
+            above[0] = above[0][column:]
+        return _is_negated(line, start, 0 if above else column, above)
+    first = line.rfind("#", 0, start)
+    top = row - 1
+    if not line[:first].strip():  # a comment of its own, which may go on from the line above
+        while top > 0 and lines[top - 1].lstrip().startswith("#"):
+            top -= 1
+    return _is_negated(line, start, first, lines[top : row - 1])
 
 
 # Decorators that are structural evidence of caching (and justify quality jargon).
@@ -341,6 +418,7 @@ class InflationCalculator:
         # found: most files have none, and tokenizing them dominated the cost.
         prose: Optional[Spans] = None
         metadata: Spans = {}
+        docstrings: Set[int] = set()
         justifiers: Dict[str, Set[int]] = {}
         tokenized = False
 
@@ -354,13 +432,20 @@ class InflationCalculator:
                     if not tokenized:
                         prose, tokenized = _prose_spans(content), True
                         metadata = _metadata_spans(tree, lines)
+                        docstrings = {
+                            id(node.value)
+                            for node in walk_nodes(tree)
+                            if isinstance(node, ast.Expr)
+                        }
                         justifiers = justifier_lines(tree, self.JUSTIFICATIONS)
                     if not _in_prose(prose, line_idx, match.start(), match.end()):
                         continue  # import path, attribute, or identifier: code, not a claim
                     if metadata and _in_prose(metadata, line_idx, match.start(), match.end()):
                         continue  # table entry or CLI help text: metadata, not a claim
-                    if _is_negated(line, match.start(), prose, line_idx):
-                        continue  # "not robust" claims nothing
+                    if _claims_nothing(
+                        lines, tree, docstrings, line_idx, match.start(), match.end()
+                    ):
+                        continue  # "not robust", "robust/build.py"
                     jargon_found.append(word)
                     is_justified = word in self.SUPPORTABLE and self._is_jargon_justified_scoped(
                         category, line_idx, func_scopes, justifiers

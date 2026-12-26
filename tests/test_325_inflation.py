@@ -63,7 +63,7 @@ def test_any_other_sentence_still_claims(text):
 
 
 def test_not_in_the_code_beside_a_string_is_no_negation():
-    assert _words('ok = "a" not in w and g("robust")\n') == ["robust"]
+    assert _words('ok = "a" not in w and g("a robust parser")\n') == ["robust"]
 
 
 def test_a_negation_is_read_in_the_string_that_holds_the_word():
@@ -73,6 +73,89 @@ def test_a_negation_is_read_in_the_string_that_holds_the_word():
 
 def test_only_the_negated_word_is_left_out():
     assert _words("# not robust, but scalable\nx = 1\n") == ["scalable"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'x = g("this mode is not fully "\n      "optimized yet")\n',
+        'x = g(f"{a.b} mode is not fully "\n      f"optimized yet")\n',
+        'x = g("this is not "\n      "in any way "\n      "robust")\n',
+        '"""Title.\n\nThis parser is not\nrobust to nesting.\n"""\n',
+        'def f():\n    """Title.\n\n    This parser is not\n    robust to nesting.\n    """\n',
+        "# This parser is not\n# robust to nesting.\nx = 1\n",
+        "def f():\n    # This parser is not\n    # really robust to nesting.\n    return 1\n",
+        'x = g(f"not {name.first} robust")\n',
+    ],
+)
+def test_a_negation_reaches_over_a_line_break(code):
+    assert _words(code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'x = g("this is not. "\n      "robust parser")\n',  # the clause ended
+        'x = g("this is not", "robust parser")\n',  # another string
+        'x = g("this is not",\n      "robust parser")\n',
+        'x = g("not here\\n"\n      "robust parser")\n',  # its reader sees two lines
+        '"""Does not block\n\nrobust parser\n"""\n',  # another paragraph
+        '"""It does not\nblock, a robust parser\n"""\n',  # the clause ended on this line
+        '"""Title.\n\n- does not block\n- robust parser\n"""\n',  # another list item
+        '"""Title.\n\n1. does not block\n2. robust parser\n"""\n',
+        '"""Does not block\nRobust parser\n"""\n',  # a new sentence
+        "# does not block\n\n# robust parser\nx = 1\n",
+        "x = 1  # does not block\n# robust parser\n",  # a remark on the line it stands on
+        "# does not block\nx = 1  # robust parser\n",
+        "# not here\nx = g('robust parser')\n",
+        "# not only\n# robust\nx = 1\n",
+    ],
+)
+def test_a_negation_of_something_else_does_not(code):
+    assert _words(code) == ["robust"]
+
+
+# -- I7. a name is not a claim -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'x = g("robust/tools/build.py")\n',  # a string without a space is a value
+        'x = g("team/model-3-robust")\n',
+        'mode = "robust"\n',
+        'if mode == "sh-robust":\n    pass\n',
+        'x = f"{root}/robust/{name}"\n',
+        'x = g("Build it with robust/tools/build.py first")\n',
+        'x = g("They land in robust/models/ here")\n',
+        'x = g("see https://robust.example.org/a now")\n',
+        'x = g("cd /srv/robust now")\n',
+        "# same as robust/tools/build.py, here\nx = 1\n",
+        '"""Copied from ``robust/tools`` and `robust`."""\n',
+    ],
+)
+def test_a_name_that_holds_the_word_is_not_a_claim(code):
+    assert _words(code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        '"""Robust."""\n',  # a docstring is prose, also with one word
+        "# Robust\nx = 1\n",
+        'x = g("a fast/robust parser")\n',
+        'x = g("a fast/robust/small parser")\n',
+        'x = g("a robust parser for a/b.py")\n',
+        'x = g("the parser is robust.")\n',
+        '"""A robust parser of `a` and `b`."""\n',
+        '"""`a` robust `b`"""\n',
+        'x = g("memory-robust parser")\n',
+        'x = g("a "\n      "robust "\n      "parser")\n',  # one string, with spaces
+        'x = g("a "\n      "robust")\n',
+    ],
+)
+def test_a_word_beside_a_name_still_claims(code):
+    assert _words(code) == ["robust"]
 
 
 # -- I2. a docstring on one line -----------------------------------------------------------
@@ -129,7 +212,7 @@ def test_an_entry_of_a_word_table_is_data_in_either_layout(quote):
 
 
 def test_only_the_entry_itself_is_data():
-    assert _words('w = [f("robust"), "x"]\n') == ["robust"]
+    assert _words('w = [f("a robust parser"), "x"]\n') == ["robust"]
     assert _words('w = ["x"]  # robust\n') == ["robust"]
 
 
@@ -173,7 +256,7 @@ def test_the_entries_of_a_dict_are_data_in_either_layout():
     assert _words('d = {"robust": 1, "x": 2}\n') == []
     assert _words('d = {"text": "a comprehensive library"}\n') == []
     assert _words('d = {\n    "text": "a comprehensive library",\n}\n') == []
-    assert _words('d = {"a": f("robust")}  # scalable\n') == ["scalable", "robust"]
+    assert _words('d = {"a": f("a robust parser")}  # scalable\n') == ["scalable", "robust"]
 
 
 # -- I6. an option name is not a claim ------------------------------------------------------

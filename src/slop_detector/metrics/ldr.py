@@ -68,13 +68,19 @@ def _returns_name_set_to_none(first: ast.stmt, last: ast.stmt) -> bool:
 
 
 def placeholder_line_numbers(tree: ast.AST, lines: list[str]) -> set[int]:
-    """Lines of the `pass`, `...` and `raise NotImplementedError` statements that share no
-    line with other code (`if x: pass` is code; a comment beside the statement is not)."""
+    """Lines of the `pass` and `...` statements, and of a `raise NotImplementedError` that is
+    all a function or module does, that share no line with other code (`if x: pass` is code; a comment
+    beside the statement is not)."""
+    from slop_detector.patterns.placeholder import stub_raise  # lazy: import cycle
+
     rows: set[int] = set()
-    for node in walk_nodes(tree):
-        if isinstance(node, ast.stmt) and (
-            isinstance(node, ast.Pass) or _is_ellipsis_stmt(node) or raises_not_implemented(node)
-        ):
+    for item in walk_nodes(tree):
+        node: ast.stmt | None = None
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+            node = stub_raise(item)
+        elif isinstance(item, ast.stmt) and (isinstance(item, ast.Pass) or _is_ellipsis_stmt(item)):
+            node = item
+        if node is not None:
             end = node.end_lineno or node.lineno
             before = lines[node.lineno - 1][: node.col_offset]  # blank, or there is code
             after = lines[end - 1].encode("utf-8")[node.end_col_offset or 0 :].decode("utf-8")

@@ -41,16 +41,19 @@ ldr_score = logic_lines / total_lines        (if total_lines > 0, else 0.0)
 Where:
 - `total_lines` = source lines that are not blank, not comments, and not
   docstrings (comments and docstrings are excluded from both counts)
-- `logic_lines` = `total_lines` minus empty lines: every line of a `pass`, `...` or
-  `raise NotImplementedError(...)` statement that shares no line with other code,
-  and every line of an empty function. A function is empty when its body, after an
-  optional leading docstring, is only `pass`, `...`, a bare `return` / `return None`,
-  or a name set to `None` and returned (`x = None; return x`). A body that calls
-  something is implementation, not a stub.
+- `logic_lines` = `total_lines` minus empty lines: every line of a `pass` or `...`
+  statement that shares no line with other code, every line of a
+  `raise NotImplementedError(...)` that is all a function or module does (log lines aside), and
+  every line of an empty function. A raise that refuses one case of a function that
+  works (`if x: raise NotImplementedError("...")`) is logic. A function is empty when
+  its body, after an optional leading docstring, is only `pass`, `...`, a bare
+  `return` / `return None`, or a name set to `None` and returned (`x = None; return x`).
+  A body that calls something is implementation, not a stub.
 
 Since 3.25.0 these are statements of the syntax tree. Until 3.24.2 they were found by
 the text of the line, so `pass` inside a multi-line string counted as empty, `pass  # why`
-counted as logic, and only the first line of a multi-line `raise` was empty. A line of
+counted as logic, only the first line of a multi-line `raise` was empty, and so was the
+first line of a raise that refuses one case. A line of
 a string that starts with `#` is a line of the string, not a comment, here and in the
 `logic_lines` of Section 2 (until 3.24.2 it was left out).
 
@@ -151,10 +154,13 @@ and a table written on one line did. **Limit:** a real claim kept in such a tabl
 (`{"summary": "a scalable service"}`) is not counted.
 
 Since 3.25.0 a negated word is not a claim either ("not robust", "no robust way"):
-a negation counts when it stands before the word in the same clause, on the same line
-of the same comment or string. "Not only robust" and "not the fastest, but robust"
-still claim. A negation on the line above, or one that denies something else in the
-clause ("cannot fail because it is robust"), is not told apart. A docstring counts
+a negation counts when it stands before the word in the same clause of the same comment
+or string, also when the sentence goes on over a line break. "Not only robust" and "not
+the fastest, but robust" still claim. A negation that denies something else in the
+clause ("cannot fail because it is robust") is not told apart. Nor is a name a claim:
+a string without a space (`mode = "optimized"`), code in backticks, a URL, and a file
+path that shows itself as one (`optimized/tools/build.py`, `optimized/models/`).
+**Limit:** a bare `optimized/tools` in a sentence reads like "fast/optimized" and counts. A docstring counts
 however many lines it takes; until 3.24.2 one written on a single line was skipped.
 
 ### Complexity Modifier Behaviour
@@ -213,11 +219,16 @@ is counted as used.
 
 A use is counted where the name appears in code that runs, default values and
 decorators included. Since 3.25.0 a name in an annotation written as a string
-(`p: "os.PathLike"`) counts as an annotation, `# noqa` applies on any line of
+(`p: "os.PathLike"`) counts as an annotation, also where `typing` takes a type as an
+argument (`TypeVar("T", bound="os.PathLike")`, `cast("os.PathLike", p)`). Inside a
+function a parameter or local variable with the name of an import is not a use of the
+import. `# noqa` applies on any line of
 its import statement, `__all__: list = [...]` and `__all__ += [...]` are read, and
 only the `if` branch of `TYPE_CHECKING` (or `typing.TYPE_CHECKING`) is left out: its
 `else` branch runs. A name the file only assigns, such as the `yaml = None` fallback
-of an optional import, still counts as used, because other modules may import it.
+of an optional import, still counts as used, because other modules may import it; so
+does a function or class that one branch of a `try` or `if` defines in place of the
+import in another.
 A `__all__` built from a sum of lists or with `.extend(...)` is not read.
 
 ### The value the score reads
