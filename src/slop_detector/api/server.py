@@ -66,7 +66,7 @@ def create_app(
 
     app = FastAPI(
         title="AI SLOP Detector API",
-        description="REST API for detecting AI-generated code quality issues",
+        description="REST API of a static analyzer that finds code that looks finished but is not",
         version=__version__,
         docs_url="/docs",
         redoc_url="/redoc",

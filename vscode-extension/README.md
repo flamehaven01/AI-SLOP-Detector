@@ -5,7 +5,9 @@
 # AI SLOP Detector for VS Code
 
 Finds code that looks finished but is not: stubs, swallowed failures,
-inputs a function never uses, success reported without an effect. The
+inputs a function never uses, success reported without an effect. It hands
+them to you or your coding agent, and after the fix it checks that the
+warning was not just hidden. The
 results show up where you write code: on the line, in a hover, in Problems
 and in a sidebar, and you can export them as an HTML, PDF, Markdown or AI
 report without leaving the editor.

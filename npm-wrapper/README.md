@@ -1,6 +1,9 @@
 # ai-slop-detector
 
-Thin Node distribution for the `AI-SLOP-DETECTOR` Python CLI.
+Finds code that looks finished but is not, hands it to you or your coding
+agent, and checks that the warning was not just hidden.
+
+This is the Node launcher of the `AI-SLOP-DETECTOR` Python CLI.
 
 This package does **not** reimplement analysis logic in Node. It forwards all
 arguments to the Python backend and preserves:

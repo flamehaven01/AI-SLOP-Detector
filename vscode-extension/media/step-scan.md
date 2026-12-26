@@ -1,6 +1,6 @@
 ### Run your first scan
 
-AI-SLOP Detector measures structural risk in AI-generated code — unimplemented
+AI-SLOP Detector finds code that looks finished but is not — unimplemented
 stubs, phantom imports, disconnected pipelines, clone clusters, and inflated
 docs. No LLM in the scoring path; the result is deterministic.
 

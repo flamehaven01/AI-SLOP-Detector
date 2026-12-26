@@ -1,7 +1,7 @@
 {
   "name": "vscode-slop-detector",
   "displayName": "AI SLOP Detector",
-  "description": "Finds code that looks finished but is not: stubs, swallowed failures, unused inputs. Python, JS/TS, Go and Rust; runs locally",
+  "description": "Finds code that looks finished but is not, hands it to you or your coding agent, and checks that the warning was not just hidden. Python, JS/TS, Go and Rust; runs locally",
   "version": "3.24.2",
   "publisher": "Flamehaven",
   "engines": {
@@ -238,7 +238,7 @@
     "viewsWelcome": [
       {
         "view": "slopDetector.fileTree",
-        "contents": "No analysis results yet.\n[$(search) Analyze Workspace](command:slop-detector.analyzeWorkspace)\nAI-SLOP Detector measures structural risk in AI-generated code — stubs, phantom imports, clone clusters, and inflated docs.\n[Get Started](command:workbench.action.openWalkthrough?%22Flamehaven.vscode-slop-detector%23slop.gettingStarted%22)",
+        "contents": "No analysis results yet.\n[$(search) Analyze Workspace](command:slop-detector.analyzeWorkspace)\nAI-SLOP Detector finds code that looks finished but is not — stubs, phantom imports, clone clusters, and inflated docs.\n[Get Started](command:workbench.action.openWalkthrough?%22Flamehaven.vscode-slop-detector%23slop.gettingStarted%22)",
         "when": "!slop.hasAnalyzed"
       },
       {
@@ -368,7 +368,7 @@
       {
         "id": "slop.gettingStarted",
         "title": "Get Started with AI-SLOP Detector",
-        "description": "Measure structural risk in AI-generated code, read the score, patch findings, then gate and self-calibrate.",
+        "description": "Find code that looks finished but is not, read the score, patch findings, then gate and self-calibrate.",
         "steps": [
           {
             "id": "slop.gettingStarted.scan",
