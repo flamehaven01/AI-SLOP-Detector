@@ -8,10 +8,14 @@
 <h3 align="center">Ship Code. Not Slop.</h3>
 
 <p align="center">
-<b>Detect structural warning signs. Review AI-generated fixes against evidence.</b><br/>
-Local, deterministic static analysis for Python, JavaScript/TypeScript, Go and Rust,<br/>
-with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and an evidence-bound fix loop for developers and AI agents.<br/>
 <b>No API key. No model download. No network calls during analysis.</b>
+</p>
+
+---
+
+<p align="center">
+Local, deterministic static analysis for Python, JavaScript/TypeScript, Go and Rust,<br/>
+with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and an evidence-bound fix loop for developers and AI agents.
 </p>
 
 <p align="center">
