@@ -257,6 +257,7 @@ _IGNORED_KEYS: Dict[Tuple[str, str], str] = {
     ("advanced", "min_file_size"): "no file is skipped by size; use ignore patterns",
     ("advanced", "max_file_size"): "no file is skipped by size; use ignore patterns",
     ("advanced", "ml_detection"): "ML scoring is enabled by a model artifact, not by this key",
+    ("exceptions", "type_stubs"): "a .pyi file is known by its suffix; use ignore patterns",
 }
 
 
@@ -344,7 +345,6 @@ class Config:
                     "**/*_config.py",
                 ],
             },
-            "type_stubs": {"enabled": True, "patterns": ["**/*.pyi"]},
         },
         "advanced": {
             "use_radon": True,

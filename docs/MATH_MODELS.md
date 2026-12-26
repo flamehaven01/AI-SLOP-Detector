@@ -762,6 +762,10 @@ training without requiring a real codebase:
 
 | Version | Signal    | Change                                                          |
 |---------|-----------|-----------------------------------------------------------------|
+| v3.25.0 | LDR | Empty lines come from statements of the syntax tree, not from the text of the line; a raise is empty only when it is all a function or module does; a class that only names `ABC` excuses nothing |
+| v3.25.0 | ICR | Denied words, names, paths, URLs and entries of literals are not claims; one-line docstrings and wrapped strings are read; a library supports only `scalable`, `performant`, `optimized` |
+| v3.25.0 | DDC | Types in strings, defaults, fallbacks and type parameters are uses; a local name that hides an import is not; a module with a class that has methods is scored |
+| v3.25.0 | Weights | NaN and four zeros are refused; the defaults and the log floor are unchanged |
 | v3.24.2 | Pattern | Files whose classes all name `Protocol` / `ABC` / `ABCMeta` as a base (STUB) are read by the pattern rules; LDR is still skipped |
 | v3.24.1 | LDR | An abstract method declares only in a class that can have `ABCMeta`; `abstractmethod`, `Protocol` and `overload` are followed by module binding |
 | v3.24.1 | Project | `avg_ddc` leaves out files whose role skips DDC (re-export modules, `__init__.py`) |

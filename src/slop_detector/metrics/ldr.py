@@ -412,23 +412,6 @@ class LDRCalculator:
             return True
         return False
 
-    def _count_empty_function_lines(self, tree: ast.AST) -> int:
-        """Count lines in truly empty functions (only pass/return None)."""
-        empty_lines = 0
-
-        for node in walk_nodes(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if self._is_truly_empty_function(node):
-                    # Count lines in this function
-                    if (
-                        hasattr(node, "lineno")
-                        and hasattr(node, "end_lineno")
-                        and node.end_lineno is not None
-                    ):
-                        empty_lines += node.end_lineno - node.lineno + 1
-
-        return empty_lines
-
     def _is_truly_empty_function(self, func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         """Check if function is truly empty (see is_empty_function)."""
         return is_empty_function(func_node)

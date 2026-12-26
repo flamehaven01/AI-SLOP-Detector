@@ -571,16 +571,6 @@ class InflationCalculator:
         start, end = scope
         return any(start <= line <= end for line in lines)
 
-    def _is_jargon_justified(self, category: str, word: str, content: str) -> bool:
-        """Legacy file-scoped justification (kept for external callers)."""
-        if category not in self.JUSTIFICATIONS:
-            return False
-        try:
-            tree = ast.parse(content)
-        except SyntaxError:
-            return False
-        return bool(justifier_lines(tree, self.JUSTIFICATIONS)[category])
-
     def _is_config_file(self, file_path: str, tree: ast.AST) -> bool:
         """Check if file is a configuration file."""
         # Check filename patterns

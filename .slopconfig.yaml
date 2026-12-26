@@ -24,9 +24,6 @@ patterns:
       - function_pattern: "_is_abc_interface"
         depth_threshold: 8
         cc_threshold: 20
-      - function_pattern: "_count_empty_function_lines"
-        depth_threshold: 8
-        cc_threshold: 20
       # Pattern check() — multi-dispatch over AST node types
       - function_pattern: "check"
         depth_threshold: 6
@@ -167,9 +164,6 @@ patterns:
         complexity_threshold: 30
         lines_threshold: 200
       - function_pattern: "_is_abc_interface"
-        complexity_threshold: 30
-        lines_threshold: 200
-      - function_pattern: "_count_empty_function_lines"
         complexity_threshold: 30
         lines_threshold: 200
       # Pattern check() methods — multi-dispatch over AST node types

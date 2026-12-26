@@ -69,12 +69,6 @@ exceptions:
       - "**/config.py"
       - "**/constants.py"
       - "**/*_config.py"
-      
-  # Type stub files
-  type_stubs:
-    enabled: true
-    patterns:
-      - "**/*.pyi"
 
 # Buzzword categories (context-aware)
 buzzwords:

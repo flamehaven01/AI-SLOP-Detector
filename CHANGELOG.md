@@ -7,6 +7,109 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.25.0] - Unreleased
+
+The values that go into the score are read from the code, not from its layout, and
+`prove` checks the snapshot itself before it judges from it. The score formula, the
+weights, the penalties, the severities and the status bands do not change.
+
+### Added: `prove` checks its own evidence
+
+- **A snapshot has to add up.** It keeps the score of each Python file, the values the
+  score came from and the weights. `prove` computes the score again and refuses a
+  snapshot that does not agree with itself (exit 2), such as one where a finding was
+  added by hand. `snapshot` runs the same check before it writes the file.
+- **A gone finding is looked up in the original file** (Python): the file is read from
+  git by its SHA-256 and scanned again. A finding it never had is `HOLD` with
+  `not_in_original`. A `FIXED_CANDIDATE` says `origin: CONFIRMED` or `NOT_CHECKED`.
+- JS/TS, Go and Rust files have neither check yet.
+
+### Fixed: LDR (empty code)
+
+- `pass` or `...` inside a multi-line string, and a line of a string that starts with
+  `#`, are code. A comment beside `pass`, `...` or `raise NotImplementedError` does not
+  change the count.
+- `raise NotImplementedError` is empty, on all its lines, when it is all a function or
+  module does. One that refuses a single case of a working function is code.
+- A function that only sets a name to `None` and returns it is empty.
+- A file of `ABC` or `Protocol` classes is excused only when each class that has methods
+  declares at least one of them.
+- LDR warnings follow the configured thresholds. They were fixed at 0.60 and 0.30.
+
+### Fixed: Inflation (claims in prose)
+
+- A denied word is not a claim: "not robust", "no robust way", also over a line break.
+  "Not only robust" still claims.
+- Nor is a name: a string without a space, code in backticks, a URL, a file path, an
+  option name (`--fault-tolerant`), or an entry of a dict, list, tuple or set literal.
+- A docstring on one line counts like a longer one, and so does a message wrapped over
+  two lines.
+- `asyncio`, `lru_cache` and the like support only `scalable`, `performant` and
+  `optimized`, no longer "mission-critical".
+
+### Fixed: DDC (used imports)
+
+- These are uses now: a default value, a name in a string annotation or in the string
+  arguments of `TypeVar`, `cast`, `NewType`, `TypedDict` and `NamedTuple`, a Python 3.12
+  type parameter, `__all__` with an annotation or `+=`, `import x as x`, and an import
+  whose fallback is a function or class in the other branch.
+- These are not: a parameter or local variable with the name of the import.
+- `typing.TYPE_CHECKING` and its `else` branch are read. `# noqa: F401` applies on any
+  line of its import statement, and `# noqa` without a code works too.
+- A star import is listed as `module.*`.
+- A module with a class that has methods is not a re-export: its unused imports count.
+
+### Fixed: rules and reports
+
+- **Naming `ABC` as a base is not enough to be an interface.** A class with no abstract
+  method is read like any other class; the advice asks for `@abstractmethod`.
+- `@overload` signatures, also written `t.overload`, are not placeholders.
+- **Only a comment suppresses.** `# slop-disable` quoted in a string or docstring is text.
+- Line numbers agree with Python, Go, JS/TS and Rust in a file with a form feed or
+  another unusual separator. They were off after it, and so were suppressions.
+- Two equal findings on one line (two `TODO` comments) no longer end `snapshot` in a
+  traceback.
+- A NaN weight or threshold, and four weights of 0, are config errors. NaN made every
+  score `null`, and a `null` score passed the CI gate.
+
+### Changed
+
+- **Structural coherence left the text, Markdown and terminal reports.** One small file
+  can halve it while the score stays the same. The JSON, the API, the settings and the
+  `--topology` options keep it.
+- **One Python score.** `languages.get_analyzer_for_file("x.py")` gave a second scorer
+  of its own, whose score, grade and unused imports were not those of the detector. It
+  gives the detector's `FileAnalysis` now. The CLI, the API, MCP and VS Code never used
+  the second one.
+- VS Code: **Show Gate Decision** shows the gate CI uses (`--ci-mode hard`): PASS, WARN
+  or FAIL with the score. The fix loop view shows `origin`.
+
+### Removed
+
+- `--governance` and `verify-governance`. `snapshot` and `prove` do their work and can
+  be checked again. Calling either prints where it went and exits 2
+  ([GOVERNANCE.md](docs/GOVERNANCE.md)).
+- `LanguageAnalyzer` and `AnalysisResult` in `slop_detector.languages`: only the second
+  Python scorer used them. Code that imports them, or reads its result, has to change.
+- The setting `exceptions.type_stubs`, which nothing read. A config that has it still
+  loads, gives the same results and prints a warning.
+
+### Changes you see when upgrading
+
+- Take a new snapshot before `prove`: one of an earlier version is refused. Update the
+  VS Code extension with the CLI: 3.24.2 and older do not read the new snapshot.
+- Scores of Python files can move in both directions, and a finding that a quoted
+  `# slop-disable` or a bare `ABC` base hid can appear.
+- `--claims-strict` also sees docstrings written on one line.
+
+### Known limits
+
+- A bare `optimized/tools` in a sentence reads like "fast/optimized" and counts.
+- A real claim kept in a table (`{"summary": "a scalable service"}`) is not counted.
+- An empty method beside code in a class that names `ABC` is not reported.
+
+---
+
 ## [3.24.2] - 2026-12-24
 
 `prove` could still call one more hidden warning a fix, and it could not check a Go fix

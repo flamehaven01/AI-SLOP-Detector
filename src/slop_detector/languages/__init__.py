@@ -1,20 +1,19 @@
 """
 Multi-Language Support Framework.
-PythonAnalyzer is the primary implementation.
+PythonAnalyzer is the detector itself (one Python score).
 JSAnalyzer (v2.8.0) provides JS/TS support via tree-sitter AST (optional) with regex fallback.
 GoAnalyzer (v1.0.0) provides Go support with regex fallback and optional tree-sitter-go.
 """
 
+from typing import Any
+
 from slop_detector import language_registry as _registry
 
-from .base import AnalysisResult, LanguageAnalyzer
 from .go_analyzer import GoAnalyzer
 from .js_analyzer import JSAnalyzer
 from .python_analyzer import PythonAnalyzer
 
 __all__ = [
-    "LanguageAnalyzer",
-    "AnalysisResult",
     "PythonAnalyzer",
     "JSAnalyzer",
     "GoAnalyzer",
@@ -32,8 +31,9 @@ LANGUAGE_ANALYZERS = {
 }
 
 
-def get_analyzer_for_file(file_path: str) -> LanguageAnalyzer:
-    """Get appropriate analyzer for file extension"""
+def get_analyzer_for_file(file_path: str) -> Any:
+    """A new analyzer for the file's extension; its `analyze(path)` gives that
+    language's own result (FileAnalysis for Python)."""
     import os
 
     _, ext = os.path.splitext(file_path)

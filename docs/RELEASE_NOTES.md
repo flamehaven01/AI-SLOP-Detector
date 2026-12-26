@@ -5,6 +5,34 @@ For a condensed summary see the [Changelog](../CHANGELOG.md).
 
 ---
 
+## v3.25.0 — Unreleased
+
+### Summary
+
+LDR, Inflation and DDC read the syntax tree instead of the layout of the text,
+and `prove` checks the snapshot itself before it judges from it. The score
+formula, weights, severities and bands are unchanged. Details in the
+[Changelog](../CHANGELOG.md).
+
+### Changes
+
+- **prove**: a snapshot whose scores do not follow from its own values is
+  refused; a gone Python finding is looked up in the original file in git.
+- **LDR**: strings and comments that look like `pass` do not count; a raise that
+  refuses one case of a working function is code.
+- **Inflation**: denied words, names, paths and URLs are not claims.
+- **DDC**: types written in strings, defaults and fallbacks are uses; a local
+  name that hides an import is not.
+- **Interfaces**: naming `ABC` without an abstract method excuses nothing.
+- **Reports**: structural coherence is in the JSON only.
+- **Python API**: `languages.get_analyzer_for_file("x.py")` gives the detector's own
+  result; `LanguageAnalyzer` and `AnalysisResult` are gone.
+- **Removed**: `--governance` and `verify-governance`; use `snapshot` and `prove`.
+- **After upgrading**: take a new snapshot, and update the VS Code extension with
+  the CLI.
+
+---
+
 ## v3.24.2 — 2026-12-24
 
 ### Summary

@@ -186,7 +186,6 @@ def test_an_all_stub_file_is_placeholder_only(root):
     "rel",
     [
         "autofix/engine.py",
-        "languages/base.py",
         "languages/go_analyzer.py",
         "metrics/ldr.py",
         "operations_cleanup.py",

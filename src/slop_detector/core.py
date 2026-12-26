@@ -24,25 +24,15 @@ from slop_detector.config import Config
 from slop_detector.core_project import (
     build_project_analysis,
     collect_project_scan_coverage,
-    create_empty_project_analysis,
     create_error_analysis,
     discover_supported_files,
-    ignore_reason,
-    is_result_non_clean,
     project_walk_scope,
     record_analysis_failure,
-    result_ldr_score,
-    result_slop_score,
-    result_status_value,
-    result_total_lines,
-    set_analyzed_scan_counts,
     should_ignore,
 )
 from slop_detector.core_scoring import (
-    build_metric_warnings,
     calculate_pattern_penalty,
     calculate_slop_status,
-    compute_deficit_breakdown,
     compute_gqg,
     diagnostic_flags,
 )
@@ -50,8 +40,6 @@ from slop_detector.core_topology import (
     compute_coherence_vr,
     compute_coherence_vr_exact,
     compute_dcf,
-    deterministic_sample_indices,
-    js_divergence,
 )
 from slop_detector.environment_resolution import environment_fingerprint, installed_reads
 from slop_detector.file_role import classify_file, is_static_literal_module
@@ -230,10 +218,6 @@ class SlopDetector:
     def _get_js_analyzer(self):
         """Backward-compatible facade: the JS/TS analyzer."""
         return self._get_language_analyzer(registry.spec("javascript"))
-
-    def _get_go_analyzer(self):
-        """Backward-compatible facade: the Go analyzer."""
-        return self._get_language_analyzer(registry.spec("go"))
 
     @staticmethod
     def _compute_dcf(tree: ast.AST) -> Dict[str, float]:
@@ -775,36 +759,6 @@ class SlopDetector:
         return js_cache.analyze(self._analysis_cache, analyzer, file_path, self.config, writes)
 
     # Backward-compatible facades for JS/TS and Go.
-    def _discover_js_files(self, project_path_obj: Path, ignore_patterns: List[str]) -> List[Path]:
-        return self._discover_language_files(
-            registry.spec("javascript"), project_path_obj, ignore_patterns
-        )
-
-    def _discover_go_files(self, project_path_obj: Path, ignore_patterns: List[str]) -> List[Path]:
-        return self._discover_language_files(registry.spec("go"), project_path_obj, ignore_patterns)
-
-    def _analyze_js_list(self, js_files, project_path_obj, failures, progress=None) -> List:
-        return self._analyze_language_list(
-            registry.spec("javascript"), js_files, project_path_obj, failures, progress
-        )
-
-    def _analyze_go_list(self, go_files, project_path_obj, failures, progress=None) -> List:
-        return self._analyze_language_list(
-            registry.spec("go"), go_files, project_path_obj, failures, progress
-        )
-
-    def _analyze_js_files(self, project_path_obj, ignore_patterns, failures=None) -> List:
-        """Scan and analyze JS/TS files in project_path_obj."""
-        return self._analyze_language_files(
-            registry.spec("javascript"), project_path_obj, ignore_patterns, failures
-        )
-
-    def _analyze_go_files(self, project_path_obj, ignore_patterns, failures=None) -> List:
-        """Scan and analyze Go files in project_path_obj."""
-        return self._analyze_language_files(
-            registry.spec("go"), project_path_obj, ignore_patterns, failures
-        )
-
     def analyze_js_file(self, file_path: str):
         """Analyze a single JS/TS file and return JSFileAnalysis."""
         return self.analyze_language_file(registry.spec("javascript"), file_path)
@@ -874,22 +828,9 @@ class SlopDetector:
     def _collect_ignored_functions(self, tree: ast.AST) -> List[IgnoredFunction]:
         return IgnoreHandler.collect_ignored_functions(tree)
 
-    def _get_ignored_line_ranges(
-        self, tree: ast.AST, ignored_functions: List[IgnoredFunction]
-    ) -> List[tuple]:
-        return IgnoreHandler.get_ignored_line_ranges(tree, ignored_functions)
-
-    def _is_line_in_ignored_range(self, line: int, ranges: List[tuple]) -> bool:
-        return IgnoreHandler.is_line_in_ignored_range(line, ranges)
-
     def _compute_gqg(self, ldr, inflation_normalized: float, ddc, purity: float) -> float:
         """Backward-compatible facade for the geometric quality gate."""
         return compute_gqg(self.config.get_weights(), ldr, inflation_normalized, ddc, purity)
-
-    @staticmethod
-    def _build_metric_warnings(ldr, inflation, ddc, skip: frozenset = frozenset()) -> List[str]:
-        """Backward-compatible facade for metric threshold warnings."""
-        return build_metric_warnings(ldr, inflation, ddc, skip=skip)
 
     def _calculate_slop_status(
         self,
@@ -910,37 +851,6 @@ class SlopDetector:
             ldr_thresholds=self.config.config["thresholds"]["ldr"],
         )
 
-    def _compute_deficit_breakdown(
-        self,
-        ldr,
-        inflation_normalized: float,
-        ddc,
-        purity: float,
-        base_deficit_score: float,
-        pattern_penalty: float,
-        deficit_score: float,
-    ) -> Dict[str, float]:
-        """Backward-compatible facade for deficit attribution."""
-        del pattern_penalty
-        return compute_deficit_breakdown(
-            self.config.get_weights(),
-            ldr,
-            inflation_normalized,
-            ddc,
-            purity,
-            base_deficit_score,
-            deficit_score,
-        )
-
-    def _js_divergence(self, p: List[float], q: List[float]) -> float:
-        """Backward-compatible facade for Jensen-Shannon divergence."""
-        return js_divergence(p, q)
-
-    @staticmethod
-    def _deterministic_sample_indices(total: int, sample_size: int) -> List[int]:
-        """Backward-compatible facade for deterministic sampling."""
-        return deterministic_sample_indices(total, sample_size)
-
     def _compute_coherence_vr_exact(self, file_dcfs) -> float:
         """Backward-compatible facade for exact coherence calculation."""
         return compute_coherence_vr_exact(file_dcfs)
@@ -958,55 +868,14 @@ class SlopDetector:
         """Backward-compatible facade for pattern penalty calculation."""
         return calculate_pattern_penalty(issues)
 
-    @staticmethod
-    def _result_status_value(result: Any) -> str:
-        return result_status_value(result)
-
-    def _is_result_non_clean(self, result: Any) -> bool:
-        return is_result_non_clean(result)
-
-    @staticmethod
-    def _result_slop_score(result: Any) -> float:
-        return result_slop_score(result)
-
-    @staticmethod
-    def _result_total_lines(result: Any) -> int:
-        return result_total_lines(result)
-
-    @staticmethod
-    def _result_ldr_score(result: Any) -> float:
-        return result_ldr_score(result)
-
     def _should_ignore(
         self, file_path: Path, patterns: List[str], root: Optional[Path] = None
     ) -> bool:
         """Backward-compatible facade for project exclusion checks."""
         return should_ignore(file_path, patterns, root=root)
 
-    def _ignore_reason(
-        self, file_path: Path, patterns: List[str], root: Optional[Path] = None
-    ) -> Optional[str]:
-        """Backward-compatible facade for exclusion reporting."""
-        return ignore_reason(file_path, patterns, root=root)
-
     def _collect_project_scan_coverage(
         self, project_path: Path, ignore_patterns: List[str]
     ) -> Dict[str, Any]:
         """Backward-compatible facade for project scope reporting."""
         return collect_project_scan_coverage(project_path, ignore_patterns)
-
-    @staticmethod
-    def _set_analyzed_scan_counts(
-        scan_coverage: Dict[str, Any],
-        python_results: List[Any],
-        adapter_results: Dict[str, List[Any]],
-    ) -> None:
-        set_analyzed_scan_counts(scan_coverage, python_results, adapter_results)
-
-    def _create_error_analysis(self, file_path: str, error: str) -> FileAnalysis:
-        """Backward-compatible facade for parse-error results."""
-        return create_error_analysis(file_path, error)
-
-    def _create_empty_project_analysis(self, project_path: str) -> ProjectAnalysis:
-        """Backward-compatible facade for an empty project result."""
-        return create_empty_project_analysis(project_path)

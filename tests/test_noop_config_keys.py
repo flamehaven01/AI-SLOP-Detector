@@ -29,6 +29,7 @@ NOOP_KEYS = (
     "advanced.min_file_size",
     "advanced.max_file_size",
     "advanced.ml_detection",
+    "exceptions.type_stubs",
 )
 REPO = Path(__file__).resolve().parents[1]
 
@@ -80,6 +81,7 @@ ALL_NOOP = (
     "thresholds:\n  inflation: {fail: 0.1}\n  ddc: {excellent: 0.99}\n  bcr: {fail: 0.1}\n"
     "weights:\n  bcr: 0.9\n"
     "advanced:\n  min_file_size: 100000\n  max_file_size: 1\n  ml_detection: true\n"
+    "exceptions:\n  type_stubs: {enabled: true, patterns: ['**/*.py']}\n"
 )
 
 
