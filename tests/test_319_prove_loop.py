@@ -450,22 +450,26 @@ def test_b9_a_vanished_item_of_an_unchanged_file_is_not_fixed(proj):
     before = _snapshot(proj)
     snap = _snap(before)
     planted = dict(next(r for r in snap["items"] if (r["rule"], r["file"]) == LOADER))
+    key = "deadbeef00000001"
+    made_up = "F" + hashlib.sha256(f"{key}|{planted['locator']}".encode()).hexdigest()[:12]
     planted.update(
-        id="Fdeadbeef0001",
-        semantic_key="deadbeef00000001",
+        id=made_up,  # the id its record gives: any other is refused (3.25)
+        semantic_key=key,
         cause_key="deadbeef00000002",
         file="app/report.py",
         symbol="render",
         line=1,
     )
     snap["items"].append(planted)
-    # with a score that fits the planted item: one that does not is refused (3.25)
-    score = snap["inventory"]["app/report.py"]["score"]
+    # with a score and a function that fit the planted item: else it is refused (3.25)
+    entry = snap["inventory"]["app/report.py"]
+    entry["held_by"][made_up] = ["render", 1]
+    score = entry["score"]
     here = [r for r in snap["items"] if r["file"] == "app/report.py" and r["kind"] == "FINDING"]
     score["value"] = recomputed_score(score, snap["measurement"]["weights"], here)
     before.write_text(json.dumps(_redigest(snap)), encoding="utf-8")
     receipt = _prove(proj, before)
-    found = [i for i in receipt["items"] if i["id"] == "Fdeadbeef0001"]
+    found = [i for i in receipt["items"] if i["id"] == made_up]
     assert [(i["state"], i["reason"]) for i in found] == [("HOLD", "file_unchanged")]
     assert receipt["acceptance"] == "HOLD"
 

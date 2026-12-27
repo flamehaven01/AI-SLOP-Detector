@@ -190,7 +190,7 @@ most 5 findings and 3 review candidates, then what to do. Output for
 Sections, in this order: Summary (score, status, counts, measurement state) /
 Findings by severity (file:line, rule and its id, evidence, suggestion) / Hollow review
 candidates (with the denominator of rule 4) / Coverage (what was and was not
-measured) / Next steps. Then, after a rule, the diagnostics earlier releases
+measured) / Next steps (since 3.25 with the files that fail `--ci-mode hard`). Then, after a rule, the diagnostics earlier releases
 printed (metrics, since 3.24 with the low-density share and its files, ML scoring, suppressions, test files, hotspots,
 jargon); they read the result only. Tables stay narrow (at most 4-5 columns); long text
 goes into the row below, not into a wide column.
@@ -218,7 +218,7 @@ Next steps / Appendix (full file list, full paths).
 | A wide table pushed to the next page leaves the previous page half empty | No wide tables. Findings print as compact rows (2 lines per item: location + rule / evidence), not as a 7-column table. Long paths are shortened in the middle in the body; the full path is in the appendix |
 | A row or card split across pages | `break-inside: avoid` on each row and card; a section heading never ends a page (`break-after: avoid`) |
 | A long table loses its header on page 2 | the table header repeats on every page |
-| Page 1 overflows or is half empty | Page 1 is a one-page brief with a fixed content budget: headline, counts, measurement state, the top 5 items by priority (at most 3 of them hollow candidates, marked as such), the count of the rest, next steps. The rest starts on page 2 |
+| Page 1 overflows or is half empty | Page 1 is a one-page brief with a fixed content budget: headline, counts, measurement state, the top 5 items by priority (at most 3 of them hollow candidates, marked as such), the count of the rest, next steps. The rest starts on page 2. Since 3.25, a report whose items all fit the brief has none: each item is listed once, in Findings, on page 1 |
 | Every section on a new page wastes paper | only the page-1 brief forces a page break; every other section flows (a forced break before the appendix left a page holding one short table in the large sample) |
 
 Acceptance: three sample sizes (a few files, a medium project, a large one)

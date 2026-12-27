@@ -7,7 +7,7 @@ import io
 import re
 import tokenize
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 from slop_detector.ast_index import NOQA_BARE, NOQA_SPECIFIC, source_lines, walk_nodes
 from slop_detector.patterns.base import Axis, BasePattern, Issue, Severity
@@ -89,67 +89,64 @@ class LintEscapePattern(BasePattern):
     def check(self, tree: ast.AST, file: Path, content: str) -> list[Issue]:
         issues: list[Issue] = []
 
+        def report(tool: str, **finding: Any) -> None:
+            issue = self.create_issue(file=file, **finding)
+            issue.subject = tool  # one comment can silence several tools
+            issues.append(issue)
+
         for lineno, column, raw in self._candidate_lines(tree, content):
             if NOQA_BARE.search(raw):
-                issues.append(
-                    self.create_issue(
-                        file=file,
-                        line=lineno,
-                        column=column,
-                        message="Bare '# noqa' suppresses ALL linter warnings on this line",
-                        suggestion=(
-                            "Fix the underlying lint error and remove the suppression. A "
-                            "rule-specific '# noqa: <code>' is still reported as a "
-                            "suppression to review."
-                        ),
-                        severity_override=Severity.HIGH,
-                    )
+                report(
+                    "noqa",
+                    line=lineno,
+                    column=column,
+                    message="Bare '# noqa' suppresses ALL linter warnings on this line",
+                    suggestion=(
+                        "Fix the underlying lint error and remove the suppression. A "
+                        "rule-specific '# noqa: <code>' is still reported as a "
+                        "suppression to review."
+                    ),
+                    severity_override=Severity.HIGH,
                 )
             elif NOQA_SPECIFIC.search(raw):
                 code_match = NOQA_SPECIFIC.search(raw)
                 code = code_match.group(0).split(":", 1)[-1].strip() if code_match else "?"
-                issues.append(
-                    self.create_issue(
-                        file=file,
-                        line=lineno,
-                        column=column,
-                        message=f"Lint suppression: # noqa: {code}",
-                        suggestion=(
-                            "Fix the underlying issue and remove the suppression. While it "
-                            "stays it is reported; if it must stay, say why in the review."
-                        ),
-                        severity_override=Severity.LOW,
-                    )
+                report(
+                    "noqa",
+                    line=lineno,
+                    column=column,
+                    message=f"Lint suppression: # noqa: {code}",
+                    suggestion=(
+                        "Fix the underlying issue and remove the suppression. While it "
+                        "stays it is reported; if it must stay, say why in the review."
+                    ),
+                    severity_override=Severity.LOW,
                 )
 
             if _TYPE_IGNORE.match(raw):
-                issues.append(
-                    self.create_issue(
-                        file=file,
-                        line=lineno,
-                        column=column,
-                        message="Type error suppressed with '# type: ignore'",
-                        suggestion=(
-                            "Resolve the type error with a proper annotation or cast. "
-                            "# type: ignore hides real bugs from static analysis."
-                        ),
-                        severity_override=Severity.MEDIUM,
-                    )
+                report(
+                    "type: ignore",
+                    line=lineno,
+                    column=column,
+                    message="Type error suppressed with '# type: ignore'",
+                    suggestion=(
+                        "Resolve the type error with a proper annotation or cast. "
+                        "# type: ignore hides real bugs from static analysis."
+                    ),
+                    severity_override=Severity.MEDIUM,
                 )
 
             if _PYLINT_DISABLE.search(raw):
-                issues.append(
-                    self.create_issue(
-                        file=file,
-                        line=lineno,
-                        column=column,
-                        message="Pylint check disabled inline",
-                        suggestion=(
-                            "Fix the pylint warning rather than disabling it. "
-                            "Inline disables are harder to audit than .pylintrc entries."
-                        ),
-                        severity_override=Severity.MEDIUM,
-                    )
+                report(
+                    "pylint",
+                    line=lineno,
+                    column=column,
+                    message="Pylint check disabled inline",
+                    suggestion=(
+                        "Fix the pylint warning rather than disabling it. "
+                        "Inline disables are harder to audit than .pylintrc entries."
+                    ),
+                    severity_override=Severity.MEDIUM,
                 )
 
         return issues

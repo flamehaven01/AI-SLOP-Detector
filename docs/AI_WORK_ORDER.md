@@ -218,18 +218,25 @@ Reading the receipt:
   | `HOLD` | `fp_declared_pending_review` | a new `fp:` declaration covers it; a person decides |
   | `HOLD` | `symbol_removed` | its function or class was deleted or renamed (for JS/TS since 3.23.1: also moved into another function, class or object, or rewritten as another kind of function, such as a declaration as an arrow function; JS/TS names are qualified, such as `Orders.save` or `api.save`; for Go since 3.24.2: also moved to another file or another receiver type; a method is named by its receiver type and name, such as `Store.Close`, without the pointer and the type parameters) |
   | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it; for a JS/TS review candidate, also when its hollow checks did not run on the file now (turned off, no parser, a parse error) |
-  | `HOLD` | `not_in_original` | since 3.25.0, Python: the finding is gone, but the original file, read from git by its SHA-256 and scanned again, never had it |
+  | `HOLD` | `not_in_original` | since 3.25.0: the finding is gone, but the original file, read from git by its SHA-256, gives other values than the snapshot, or (Python, scanned again) never had it. For JS/TS and Go only the functions around the findings are compared |
+  | `HOLD` | `does_nothing` | since 3.25.0, Python, JS/TS and Go: the finding is gone, but its function still does nothing, or the error is still dropped (a decorator, a docstring, `if True: pass`, `x = None` or `contextlib.suppress` in place of the empty code). A function meant to be empty is held too: a person confirms it |
   | `HOLD` | `file_unchanged` | the finding is gone but its file did not change |
   | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed (since 3.23.1 the item keeps `comparison`, see below) |
   | `HOLD` | `reworded` / `ambiguous` | the same violation is still there, or which copy went is unknown |
   | `HOLD` | `symbol_ambiguous` | a finding is gone, but its function is one of several with the same name (Python since 3.24.1: and fewer of them are left, such as a deleted property setter; JS/TS and Go: before or after the change, such as two `init` functions in a Go file, or the snapshot cannot tell which function holds its line) |
-  | `HOLD` | `symbol_unverifiable` | a finding is gone, but whether its function still exists cannot be checked: always for Rust; for JS/TS and Go when the parser is not installed, the file does not parse cleanly (also for a finding outside any function), the finding sits in an anonymous function (in Go: a function literal outside any function) or in a method of an unnamed object, or the snapshot has no names (JS/TS: 3.23.0 or earlier; Go: 3.24.1 or earlier) |
+  | `HOLD` | `symbol_unverifiable` | a finding is gone, but whether its function still exists, or still does nothing, cannot be checked: always for Rust; for JS/TS and Go when the parser is not installed, the file does not parse cleanly (also for a finding outside any function), the finding sits in an anonymous function (in Go: a function literal outside any function) or in a method of an unnamed object, or the snapshot has no names (JS/TS: 3.23.0 or earlier; Go: 3.24.1 or earlier) |
   | `HOLD` | `rule_not_decided` | a JS/TS review candidate is gone, but its rule no longer applies to its function (for example, its `try` was removed, or a declaration became an arrow function that the rule does not read) or could not decide it now |
 
 - `origin` (since 3.25.0), on a `FIXED_CANDIDATE`: `CONFIRMED` when the original
   file, read from git, has the finding; `NOT_CHECKED` when git does not have
   that file, for a language other than Python, or for a rule that also reads
-  other files or the installed packages. `NOT_CHECKED` holds nothing.
+  other files or the installed packages. **`NOT_CHECKED` is not verified**: it
+  holds nothing, but nobody looked whether the original file had the finding.
+- `origins` (since 3.25.0): how many `FIXED_CANDIDATE` items are `CONFIRMED` and
+  how many `NOT_CHECKED`. `--format md` and the VS Code view show it at the top.
+  Say the `NOT_CHECKED` number and name those items when you report a receipt, and
+  do not close the work on them without a person; to lower the number for Python,
+  commit the files before you take the snapshot.
 - `reasons`: why the work is held: `no_fix`, the item reasons above,
   `regression` (new findings; `new_items` counts them per finding, so the same
   problem once more counts), `measurement_changed`, `not_measured` (a file
@@ -264,6 +271,26 @@ Reading the receipt:
   `new_findings` (the sum of the `new_items` counts). A summary to find them by;
   `items` stays complete, and `--format md` shows these items and any
   `measurement_changes` first, then all of them.
+- What `does_nothing` cannot see: whether a call has an effect (`str(x)`), an empty
+  body replaced by `raise`, `return None` or `continue` in an `except` (read as a
+  decision), and code moved into a file that is not scanned. A `TODO` written in
+  other words and `console['log'](x)` for `console.log(x)` pass as well: those rules
+  read the spelling.
+- `does_nothing` reads each function by itself and is not a full data-flow analysis.
+  What it is not sure of counts as doing something, so these pass: a change to a field
+  of an object only the function has, code that cannot run for a reason other than a
+  constant condition or a `return` before it, a variable that is set more than once and
+  ends as nothing, and an empty Go value (`T{}`).
+- A snapshot is refused (exit 2) when a file with findings gives only a part of what
+  `prove` asks about its functions, or no longer names the function a finding is in.
+  `self_digest` shows a file that was damaged or edited by hand; it is no signature.
+  Only the original file, read from git, shows that a snapshot was made up with care:
+  for Python its findings, its values and its functions are compared, for JS/TS and Go
+  its functions only. Without the original (`NOT_CHECKED`), a snapshot changed so that
+  all its parts agree passes, in every language. `REVIEWABLE` is then a candidate for a
+  person only. Before anything is accepted automatically, the snapshot has to agree with
+  the original in git, or a CI job that the author of the fix cannot change has to take it
+  before the change and keep it.
 - `tests: NOT_MEASURED`: `prove` does not run tests. Run them under an approved
   test profile (precondition P4) before accepting a fix.
 

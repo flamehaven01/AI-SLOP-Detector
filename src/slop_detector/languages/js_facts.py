@@ -66,6 +66,7 @@ class Binding:
     type_reads: int = 0
     declarations: int = 1  # a second `var` or function declaration rebinds the name
     call_reads: int = 0  # reads that are the callee of a direct call `name(...)`
+    start: int = -1  # the byte its (first) declaring name starts at
 
 
 @dataclass(eq=False)
@@ -228,6 +229,7 @@ class _Builder:
         # (strict and module code; sloppy-mode Annex B hoisting is not modelled, B12-001)
         target = scope.hoisting() if kind == "var" else scope
         binding = Binding(_text(name_node), kind, _line(name_node), target.function)
+        binding.start = name_node.start_byte
         if binding.name in target.names:
             target.names[binding.name].declarations += 1
         target.names.setdefault(binding.name, binding)

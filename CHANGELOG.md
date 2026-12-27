@@ -18,17 +18,46 @@ weights, the penalties, the severities and the status bands do not change.
 - **A snapshot has to add up.** It keeps the score of each Python file, the values the
   score came from and the weights. `prove` computes the score again and refuses a
   snapshot that does not agree with itself (exit 2), such as one where a finding was
-  added by hand. `snapshot` runs the same check before it writes the file.
+  added by hand, or where a part that `prove` needs, such as the name of the function a
+  finding is in, was taken out. `snapshot` runs the same
+  check before it writes the file.
 - **A gone finding is looked up in the original file** (Python): the file is read from
   git by its SHA-256 and scanned again. A finding it never had is `HOLD` with
-  `not_in_original`. A `FIXED_CANDIDATE` says `origin: CONFIRMED` or `NOT_CHECKED`.
-- JS/TS, Go and Rust files have neither check yet.
+  `not_in_original`, and so is one whose file gives other values than the snapshot. A
+  `FIXED_CANDIDATE` says `origin: CONFIRMED` or `NOT_CHECKED`.
+  The receipt counts both at the top (`origins`), also in Markdown and in the VS Code
+  view. `NOT_CHECKED` is not verified.
+- JS/TS and Go files have no score to compute again. In git only the functions around
+  their findings are compared, so they stay `NOT_CHECKED`. Rust has neither.
+- **Code that still does nothing is no fix** (Python, JS/TS, Go). A finding that goes
+  away because an empty function got a decorator, a docstring or `if True: pass`, or
+  because an error is dropped in another way (`contextlib.suppress`, `_ = err`), is
+  `HOLD` with `does_nothing`. A function that is meant to be empty is held too; a person
+  confirms it. Where that cannot be read, the finding is `HOLD` with
+  `symbol_unverifiable`.
+
+### Added: what fails CI, in every report
+
+- **`CI blockers`.** The reports said "Start with" the file with the most severe
+  findings, while `--ci-mode hard` could fail another file for its score. When the hard
+  gate would fail, the next steps now also name each file it fails and the limit the
+  file is over, in the terminal, Markdown, HTML, PDF, JSON and the AI work order.
+  `--ci-report` gives the same reason per file (`fail_reasons` in its JSON) in place of
+  "Exceeds critical thresholds". What the gate passes and fails does not change.
+- The AI work order (rules 2.4.0) says what to do with a `FIXED_CANDIDATE` that is
+  `NOT_CHECKED`: name it (`not_checked=` in the summary line), never report it as
+  verified, and leave it to the operator.
+  `HOLD` is a result, not a tool error.
+- A short HTML or PDF report lists each item once and no longer leaves the first page
+  half empty.
 
 ### Fixed: LDR (empty code)
 
 - `pass` or `...` inside a multi-line string, and a line of a string that starts with
   `#`, are code. A comment beside `pass`, `...` or `raise NotImplementedError` does not
   change the count.
+- `raise builtins.NotImplementedError` and a name the file gives that error are read like
+  `raise NotImplementedError`.
 - `raise NotImplementedError` is empty, on all its lines, when it is all a function or
   module does. One that refuses a single case of a working function is code.
 - A function that only sets a name to `None` and returns it is empty.
@@ -38,7 +67,8 @@ weights, the penalties, the severities and the status bands do not change.
 
 ### Fixed: Inflation (claims in prose)
 
-- A denied word is not a claim: "not robust", "no robust way", also over a line break.
+- A denied word is not a claim: "not robust", "no robust way", also over a line break
+  (before a capital letter only after `not`, `a`, `an` or `the`).
   "Not only robust" still claims.
 - Nor is a name: a string without a space, code in backticks, a URL, a file path, an
   option name (`--fault-tolerant`), or an entry of a dict, list, tuple or set literal.
@@ -53,7 +83,11 @@ weights, the penalties, the severities and the status bands do not change.
   arguments of `TypeVar`, `cast`, `NewType`, `TypedDict` and `NamedTuple`, a Python 3.12
   type parameter, `__all__` with an annotation or `+=`, `import x as x`, and an import
   whose fallback is a function or class in the other branch.
-- These are not: a parameter or local variable with the name of the import.
+- These are not: a parameter or local variable with the name of the import, a name a
+  `match` captures, a name a class body has bound, and an import of the same name inside
+  a function.
+- Where a `try` or an `if` lets two libraries supply one name, both are counted. The
+  first one was left out.
 - `typing.TYPE_CHECKING` and its `else` branch are read. `# noqa: F401` applies on any
   line of its import statement, and `# noqa` without a code works too.
 - A star import is listed as `module.*`.
@@ -61,6 +95,18 @@ weights, the penalties, the severities and the status bands do not change.
 
 ### Fixed: rules and reports
 
+- **Scanning a folder without a project file** (`pyproject.toml`, `requirements.txt`,
+  `.git`): the folder itself is the project now. Its own packages were reported as
+  `phantom_import`.
+- **Scanning a folder inside a project** (`--project src/mypkg`): a package that stands
+  outside the scanned folder is listed as not verified. It was reported as
+  `phantom_import`, the package's own name included.
+- `config propose` no longer holds every proposal with a finding inside a function as
+  `changed_since_review`.
+- One comment that silences two tools (`# type: ignore  # noqa`) no longer stops the
+  report and the snapshot of the whole project.
+- Go: a variable named `panic` declared by a `range`, a type switch or a `select` case
+  is not the built-in.
 - **Naming `ABC` as a base is not enough to be an interface.** A class with no abstract
   method is read like any other class; the advice asks for `@abstractmethod`.
 - `@overload` signatures, also written `t.overload`, are not placeholders.

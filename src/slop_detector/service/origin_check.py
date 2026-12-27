@@ -1,4 +1,5 @@
-"""Whether a finding that is gone was in the file it was reported in.
+"""Whether a finding that is gone was in the file it was reported in, and the values the
+snapshot gives that file are the ones it has.
 
 A snapshot can add up (service/score_check.py) and still not be of the code it names.
 The bytes it names by SHA-256 are looked up in git and analyzed again as that file; a
@@ -14,11 +15,13 @@ import hashlib
 import os
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 CONFIRMED = "CONFIRMED"
 NOT_CHECKED = "NOT_CHECKED"
 NOT_IN_ORIGINAL = "not_in_original"
+# the ids of the findings, the score inputs, what it gives about its functions
+_Original = Tuple[Set[str], Dict[str, Any], Dict[str, Any]]
 # These read the project's declarations, its other modules and the installed packages, which
 # can have changed with the fix: not seeing one again does not show it was never there.
 _READS_OUTSIDE_THE_FILE = frozenset(
@@ -81,34 +84,56 @@ def original_bytes(root: Path, rel: str, sha256: str) -> Optional[bytes]:
 
 
 class Origin:
-    """The findings of the original files, each read and analyzed at most once."""
+    """The findings of the original files and what the snapshot has to give for them, each
+    file read and analyzed at most once. inputs: the score inputs of an analyzed file
+    (prove._score_inputs); evidence: what its path and bytes give about its functions
+    (prove._evidence). JS/TS and Go: only the functions are compared, their rules are not
+    run on the original, so a finding there is never CONFIRMED."""
 
-    def __init__(self, root: Path, detector: Any) -> None:
+    def __init__(
+        self,
+        root: Path,
+        detector: Any,
+        inputs: Callable[[Any], Dict[str, Any]],
+        evidence: Callable[[str, bytes], Dict[str, Any]],
+    ) -> None:
         self.root = root
         self.detector = detector
-        self._ids: Dict[str, Optional[Set[str]]] = {}
+        self.inputs = inputs
+        self.evidence = evidence
+        self._read_files: Dict[str, Optional[_Original]] = {}
 
-    def state(self, item: Dict[str, Any], sha256: str) -> str:
+    def state(self, item: Dict[str, Any], entry: Dict[str, Any]) -> str:
+        """`entry`: the inventory entry of the item's file in the snapshot."""
         rel = item["file"]
-        if not rel.endswith(".py"):
+        if rel not in self._read_files:
+            self._read_files[rel] = self._read(rel, entry["sha256"])
+        original = self._read_files[rel]
+        if original is None:
             return NOT_CHECKED
-        if rel not in self._ids:
-            self._ids[rel] = self._read(rel, sha256)
-        ids = self._ids[rel]
-        if ids is None:
+        ids, inputs, evidence = original
+        score = entry.get("score")
+        if score is not None and any(score[name] != value for name, value in inputs.items()):
+            return NOT_IN_ORIGINAL
+        if any(entry.get(name) != value for name, value in evidence.items()):
+            return NOT_IN_ORIGINAL
+        if not rel.endswith(".py"):
             return NOT_CHECKED
         if item["id"] in ids:
             return CONFIRMED
         return NOT_CHECKED if item["rule"] in _READS_OUTSIDE_THE_FILE else NOT_IN_ORIGINAL
 
-    def _read(self, rel: str, sha256: str) -> Optional[Set[str]]:
+    def _read(self, rel: str, sha256: str) -> Optional[_Original]:
         from slop_detector.ai_report import item_id
         from slop_detector.report_view import file_items
 
         data = original_bytes(self.root, rel, sha256)
         if data is None:
             return None
+        if not rel.endswith(".py"):
+            return set(), {}, self.evidence(rel, data)
         text = data.decode("utf-8-sig", errors="ignore")  # as the scan decodes a file
         result = self.detector.analyze_code_string(text, rel, str(self.root))
         items: List[Any] = file_items(result)
-        return {item_id(item, str(self.root)) for item in items}
+        ids = {item_id(item, str(self.root)) for item in items}
+        return ids, self.inputs(result), self.evidence(rel, data)

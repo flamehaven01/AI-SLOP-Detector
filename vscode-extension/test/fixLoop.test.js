@@ -60,6 +60,16 @@ test('whether a gone finding was confirmed in the original file is shown', () =>
     assert.throws(() => fixLoopModel(receipt({ items: [Object.assign({}, items[0], { origin: 1 })] })), /items/);
 });
 
+test('how many fix candidates were confirmed and not checked stands above the items', () => {
+    const head = (origins) => renderFixLoop(fixLoopModel(receipt({ origins }))).split('<h3>')[0];
+    assert.match(head({ CONFIRMED: 3, NOT_CHECKED: 2 }),
+        /fix candidates confirmed in the original file: 3, not checked: 2 \(not checked is not verified\)/);
+    assert.match(head(undefined), /does not say whether the fix candidates were confirmed in the original file \(not verified\)/);
+    for (const origins of [{ CONFIRMED: 1 }, { CONFIRMED: '3', NOT_CHECKED: 0 }, [], null, { CONFIRMED: -1, NOT_CHECKED: 0 }]) {
+        assert.throws(() => fixLoopModel(receipt({ origins })), /origins/, JSON.stringify(origins));
+    }
+});
+
 test('the real 3.20 receipt shows what is held by decision, rejected and new, and its limits', () => {
     const r = load('receipt');
     const m = fixLoopModel(r, load('snapshot'), load('verify'));

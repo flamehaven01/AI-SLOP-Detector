@@ -177,7 +177,8 @@ def test_a_file_that_did_not_parse_in_the_snapshot_is_held(prove):
 
 def test_a_snapshot_without_go_names_is_held(prove):
     def strip(snapshot):
-        snapshot["inventory"][REL].pop("symbols", None)
+        for field in ("symbols", "idle", "silent", "held_by"):  # what no parser leaves out
+            snapshot["inventory"][REL].pop(field, None)
 
     assert prove(HEAD + _func("Save()"), HEAD + _func("Save()", GOOD), edit=strip) == UNVERIFIABLE
 

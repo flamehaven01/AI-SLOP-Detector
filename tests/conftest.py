@@ -53,6 +53,10 @@ def _isolated_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", REAL_GIT_CONFIG_GLOBAL)
+    # what a screen test draws must not depend on the terminal the suite is started from
+    monkeypatch.setenv("TERM", "xterm-256color")
+    for name in ("NO_COLOR", "FORCE_COLOR", "TTY_COMPATIBLE", "TTY_INTERACTIVE"):
+        monkeypatch.delenv(name, raising=False)
     store = home / ".slop-detector"
     monkeypatch.setattr(HistoryTracker, "DEFAULT_DB", store / "history.db")
     monkeypatch.setattr(SelfCalibrator, "DEFAULT_DB", store / "history.db")

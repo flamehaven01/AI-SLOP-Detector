@@ -207,10 +207,17 @@ def test_the_bound_of_a_type_parameter_is_an_annotation(code):
         "x = [os.sep for os in y]\n",
         "x = {os: 1 for a in y for os in a if os.sep}\n",
         "def f():\n    def os(): pass\n    return os()\n",
+        "def f():\n    from sys import path as os\n    return os.sep\n",
+        "class C:\n    def os(self): pass\n    x = os.sep\n",
     ],
 )
 def test_a_local_name_is_not_a_use_of_the_import(code):
     assert _unused("import os\n" + code) == ["os"]
+
+
+def test_a_nonlocal_name_is_the_import_of_the_function_around_it():
+    code = "def f():\n    import os\n    def g():\n        nonlocal os\n        os = os.path\n"
+    assert _unused(code + "    return g\n") == []
 
 
 @pytest.mark.parametrize(
@@ -232,6 +239,20 @@ def test_a_local_name_is_not_a_use_of_the_import(code):
 )
 def test_a_read_of_the_import_beside_such_a_name_is_one(code):
     assert _unused("import os\n" + code) == []
+
+
+def test_a_global_name_is_not_the_import_of_the_function_around_it():
+    code = "import json as x\n\ndef f():\n    import csv as x\n    def g():\n        global x\n"
+    assert _unused(code + "        return x.dumps(1)\n    return g\n") == ["csv"]
+
+
+@pytest.mark.parametrize("line", ["os = 1", "os: object = 1", "print(os := 1)"])
+def test_a_class_body_binds_a_name_with_any_statement(line):
+    assert _unused(f"import os\nclass C:\n    {line}\n    x = os.sep\n") == ["os"]
+
+
+def test_a_module_of_types_is_listed_as_one():
+    assert _ddc("import typing\n\nx = 1\n").type_checking_imports == ["typing"]
 
 
 # -- D6. noqa on an import over several lines ----------------------------------------------

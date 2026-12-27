@@ -213,7 +213,8 @@ def test_a_module_level_finding_needs_no_function(proj, tmp_path):
 def test_a_snapshot_without_names_holds_as_before(proj, tmp_path):
     def strip(snapshot):
         for entry in snapshot["inventory"].values():
-            entry.pop("symbols", None)
+            for field in ("symbols", "idle", "silent", "held_by"):  # what no parser leaves out
+                entry.pop(field, None)
 
     _, receipt = _prove(
         proj, tmp_path, {"web/store.js": SAVE}, {"web/store.js": FIXED_SAVE}, strip=strip

@@ -14,7 +14,7 @@ are not the ones measured.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from slop_detector.finding_identity import MODULE, read_source
 from slop_detector.languages import js_analyzer
@@ -27,18 +27,28 @@ _CLASSES = frozenset({"class_declaration", "class", "abstract_class_declaration"
 
 def symbol_spans(path: Path, sha256: str) -> Optional[Spans]:
     """Qualified name -> [[first line, last line, node kind], ...], one per definition."""
-    if not js_analyzer._TS_AVAILABLE:
-        return None
+    root = read_root(path, sha256)
+    return None if root is None else _spans(root)
+
+
+def read_root(path: Path, sha256: str) -> Optional[Any]:
+    """The syntax tree of the measured bytes; None without a parser, for other bytes and
+    for a file that does not parse cleanly."""
     try:
         content, digest = read_source(str(path))
     except OSError:
         return None
-    if digest != sha256:
+    return parse(path, content) if digest == sha256 else None
+
+
+def parse(path: Path, content: str) -> Optional[Any]:
+    """read_root for a text that is not on disk; `path` tells the grammar."""
+    if not js_analyzer._TS_AVAILABLE:
         return None
     from tree_sitter import Parser
 
     root = Parser(_language(Path(path))).parse(content.encode("utf-8", errors="replace")).root_node
-    return None if root.has_error else _spans(root)
+    return None if root.has_error else root
 
 
 def _language(path: Path) -> Any:
@@ -49,21 +59,27 @@ def _language(path: Path) -> Any:
     return js_analyzer._TS_LANG if suffix == ".ts" else js_analyzer._JS_LANG
 
 
-def _spans(root: Any) -> Spans:
-    spans: Spans = {}
+def definitions(root: Any) -> Iterator[Tuple[str, Any]]:
+    """(qualified name, node) of each function and class."""
     stack: List[tuple] = [(root, "")]
     while stack:
         node, prefix = stack.pop()
         for child in node.named_children:
             if child.type in FUNCTION_TYPES or child.type in _CLASSES:
                 name = prefix + _name(child)
-                first, last = child.start_point[0] + 1, child.end_point[0] + 1
-                spans.setdefault(name, []).append([first, last, child.type])
+                yield name, child
                 stack.append((child, name + "."))
             elif child.type == "object":
                 stack.append((child, prefix + _assigned_name(child) + "."))
             else:
                 stack.append((child, prefix))
+
+
+def _spans(root: Any) -> Spans:
+    spans: Spans = {}
+    for name, node in definitions(root):
+        first, last = node.start_point[0] + 1, node.end_point[0] + 1
+        spans.setdefault(name, []).append([first, last, node.type])
     for entries in spans.values():
         entries.sort()
     return spans

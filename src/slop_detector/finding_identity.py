@@ -234,12 +234,13 @@ def read_source(path: str) -> Tuple[str, str]:
     newlines), so an analyzer that used it sees the same content."""
     with open(path, "rb") as handle:
         raw = handle.read()
-    text = (
-        raw.decode("utf-8", errors="ignore")
-        .replace(chr(13) + chr(10), chr(10))
-        .replace(chr(13), chr(10))
-    )
-    return text, hashlib.sha256(raw).hexdigest()
+    return source_text(raw), hashlib.sha256(raw).hexdigest()
+
+
+def source_text(raw: bytes) -> str:
+    """The text read_source gives for these bytes."""
+    text = raw.decode("utf-8", errors="ignore")
+    return text.replace(chr(13) + chr(10), chr(10)).replace(chr(13), chr(10))
 
 
 def bind_lines(result: Any, content: str, digest: str) -> Any:

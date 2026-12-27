@@ -67,7 +67,8 @@ def test_the_snapshot_file_has_only_the_keys_prove_reads(written):
     inventory = snapshot["inventory"]
     assert set(inventory) == {"web/a.js", "web/b.js", "app/c.py"}
     assert [item["file"] for item in snapshot["items"]] == ["web/a.js"]  # the case intended
-    assert set(inventory["web/a.js"]) == ENTRY | {"symbols"}
+    # what did nothing already in the function of the finding (service.effect_check)
+    assert set(inventory["web/a.js"]) == ENTRY | {"symbols", "idle", "silent", "held_by"}
     assert set(inventory["web/b.js"]) == ENTRY  # no finding: no names
     # the score of a Python file and what it is computed again from (service.score_check)
     assert set(inventory["app/c.py"]) == ENTRY | {"score"}

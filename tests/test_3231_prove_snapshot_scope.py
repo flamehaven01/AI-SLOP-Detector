@@ -189,7 +189,9 @@ def test_a_js_finding_without_names_keeps_its_own_hold_and_no_comparison(proj, t
     def old(snapshot):
         _other_detector(snapshot)
         for entry in snapshot["inventory"].values():
-            entry.pop("symbols", None)
+            if entry["language"] == "javascript":
+                for field in ("symbols", "idle", "silent", "held_by"):
+                    entry.pop(field, None)
 
     _write(proj, ".slopconfig.yaml", "advanced:\n  js_hollow_enabled: true\n")
     before = _snapshot(proj, tmp_path, {"web/r.js": REPORT, "app/load.py": LOAD}, edit=old)

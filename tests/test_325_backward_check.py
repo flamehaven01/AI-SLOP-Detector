@@ -131,7 +131,7 @@ def test_a_snapshot_carries_the_score_its_inputs_and_the_weights(proj):
     score = snap["inventory"][APP]["score"]
     assert score["value"] == pytest.approx(scanned.deficit_score, abs=1e-9)
     assert score["ldr"] == pytest.approx(scanned.ldr.ldr_score, abs=1e-12)
-    assert (score["skipped"], score["uncounted"]) == ([], [])
+    assert (score["skipped"], score["uncounted"]) == ([], {})
 
 
 def test_an_older_snapshot_is_refused_with_what_to_do(proj, capsys):
@@ -152,6 +152,16 @@ def test_a_line_with_the_same_finding_twice_can_be_recorded(proj):
     """3.24.2: both got one id, and `snapshot` of the whole project ended in a traceback."""
     _write(proj, "def add(a, b):\n    return a + b  # " + "TODO: x # " + "TODO: x\n")
     items = [i for i in _snapshot(proj)["items"] if i["rule"] == "todo_comment"]
+    assert len({i["id"] for i in items}) == len(items) == 2
+
+
+@pytest.mark.parametrize(
+    "comment", ["# type: ignore  # noqa", "# noqa: E501  # pylint: disable=all"]
+)
+def test_a_comment_that_silences_two_tools_can_be_recorded(proj, comment):
+    """Its two findings had one id: no report and no snapshot of the whole project."""
+    _write(proj, f"def add(a, b):\n    return a + b  {comment}\n")
+    items = [i for i in _snapshot(proj)["items"] if i["rule"] == "lint_escape"]
     assert len({i["id"] for i in items}) == len(items) == 2
 
 
@@ -224,7 +234,7 @@ def _hide_as_uncounted(snap: Dict[str, Any]) -> None:
     """A made-up finding of no weight in the score, by saying it adds nothing."""
     _add_finding(snap)
     snap["items"][-1]["severity"] = "medium"
-    snap["inventory"][APP]["score"]["uncounted"] = [snap["items"][-1]["id"]]
+    snap["inventory"][APP]["score"]["uncounted"] = {snap["items"][-1]["id"]: None}
 
 
 def _drop_score(snap: Dict[str, Any]) -> None:
@@ -242,6 +252,15 @@ def _other_file(snap: Dict[str, Any]) -> None:
     snap["items"][-1]["file"] = "app/none.py"
 
 
+def _candidate_in_another_file(snap: Dict[str, Any]) -> None:
+    from slop_detector.service.score_check import _id_of
+
+    _other_file(snap)
+    item = snap["items"][-1]
+    item["kind"] = "REVIEW_CANDIDATE"
+    item["id"] = _id_of(item)  # the id is right: only its file is missing
+
+
 @pytest.mark.parametrize(
     "tamper, says",
     [
@@ -249,6 +268,7 @@ def _other_file(snap: Dict[str, Any]) -> None:
         (_drop_score, "no score"),
         (_drop_score_unmeasured, "no score"),
         (_other_file, "not in the inventory"),
+        (_candidate_in_another_file, "not in the inventory"),
     ],
 )
 def test_the_ways_around_the_arithmetic_are_refused(proj, capsys, tamper, says):
@@ -304,6 +324,19 @@ def test_findings_that_add_no_penalty_are_named(proj):
     imports = [i for i in snap["items"] if i["file"] == APP and "import" in i["rule"]]
     assert len(imports) == 3
     assert len(snap["inventory"][APP]["score"]["uncounted"]) == 2
+    code, receipt = _prove(proj, snap)
+    assert code == 1 and receipt is not None  # judged, not refused
+
+
+def test_a_finding_about_the_environment_adds_no_penalty_and_is_accepted(proj):
+    """Declared, but not installed where the scan runs: nothing stands for it."""
+    text = '[project]\nname = "demo"\nversion = "1"\ndependencies = ["zz-not-installed"]\n'
+    (proj / "pyproject.toml").write_text(text, "utf-8")
+    _write(proj, "import zz_not_installed\n\n\ndef f():\n    return zz_not_installed.x\n")
+    snap = _snapshot(proj)
+    (item,) = [i for i in snap["items"] if i["file"] == APP]
+    assert item["rule"] == "runtime_unavailable_dependency"
+    assert snap["inventory"][APP]["score"]["uncounted"] == {item["id"]: None}
     code, receipt = _prove(proj, snap)
     assert code == 1 and receipt is not None  # judged, not refused
 
@@ -379,10 +412,11 @@ def test_an_import_finding_the_original_does_not_show_is_not_called_made_up(proj
     _write(proj, BAD)
     _commit(proj)
     sha = hashlib.sha256(BAD.encode("utf-8")).hexdigest()
-    origin = Origin(proj, Detector())
+    origin = Origin(proj, Detector(), lambda _: {}, lambda *_: {})
+    entry = {"sha256": sha}
     item = {"id": "F1", "file": APP, "rule": "undeclared_dependency"}
-    assert origin.state(item, sha) == NOT_CHECKED
-    assert origin.state({**item, "rule": "bare_except"}, sha) == NOT_IN_ORIGINAL
+    assert origin.state(item, entry) == NOT_CHECKED
+    assert origin.state({**item, "rule": "bare_except"}, entry) == NOT_IN_ORIGINAL
 
 
 def test_the_markdown_receipt_shows_the_origin(proj, capsys):
@@ -459,7 +493,7 @@ def test_both_formulas_give_one_score():
             "inflation": inflation,
             "ddc": ddc,
             "skipped": sorted(skip),
-            "uncounted": [],
+            "uncounted": {},
         }
         findings = [{"id": str(n), "severity": s} for n, s in enumerate(severities)]
         assert recomputed_score(entry, weights, findings) == pytest.approx(want, abs=1e-9), entry

@@ -148,3 +148,33 @@ def test_an_installed_browser_prints_an_a4_pdf(tmp_path):
     assert (
         box and abs(float(box.group(1)) - 595) < 1 and abs(float(box.group(2)) - 842) < 1
     )  # A4 in points
+
+
+def _empty_functions(tmp_path, count):
+    return _project(
+        tmp_path, {"a.py": "".join(f"def f{n}():\n    pass\n\n\n" for n in range(count))}
+    )
+
+
+def test_a_short_report_lists_each_item_once_and_starts_no_new_page(tmp_path):
+    """3.25: page 1 listed every item, was left half empty, and page 2 listed them again."""
+    page = generate_html_report(_empty_functions(tmp_path, 1))
+    items = re.findall(r'class="fid"[^>]*>([^<]+)<', page)
+    assert items and len(items) == len(set(items))
+    assert 'class="brief"' not in page and "Top items" not in page
+    assert page.count("<section") == page.count("</section>")
+    steps = page.split("<h2>Next steps</h2>")[1].split("</ol>")[0]
+    assert "Start with" in steps
+
+
+def test_a_long_report_keeps_the_brief_page(tmp_path):
+    page = generate_html_report(_empty_functions(tmp_path, 9))
+    assert 'class="brief"' in page and "more item(s)" in page
+    top = page.split("<h2>Top items</h2>")[1].split("more item(s)")[0]
+    assert 'class="fid"' in top  # the items themselves, not the heading alone
+
+
+@pytest.mark.parametrize("count, unit", [(1, "1 file"), (2, "2 files")])
+def test_the_first_page_counts_the_files(tmp_path, count, unit):
+    files = {f"m{n}.py": "def f():\n    pass\n" for n in range(count)}
+    assert f"&middot; {unit} &middot;" in generate_html_report(_project(tmp_path, files))

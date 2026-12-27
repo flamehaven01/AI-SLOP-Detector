@@ -365,11 +365,12 @@ def _scope(
 def _scan(root: Path, config_path: Optional[Path]) -> Scan:
     """A read-only snapshot with exactly `config_path` (None: defaults), the undecided
     import records as rows (file, line, module, name, reason, the other fields as
-    canonical JSON) and the subject of each import finding by id."""
+    canonical JSON) and the subject of each import finding by id. Taken as `snapshot` takes
+    one: G1 compares its digest with that of the reviewed snapshot."""
     from slop_detector.ai_report import item_id, report_root
     from slop_detector.report_view import build_report_view, short_path
 
-    snap, result = scan_snapshot(root, config_path, config_resolved=True, names=False)
+    snap, result = scan_snapshot(root, config_path, config_resolved=True)
     rows = sorted(
         (
             (short_path(f.file_path, str(root)),)

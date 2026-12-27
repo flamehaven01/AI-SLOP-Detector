@@ -23,7 +23,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
-from slop_detector.service.origin_check import NOT_IN_ORIGINAL, Origin
+from slop_detector.service.effect_check import Places, idle_places, still_dropped, still_idle
+from slop_detector.service.origin_check import CONFIRMED, NOT_CHECKED, NOT_IN_ORIGINAL, Origin
 from slop_detector.service.score_check import contradictions, score_shape, weights_shape
 
 SNAPSHOT_SCHEMA = "ai-slop-proof-snapshot/2"
@@ -89,14 +90,19 @@ REASONS = {
         "exempt"
     ),
     "fp_declared_pending_review": "a new fp: declaration covers it; a person decides",
+    "does_nothing": (
+        "the finding is gone, but its function does nothing now, or the error it was about is "
+        "still dropped (Python, JS/TS, Go); code left empty on purpose is for a person to say"
+    ),
     "symbol_removed": (
         "its function or class was deleted or renamed (JS/TS: also moved into another "
         "function, class or object, or rewritten as another kind of function; Go: also "
         "moved to another file or another receiver type)"
     ),
     "symbol_unverifiable": (
-        "a finding is gone, but whether its function still exists cannot be checked "
-        "(Rust; JS/TS and Go without a parser, unreadable, a snapshot without names, or "
+        "a finding is gone, but whether its function still exists, or still does nothing, "
+        "cannot be checked "
+        "(Rust; without a parser, unreadable, a snapshot without names, or for JS/TS and Go "
         "an anonymous function or one in an unnamed object)"
     ),
     "rule_not_decided": (
@@ -113,8 +119,8 @@ REASONS = {
     ),
     "file_unchanged": "the finding is gone but its file did not change",
     "not_in_original": (
-        "the original file, read from git by its SHA-256, does not have this finding: "
-        "nothing was fixed"
+        "the original file, read from git by its SHA-256, does not have this finding or not "
+        "the values the snapshot gives it: nothing was fixed"
     ),
     "measurement_changed": "the configuration, the analyzed files or the environment changed",
     "reworded": "the same violation is still there, reworded",
@@ -201,16 +207,30 @@ def _score_entry(f: Any, root: Path) -> Dict[str, Any]:
     """The score of a Python file, the values it was computed from, and the ids of the
     findings that add no penalty, for service.score_check to compute it again."""
     from slop_detector.ai_report import item_id
-    from slop_detector.core_scoring import scored_usage_ratio
     from slop_detector.report_view import uncounted_items
 
     return {
         "value": f.deficit_score,
+        **_score_inputs(f),
+        # id -> the finding that counts for it and the packages the two are about
+        "uncounted": {
+            item_id(item, str(root)): (
+                None if other is None else {"by": item_id(other, str(root)), "about": about}
+            )
+            for item, other, about in uncounted_items(f)
+        },
+    }
+
+
+def _score_inputs(f: Any) -> Dict[str, Any]:
+    """The values of a Python file its score is computed from, besides its findings."""
+    from slop_detector.core_scoring import scored_usage_ratio
+
+    return {
         "ldr": f.ldr.ldr_score,
         "inflation": f.inflation.inflation_score,
         "ddc": scored_usage_ratio(f.ddc),
         "skipped": sorted(f.skipped_metrics),
-        "uncounted": sorted(item_id(item, str(root)) for item in uncounted_items(f)),
     }
 
 
@@ -254,8 +274,8 @@ def scan_snapshot(
     names: bool = True,
     decided: bool = False,
 ) -> Tuple[Dict[str, Any], Any]:
-    """take_snapshot, with the project scan result it was built from. names: the JS/TS
-    and Go names a later prove reads from the snapshot (_add_symbols); decided: where each
+    """take_snapshot, with the project scan result it was built from. names: what a later
+    prove asks of the functions with findings (_add_evidence); decided: where each
     JS/TS rule decided a function, which prove reads from its own re-scan only
     (_js_rule_decided)."""
     from slop_detector.ai_report import build_records, validate
@@ -296,8 +316,7 @@ def scan_snapshot(
             if hidden:
                 suppressions[rel] = hidden
     if names:
-        _add_symbols(root, inventory, records[1:])
-        _add_definitions(root, inventory, records[1:])
+        _add_evidence(root, inventory, records[1:])
     excluded = (getattr(result, "scan_coverage", None) or {}).get("excluded", {})
     snapshot = {
         "schema": SNAPSHOT_SCHEMA,
@@ -328,41 +347,100 @@ def _span_reader(language: Optional[str]) -> Any:
     return readers.get(language or "")
 
 
-def _add_symbols(
+def _add_evidence(
     root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
 ) -> None:
-    """The qualified function names of each JS/TS and Go file with findings, read from
-    the bytes the scan measured (_span_reader); absent when they cannot be read.
-    Only the names prove can read are kept (_holding_names)."""
-    lines: Dict[str, Set[int]] = {}
+    """What a later prove asks of the functions the items sit in (_EVIDENCE), read from the
+    bytes the scan measured; nothing for a file that cannot be read."""
+    held: Dict[str, List[Dict[str, Any]]] = {}
     for item in items:
-        lines.setdefault(item["file"], set()).add(item["line"])
-    for rel in sorted(lines):
-        entry = inventory.get(rel)
-        read = _span_reader(entry["language"]) if entry is not None else None
-        if entry is None or read is None:
-            continue
-        spans = read(root / rel, entry["sha256"])
-        if spans is not None:
-            entry["symbols"] = _holding_names(spans, lines[rel])
+        held.setdefault(item["file"], []).append(item)
+    for rel in sorted(set(held) & set(inventory)):
+        entry = inventory[rel]
+        data = (root / rel).read_bytes()
+        if hashlib.sha256(data).hexdigest() == entry["sha256"]:
+            entry.update(_evidence(rel, entry["language"], data, held[rel]))
 
 
-def _add_definitions(
-    root: Path, inventory: Dict[str, Dict[str, Any]], items: List[Dict[str, Any]]
-) -> None:
-    """What the function or class of each Python item is defined as, once per definition
-    of that name (_python_symbol_held), and which of them are an interface
-    (_newly_interface)."""
-    symbols: Dict[str, Set[str]] = {}
-    for item in items:
-        if item["file"].endswith(".py"):
-            symbols.setdefault(item["file"], set()).add(item["symbol"])
-    for rel in sorted(symbols):
-        names = _symbols(root / rel) or {}
-        found = {name: _kinds(names[name]) for name in sorted(symbols[rel]) if name in names}
-        if rel in inventory and found:
-            inventory[rel]["definitions"] = found
-            inventory[rel]["interfaces"] = sorted(set(found) & _interfaces(root / rel))
+def _evidence(rel: str, language: str, data: bytes, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The _EVIDENCE of one file for its `items`; {} when it cannot be read."""
+    if language == "python":
+        found = _python_evidence(data.decode("utf-8-sig", errors="ignore"), items)
+    else:
+        found = _span_evidence(rel, language, data, items)
+    return {**found, "held_by": _held_by(items, {"language": language, **found})} if found else {}
+
+
+def _span_evidence(rel, language, data, items) -> Dict[str, Any]:
+    """The qualified name of each JS/TS or Go function that holds one of `items`, and what
+    did nothing already. Only the names prove can read are kept (_holding_names)."""
+    from slop_detector.finding_identity import source_text
+    from slop_detector.languages import go_symbols, idle_code, js_symbols
+
+    symbols = {"javascript": js_symbols, "go": go_symbols}.get(language)
+    root = symbols.parse(Path(rel), source_text(data)) if symbols is not None else None
+    if symbols is None or root is None:
+        return {}
+    try:
+        places = idle_code.places_in(root, language)
+    except RecursionError:
+        return {}  # its names are of no use without it
+    names = _holding_names(symbols._spans(root), {item["line"] for item in items})
+    entry = {"language": language, "symbols": names}
+    return {"symbols": names, **_idle_evidence(places, items, entry)}
+
+
+def _held_by(items: List[Dict[str, Any]], entry: Dict[str, Any]) -> Dict[str, List[Any]]:
+    """item id -> [the name of its function, how often the file defines that name], as the
+    rest of the evidence gives it. Without it a name taken out of `symbols` or
+    `definitions` reads as a finding outside any function, or in the function around."""
+    defined = entry["definitions" if entry["language"] == "python" else "symbols"]
+    names = {item["id"]: _held_name(item, entry) for item in items}
+    return {key: [name, len(defined.get(name, ()))] for key, name in names.items()}
+
+
+def _python_evidence(text: str, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Of the functions and classes `items` of one Python file sit in: what each is defined
+    as, once per definition of the name (_python_symbol_held), which are an interface
+    (_newly_interface) and what did nothing already (_does_nothing_still). Empty for a file
+    that does not parse."""
+    tree = _parsed(text)
+    if tree is None:
+        return {}
+    names = _definitions_of(tree)
+    found = {n: _kinds(names[n]) for n in sorted({i["symbol"] for i in items}) if n in names}
+    places = _python_places(tree)
+    if places is None:
+        return {}
+    return {
+        "definitions": found,
+        "interfaces": sorted(set(found) & _interfaces(tree, text)),
+        **_idle_evidence(places, items, {"language": "python"}),
+    }
+
+
+def _idle_evidence(
+    places: Places, items: List[Dict[str, Any]], entry: Dict[str, Any]
+) -> Dict[str, Any]:
+    """The places that do nothing (_idle_places) an item is about."""
+    idle, silent = places
+    names = {name for name in (_held_name(item, entry) for item in items) if name}
+    dropped_at = {i["line"] for i in items if i["rule"] in _DROPPED_ERROR_RULES}
+    kept: Dict[str, List[List[Any]]] = {}
+    for name in sorted(names & set(silent)):
+        called = {what for line, what in silent[name] if line in dropped_at} | {""}
+        kept[name] = sorted(p for p in silent[name] if p[1] in called)
+    return {
+        "idle": {n: sorted(idle[n]) for n in sorted(names & set(idle))},
+        "silent": {n: places for n, places in kept.items() if places},
+    }
+
+
+def _held_name(item: Dict[str, Any], entry: Dict[str, Any]) -> Optional[str]:
+    """The qualified name of the function of an item, as _idle_places names it."""
+    if entry["language"] == "python":
+        return item["symbol"]
+    return _snapshot_enclosing(item, {"inventory": {item["file"]: entry}})[0]
 
 
 def _kinds(definitions: List[tuple]) -> List[str]:
@@ -382,8 +460,40 @@ def _holding_names(spans: Dict[str, List[List[Any]]], lines: Set[int]) -> Dict[s
     }
 
 
+# What the inventory gives for each file with items, all of it or, where the file could not
+# be read (no parser, it does not parse), none; without it `prove` cannot ask its questions.
+_EVIDENCE = {
+    "python": ("definitions", "interfaces", "idle", "silent", "held_by"),
+    "javascript": ("symbols", "idle", "silent", "held_by"),
+    "go": ("symbols", "idle", "silent", "held_by"),
+}
+
+
+def _incomplete(snap: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """(file, what it lacks) for each file with items that gives a part of _EVIDENCE only,
+    or names that do not place its items in the functions they are in (_held_by). A Python
+    file with a score was measured, so it was read."""
+    found: List[Tuple[str, str]] = []
+    for rel in sorted({item["file"] for item in snap["items"]}):
+        entry = snap["inventory"].get(rel)
+        if entry is None:
+            found.append((rel, "it is not in the inventory"))
+            continue
+        fields = _EVIDENCE.get(entry["language"], ())
+        lacks = [name for name in fields if name not in entry]
+        if lacks and (len(lacks) < len(fields) or "score" in entry):
+            found.append((rel, f"it has no {lacks[0]}"))
+        elif not lacks and fields:
+            items = [item for item in snap["items"] if item["file"] == rel]
+            held_by = _held_by(items, entry)
+            wrong = [key for key in held_by if entry["held_by"].get(key) != held_by[key]]
+            if wrong:
+                found.append((rel, f"it does not name the function {wrong[0]} is in"))
+    return found
+
+
 def _refuse_contradictions(snap: Dict[str, Any]) -> None:
-    problems = contradictions(snap)
+    problems = contradictions(snap) + _incomplete(snap)
     if problems:
         rel, problem = problems[0]
         more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
@@ -434,18 +544,22 @@ def _inventory_entry_shape(v: Any) -> bool:
         "decided": _decided_shape,
         "definitions": _definitions_shape,
         "interfaces": _names_shape,
+        "idle": _idle_shape,
+        "silent": _silent_shape,
+        "held_by": _held_by_shape,
         "score": score_shape,
     }
     return (
         isinstance(v, dict)
         and isinstance(v.get("sha256"), str)
+        and isinstance(v.get("language"), str)
         and isinstance(v.get("measured"), bool)
         and all(shape(v[field]) for field, shape in optional.items() if field in v)
     )
 
 
 def _definitions_shape(definitions: Any) -> bool:
-    """name -> [kind, ...] (_add_definitions)."""
+    """name -> [kind, ...] (_python_evidence)."""
     return isinstance(definitions, dict) and all(
         isinstance(kinds, list) and all(isinstance(kind, str) for kind in kinds)
         for kinds in definitions.values()
@@ -456,11 +570,33 @@ def _names_shape(names: Any) -> bool:
     return isinstance(names, list) and all(isinstance(name, str) for name in names)
 
 
+def _idle_shape(idle: Any) -> bool:
+    """name -> [[first, last], ...] (effect_check.Places)."""
+    return _lines_shape(idle, 2)
+
+
+def _silent_shape(silent: Any) -> bool:
+    """name -> [[line, what was called], ...] (effect_check.Places)."""
+    return isinstance(silent, dict) and all(
+        isinstance(places, list)
+        and all(
+            isinstance(p, list) and len(p) == 2 and isinstance(p[0], int) and isinstance(p[1], str)
+            for p in places
+        )
+        for places in silent.values()
+    )
+
+
 def _symbols_shape(symbols: Any) -> bool:
     """name -> [[first, last, node kind], ...] (languages.js_symbols)."""
     return _lines_shape(symbols, 3) and all(
         isinstance(s[2], str) for spans in symbols.values() for s in spans
     )
+
+
+def _held_by_shape(held_by: Any) -> bool:
+    """item id -> [name or None, number of definitions] (_held_by)."""
+    return isinstance(held_by, dict) and all(isinstance(v, list) for v in held_by.values())
 
 
 def _decided_shape(decided: Any) -> bool:
@@ -589,31 +725,59 @@ def _check_decision(entry: Dict[str, Any], known: Set[str], seen: Dict[str, Any]
         raise ProveInputError(f"{item_id}: a decision needs ACK, REJECT or UNSURE and a reason")
 
 
-def _tree(path: Path) -> Optional[ast.Module]:
+def _source(path: Path) -> str:
+    """The text of a Python file, decoded as the scan does (core)."""
+    return path.read_bytes().decode("utf-8-sig", errors="ignore")
+
+
+def _parsed(text: str) -> Optional[ast.Module]:
     try:
-        return ast.parse(path.read_bytes().decode("utf-8-sig", errors="ignore"))
-    except (OSError, SyntaxError, ValueError):
+        return ast.parse(text)
+    except (SyntaxError, ValueError):
         return None
 
 
-def _interfaces(path: Path) -> Set[str]:
+def _interfaces(tree: ast.Module, text: str) -> Set[str]:
     from slop_detector.ast_index import source_lines
     from slop_detector.patterns.declared_intent import declared_interfaces
 
-    tree = _tree(path)
-    if tree is None:
-        return set()
-    text = path.read_bytes().decode("utf-8-sig", errors="ignore")
     return declared_interfaces(tree, source_lines(text))
 
 
-def _symbols(path: Path) -> Optional[Dict[str, List[tuple]]]:
-    """Qualified function and class names of a Python file -> (first, last line, kind) of
-    each definition (a property has one per accessor); None when unparsable. Decoded as
-    the scan does (core)."""
-    tree = _tree(path)
-    if tree is None:
+def _python_places(tree: ast.Module) -> Optional[Places]:
+    from slop_detector.finding_identity import MODULE
+
+    try:
+        return idle_places(tree, MODULE)
+    except RecursionError:
         return None
+
+
+def _idle_places(path: Path, entry: Dict[str, Any]) -> Optional[Places]:
+    """What does nothing in a file (effect_check.Places); None when it cannot be read."""
+    if entry["language"] == "python":
+        tree = _parsed(_source(path))
+        return _python_places(tree) if tree is not None else None
+    from slop_detector.languages import idle_code
+
+    try:
+        return idle_code.idle_places(path, entry["sha256"], entry["language"])
+    except RecursionError:
+        return None
+
+
+def _symbols(path: Path) -> Optional[Dict[str, List[tuple]]]:
+    """The definitions of a Python file (_definitions_of); None when unparsable."""
+    try:
+        tree = _parsed(_source(path))
+    except OSError:
+        return None
+    return _definitions_of(tree) if tree is not None else None
+
+
+def _definitions_of(tree: ast.Module) -> Dict[str, List[tuple]]:
+    """Qualified function and class names -> (first, last line, kind) of each definition (a
+    property has one per accessor)."""
     names: Dict[str, List[tuple]] = {}
     stack: List[tuple] = [(tree, "")]
     while stack:
@@ -696,7 +860,7 @@ def _candidate_unmeasured(rec, after) -> Optional[str]:
     return None
 
 
-def _item_state(rec, before, after, root, changes, read_now):
+def _item_state(rec, before, after, root, changes, read_now, still):
     from slop_detector.ai_report import prove_state
 
     blocked = _not_comparable_item(rec, before, after, root) or _candidate_unmeasured(rec, after)
@@ -725,7 +889,7 @@ def _item_state(rec, before, after, root, changes, read_now):
         return "HOLD", "file_unchanged"
     if changes:
         return "HOLD", "measurement_changed"
-    return _gone_unless_suppressed(rec, after)
+    return _gone_unless_hidden(rec, after, still)
 
 
 def _python_symbol_held(rec, before, root) -> Optional[str]:
@@ -744,15 +908,61 @@ def _python_symbol_held(rec, before, root) -> Optional[str]:
     return "suppressed" if _newly_interface(rec, before, root) else None
 
 
+# Findings about an error that is dropped, at the line that drops it
+_DROPPED_ERROR_RULES = frozenset({"empty_except", "bare_except", "go_ignored_error"})
+
+
+def _nothing_reader(before, after, root: Path):
+    """_does_nothing_still for the items of one prove; each file is read once."""
+    left = {r["id"] for r in after["items"]}
+    gone: Dict[Tuple[str, Optional[str]], List[Dict[str, Any]]] = {}
+    for rec in before["items"]:
+        entry = before["inventory"].get(rec["file"])
+        if rec["id"] not in left and entry is not None:
+            gone.setdefault((rec["file"], _held_name(rec, entry)), []).append(rec)
+    read: Dict[str, Optional[Places]] = {}
+
+    def still(rec: Dict[str, Any]) -> Optional[str]:
+        rel = rec["file"]
+        if rel not in read:
+            read[rel] = _idle_places(root / rel, after["inventory"][rel])
+        was = before["inventory"][rel]
+        name = _held_name(rec, was)
+        return _does_nothing_still(rec, name, gone[rel, name], was, read[rel])
+
+    return still
+
+
+def _does_nothing_still(rec, name, gone, was, now: Optional[Places]) -> Optional[str]:
+    """Why a gone finding is held for what its function does now: it does nothing, or the
+    error it was about is still dropped, so the finding went with the way the code was
+    written; or that cannot be read. Asked of whatever the finding was: code taken out of a
+    function until nothing is left is no fix either. name: its function; gone: the findings
+    that went from there."""
+    if was["language"] not in _EVIDENCE:
+        return None  # Rust: held already (_span_symbol_held)
+    if now is None or name is None or "idle" not in was:
+        return "symbol_unverifiable"
+    idle, silent = now
+    lines = [r["line"] for r in gone]
+    if still_idle(lines, was["idle"].get(name, []), idle.get(name, [])):
+        return "does_nothing"
+    if rec["rule"] not in _DROPPED_ERROR_RULES:
+        return None
+    lines = [r["line"] for r in gone if r["rule"] in _DROPPED_ERROR_RULES]
+    dropped = still_dropped(rec["line"], lines, was["silent"].get(name, []), silent.get(name, []))
+    return "does_nothing" if dropped else None
+
+
 def _newly_interface(rec, before, root) -> bool:
     """Whether the function or class of a gone Python finding was made an interface by
     the change. The rules exempt an interface, so the finding may have gone for that and
-    not for a fix: held, even when the code was fixed too. A snapshot without the field
-    (before 3.24.2) is of another measurement, so its items are HOLD anyway."""
-    was = before["inventory"][rec["file"]].get("interfaces")
-    if was is None or rec["symbol"] in was:
+    not for a fix: held, even when the code was fixed too."""
+    if rec["symbol"] in before["inventory"][rec["file"]].get("interfaces", ()):
         return False
-    return rec["symbol"] in _interfaces(root / rec["file"])
+    text = _source(root / rec["file"])
+    tree = _parsed(text)
+    return tree is not None and rec["symbol"] in _interfaces(tree, text)
 
 
 def _span_symbol_held(rec, before, now, read_now) -> Optional[str]:
@@ -821,7 +1031,7 @@ def _js_rule_decided(rec, now, span: List[Any], found: Dict[str, Any]) -> Option
     return None if span[:2] in decided else "rule_not_decided"
 
 
-def _receipt_item(rec, state: str, reason: str, after) -> Dict[str, Any]:
+def _receipt_item(rec, state: str, reason: str, after, still) -> Dict[str, Any]:
     """One receipt item; one held only by measurement_changed keeps its comparison."""
     item = {
         "id": rec["id"],
@@ -832,11 +1042,11 @@ def _receipt_item(rec, state: str, reason: str, after) -> Dict[str, Any]:
         "reason": reason,
     }
     if reason == "measurement_changed":
-        item["comparison"] = _advisory_comparison(rec, after)
+        item["comparison"] = _advisory_comparison(rec, after, still)
     return item
 
 
-def _origin(root: Path, config_path: Optional[Path], config_resolved: bool) -> Origin:
+def _origin(root: Path, before, config_path: Optional[Path], config_resolved: bool) -> Origin:
     """The original files, analyzed with the configuration of the re-scan."""
     from slop_detector.service.scan import ScanRequest, WritePolicy, detector_for
 
@@ -847,7 +1057,12 @@ def _origin(root: Path, config_path: Optional[Path], config_resolved: bool) -> O
         config_resolved=config_resolved,
         writes=WritePolicy.READ_ONLY,
     )
-    return Origin(root, detector_for(request))
+
+    def evidence(rel: str, data: bytes) -> Dict[str, Any]:
+        items = [item for item in before["items"] if item["file"] == rel]
+        return _evidence(rel, before["inventory"][rel]["language"], data, items)
+
+    return Origin(root, detector_for(request), _score_inputs, evidence)
 
 
 def _names_reader(root: Path):
@@ -864,11 +1079,11 @@ def _names_reader(root: Path):
     return read_now
 
 
-def _advisory_comparison(rec, after) -> Dict[str, Any]:
+def _advisory_comparison(rec, after, still) -> Dict[str, Any]:
     """What an item held only by measurement_changed would be if the two measurements
     were the same: every other check has passed (_item_state returns measurement_changed
     last). Advisory: the item stays HOLD and nothing counts it."""
-    state, reason = _gone_unless_suppressed(rec, after)
+    state, reason = _gone_unless_hidden(rec, after, still)
     return {
         "state": state,
         "reason": reason,
@@ -884,10 +1099,11 @@ def _item_reasons(items) -> Set[str]:
     }
 
 
-def _gone_unless_suppressed(rec, after) -> tuple:
+def _gone_unless_hidden(rec, after, still) -> tuple:
     """A finding that is gone while its function still suppresses the same rule: the
     suppression may be the one that hides it (moved within the function, the count kept),
-    which the ledger cannot tell apart, so it is held."""
+    which the ledger cannot tell apart, so it is held. So is one whose code still does
+    nothing (still: _nothing_reader)."""
     entry = after["suppressions"].get(rec["file"], {})
     kept = [
         fp
@@ -896,6 +1112,9 @@ def _gone_unless_suppressed(rec, after) -> tuple:
     ]
     if kept:
         return "HOLD", "fp_declared_pending_review" if any(kept) else "suppressed"
+    held = still(rec)
+    if held:
+        return "HOLD", held
     return "FIXED_CANDIDATE", "finding_gone"
 
 
@@ -994,18 +1213,22 @@ def prove_scan(
     after, result = scan_snapshot(root, config_path, config_resolved, names=False, decided=True)
     if before["inventory"] and not set(before["inventory"]) & set(after["inventory"]):
         raise ProveInputError("the snapshot is of another project (no analyzed file in common)")
+    for rel in sorted({i["file"] for i in before["items"]} & set(after["inventory"])):
+        if before["inventory"][rel]["language"] != after["inventory"][rel]["language"]:
+            raise ProveInputError(f"the snapshot reads {rel} as another language than the scan")
     changes = _comparable(before, after)
     read_now = _names_reader(root)
-    origin = _origin(root, config_path, config_resolved)
+    still = _nothing_reader(before, after, root)
+    origin = _origin(root, before, config_path, config_resolved)
     items = {}
     for rec in before["items"]:
-        state, reason = _item_state(rec, before, after, root, changes, read_now)
+        state, reason = _item_state(rec, before, after, root, changes, read_now, still)
         seen = None
         if state == "FIXED_CANDIDATE":
-            seen = origin.state(rec, before["inventory"][rec["file"]]["sha256"])
+            seen = origin.state(rec, before["inventory"][rec["file"]])
             if seen == NOT_IN_ORIGINAL:
                 state, reason, seen = "HOLD", NOT_IN_ORIGINAL, None
-        items[rec["id"]] = _receipt_item(rec, state, reason, after)
+        items[rec["id"]] = _receipt_item(rec, state, reason, after, still)
         if seen is not None:
             items[rec["id"]]["origin"] = seen
     count_before = Counter(r["semantic_key"] for r in before["items"])
@@ -1049,6 +1272,11 @@ def prove_scan(
         },
         "acceptance": "HOLD" if reasons else "REVIEWABLE",
         "reasons": reasons,
+        # how many FIXED_CANDIDATE items the original file confirms
+        "origins": {
+            seen: sum(i.get("origin") == seen for i in items.values())
+            for seen in (CONFIRMED, NOT_CHECKED)
+        },
         "reason_meanings": {
             code: REASONS[code] for code in sorted(set(reasons) | _item_reasons(items.values()))
         },

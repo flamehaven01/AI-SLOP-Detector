@@ -25,6 +25,7 @@ export interface FixLoopModel {
     meaning: string;
     reasons: string[];
     bindings: Binding[];
+    origins: { CONFIRMED: number; NOT_CHECKED: number } | undefined;  // undefined: a receipt before 3.25
     changedIds: string[] | undefined;  // undefined: a receipt from a backend before 3.20
     counts: Record<string, number>;
     newFindings: number;
@@ -57,6 +58,9 @@ function receiptProblem(r: Json): string {
     const added = (n: any) => n && isStr(n.rule) && isStr(n.file) && isCount(n.count) && n.count > 0;
     if (!Array.isArray(r.new_items) || !r.new_items.every(added)) { return 'new_items are not well formed'; }
     if (!strList(r.measurement_changes)) { return 'measurement_changes is not a list of strings'; }
+    if (r.origins !== undefined && !(isCount(r.origins?.CONFIRMED) && isCount(r.origins?.NOT_CHECKED))) {
+        return 'origins is not well formed';
+    }
     const c = r.changed;
     if (c !== undefined && !(c && strList(c.ids) && strMap(c.counts, isCount) && isCount(c.new_findings))) {
         return 'changed is not well formed';
@@ -94,6 +98,7 @@ export function fixLoopModel(receipt: Json, snapshot?: Json, verify?: Json): Fix
             bind('snapshot', snapshot, snapshot?.self_digest),
             bind('verify record', verify, verify?.before_snapshot_sha256),
         ],
+        origins: receipt.origins,
         changedIds: changed ? changed.ids : undefined,
         counts: changed ? changed.counts : {},
         newFindings: changed ? changed.new_findings : newItems.reduce((n, i) => n + i.count, 0),
@@ -120,6 +125,13 @@ function list(title: string, lines: string[]): string {
     return lines.length ? `<h3>${e(title)}</h3><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>` : '';
 }
 
+/** The words of the CLI receipt, so that both say the same. */
+function originLine(origins: FixLoopModel['origins']): string {
+    return origins
+        ? `fix candidates confirmed in the original file: ${origins.CONFIRMED}, not checked: ${origins.NOT_CHECKED} (not checked is not verified)`
+        : 'This receipt does not say whether the fix candidates were confirmed in the original file (not verified).';
+}
+
 export function renderFixLoop(m: FixLoopModel): string {
     const byId = new Map(m.items.map((i) => [i.id, i]));
     const changed = m.changedIds === undefined
@@ -132,6 +144,7 @@ export function renderFixLoop(m: FixLoopModel): string {
         + '<style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground)}table{border-collapse:collapse}td,th{border:1px solid var(--vscode-panel-border);padding:2px 6px;text-align:left}</style></head><body>'
         + `<h2>Prove receipt: ${e(m.acceptance)}</h2><p>${e(m.meaning)}. No approval is granted by this view.</p>`
         + `<p>reasons: ${e(m.reasons.join(', ') || 'none')}</p>`
+        + `<p>${e(originLine(m.origins))}</p>`
         + list('files', m.bindings.map((b) => `${e(b.name)}: <b>${e(b.state)}</b> ${e(b.detail)}`)) + `<p>${e(REFERENCE_NOTE)}</p>`
         + measured
         + list('advisory comparison (the measurements differ; not a verdict, the items stay HOLD)',

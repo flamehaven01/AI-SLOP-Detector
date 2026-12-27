@@ -366,8 +366,34 @@ def _start_with(result: Any) -> str:
     )
 
 
+CI_BLOCKERS = "CI blockers"
+
+
+def ci_blockers(result: Any) -> str:
+    """The files `--ci-mode hard` fails and the limit each is over; "" when it passes. The
+    file to read first (_start_with) is ranked by findings and need not be one of them."""
+    from slop_detector.ci_gate import CIGate
+    from slop_detector.gate.models import GateMode
+    from slop_detector.report_view import short_path
+
+    if not hasattr(result, "file_results"):
+        return ""
+    gate = CIGate(mode=GateMode.HARD).evaluate(result)
+    if not gate.should_fail_build:
+        return ""
+    root = str(getattr(result, "project_path", "") or "")
+    causes = [f"`{short_path(p, root)}` ({why})" for p, why in gate.fail_reasons.items()]
+    shown = causes[:3] + ([f"and {len(causes) - 3} more"] if len(causes) > 3 else [])
+    coverage = getattr(result, "scan_coverage", None) or {}
+    if not coverage.get("complete", True):
+        count = coverage.get("failed", {}).get("total", 0)
+        partial = coverage.get("unmeasured", {}).get("total", 0)
+        shown.append(f"{count} files could not be analyzed, {partial} partially measured")
+    return f"{CI_BLOCKERS} (`--ci-mode hard`): " + ", ".join(shown) + "."
+
+
 def next_steps(result: Any) -> List[str]:
-    """Deterministic, 1-3 actionable next steps based on the metrics.
+    """Deterministic, 1-3 actionable next steps based on the metrics, and what fails CI.
 
     Turns analysis into action: name the top concern, recommend the matching
     cleanup command, then point at where to start. Rule-based, not heuristic
@@ -456,4 +482,5 @@ def next_steps(result: Any) -> List[str]:
             "changed files only."
         )
 
-    return steps[:3]
+    blockers = ci_blockers(result)
+    return steps[:3] + ([blockers] if blockers else [])

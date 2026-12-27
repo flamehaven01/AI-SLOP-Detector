@@ -169,6 +169,18 @@ def scored_issues(issues: List[Issue]) -> List[Issue]:
     return scored
 
 
+def counted_for(issue: Issue, scored: List[Issue]) -> Tuple[Optional[Issue], List[str]]:
+    """For a finding scored_issues leaves out: the scored one that stands for it, and for an
+    import finding the import name of each and the package they share."""
+    for other in scored:
+        if issue.pattern_id == "deep_nesting":
+            if other.pattern_id == "nested_complexity" and other.line == issue.line:
+                return other, []
+        elif (other.pattern_id, _package(other)) == (issue.pattern_id, _package(issue)):
+            return other, [str(issue.subject), str(other.subject), _package(issue)]
+    return None, []
+
+
 def calculate_pattern_penalty(issues: List[Issue]) -> float:
     """Return the capped additive penalty for pattern severities (see scored_issues for the
     findings that do not add). The findings, their severities and the purity dimension

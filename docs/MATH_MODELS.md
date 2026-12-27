@@ -160,6 +160,9 @@ the fastest, but robust" still claim. A negation that denies something else in t
 clause ("cannot fail because it is robust") is not told apart. Nor is a name a claim:
 a string without a space (`mode = "optimized"`), code in backticks, a URL, and a file
 path that shows itself as one (`optimized/tools/build.py`, `optimized/models/`).
+**Limit:** when the next line opens with a capital letter, the sentence is read as going
+on only after `not`, `n't`, `a`, `an` or `the`; "There is no" and "Scalable version" on
+two lines still claim, because "Cached: no" can end a line.
 **Limit:** a bare `optimized/tools` in a sentence reads like "fast/optimized" and counts. A docstring counts
 however many lines it takes; until 3.24.2 one written on a single line was skipped.
 
@@ -222,7 +225,11 @@ decorators included. Since 3.25.0 a name in an annotation written as a string
 (`p: "os.PathLike"`) counts as an annotation, also where `typing` takes a type as an
 argument (`TypeVar("T", bound="os.PathLike")`, `cast("os.PathLike", p)`). Inside a
 function a parameter or local variable with the name of an import is not a use of the
-import. `# noqa` applies on any line of
+import, nor is a name a `match` captures or a class body has bound. An import inside a
+function belongs to that function: it is used when that function (or one inside it)
+reads the name, and it is no use of an import the module has under the same name. Where
+a `try` or an `if` lets two imports supply one name (`import tomllib`, else
+`import tomli as tomllib`), both count, and reading the name uses both. `# noqa` applies on any line of
 its import statement, `__all__: list = [...]` and `__all__ += [...]` are read, and
 only the `if` branch of `TYPE_CHECKING` (or `typing.TYPE_CHECKING`) is left out: its
 `else` branch runs. A name the file only assigns, such as the `yaml = None` fallback

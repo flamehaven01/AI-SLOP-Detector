@@ -410,3 +410,32 @@ def test_s1l_truncated_alias_on_a_module_root_resolves_by_direct_lookup(layout):
     main = _write(proj, "main.py", "import a8\n")
     issues, unverified = _analyze(main)
     assert issues == [] and unverified == [], (issues, unverified)
+
+
+def test_a_name_the_module_path_supplies_is_not_looked_for_elsewhere(layout):
+    """`src` is on the path; the package of the same name beside it is only a guess."""
+    proj, _ = layout
+    _write(proj, "src/pkg/__init__.py")
+    _write(proj, "pkg/__init__.py")
+    (found,) = ProjectModuleIndex(proj).locate("pkg")
+    assert found.root.path == (proj / "src").resolve()
+
+
+def test_the_first_package_of_the_path_hides_the_next(layout):
+    """As on sys.path: `a/pkg` is the package, so `b/pkg/sub.py` cannot be imported."""
+    proj, _ = layout
+    where = '[tool.setuptools.packages.find]\nwhere = ["a", "b"]\n'
+    _write(proj, "pyproject.toml", '[project]\nname = "proj"\nversion = "0"\n' + where)
+    _write(proj, "a/pkg/__init__.py")
+    _write(proj, "b/pkg/__init__.py")
+    _write(proj, "b/pkg/sub.py")
+    index = ProjectModuleIndex(proj)
+    assert len(index.locate("pkg")) == 1 and index.locate("pkg.sub") == ()
+
+
+def test_a_link_out_beside_the_module_path_is_named(layout):
+    proj, outside = layout
+    _write(proj, "src/own/__init__.py")
+    _write(outside, "extpkg/__init__.py")
+    _link_dir(proj / "extpkg", outside / "extpkg")
+    assert ProjectModuleIndex(proj).blocked_paths("extpkg") == ((proj / "extpkg"),)

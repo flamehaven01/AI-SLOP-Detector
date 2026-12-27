@@ -336,14 +336,23 @@ def file_items(f: Any) -> List[Item]:
     return _pattern_items(f) + _candidate_items(f)
 
 
-def uncounted_items(f: Any) -> List[Item]:
+def uncounted_items(f: Any) -> List[Tuple[Item, Optional[Item], List[str]]]:
     """The findings of a Python result that add nothing to its score penalty
-    (core_scoring.scored_issues)."""
-    from slop_detector.core_scoring import scored_issues
+    (core_scoring.scored_issues), each with the one that counts for it (None: a finding
+    about the environment) and the import names and package of the two."""
+    from slop_detector.core_scoring import counted_for, scored_issues
 
     issues = _issues(f)
-    scored = {id(issue) for issue in scored_issues(issues)}
-    return [item for item, issue in zip(_pattern_items(f), issues) if id(issue) not in scored]
+    items = _pattern_items(f)
+    item_of = {id(issue): item for item, issue in zip(items, issues)}
+    scored = scored_issues(issues)
+    counts = {id(issue) for issue in scored}
+    found: List[Tuple[Item, Optional[Item], List[str]]] = []
+    for issue in issues:
+        if id(issue) not in counts:
+            other, about = counted_for(issue, scored)
+            found.append((item_of[id(issue)], item_of[id(other)] if other else None, about))
+    return found
 
 
 def _promise(claim: Any) -> Optional[Dict[str, Any]]:

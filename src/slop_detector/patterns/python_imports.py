@@ -641,7 +641,7 @@ class PhantomImportPattern(BasePattern):
                 if located and not blocked:
                     blocked = list(_blocked_sibling(file, top, ctx.boundary))
                 if blocked:
-                    # only a link out of the boundary could supply it: not read, so not known
+                    # only something out of the boundary could supply it: not read, so not known
                     unknowns.append(_out_of_boundary_row(lineno, module, blocked, ctx.boundary))
                     continue
                 if lineno in ctx.inactive:

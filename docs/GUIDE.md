@@ -865,6 +865,11 @@ The next steps name where to start in any language: the file with the most
 severe findings (by critical, high, medium and low counts), so files of
 different languages are never compared by their scores.
 
+That file need not be the one that fails CI: the gate also fails a file for its
+score. When `--ci-mode hard` would fail, the next steps (since 3.25) end with
+`CI blockers`: each file and the limit it is over, such as
+`b.go` (score 100.0, limit 70).
+
 ---
 
 ## Agent Surface

@@ -82,6 +82,10 @@ _TOOLS = {
         "REVIEWABLE (a candidate for a person to review, never an approval) or HOLD with "
         "the reasons: a suppression, a deleted function, a changed measurement, new "
         "findings, a changed test file and more; `reason_meanings` explains each reason. "
+        "`origins` counts the fix candidates the original file in git confirms (CONFIRMED) and "
+        "those it could not be looked up for (NOT_CHECKED: not verified, so "
+        "name them and leave them to a person). A call that succeeds is not an acceptance: read "
+        "`acceptance` and the state of each item. "
         "Tests are not run. With `output` the receipt is also kept in that file; "
         "`config_path` as for slop_snapshot."
     ),

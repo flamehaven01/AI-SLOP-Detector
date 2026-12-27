@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from slop_detector.core_scoring import scored_usage_ratio
 from slop_detector.gate.models import (
@@ -66,11 +66,7 @@ class CIGate:
         """Classify file results into (failed, warned, quarantined) lists."""
         failed, warned, quarantined = [], [], []
         for file_result in self._all_file_results(result):
-            v = (
-                self._check_file_thresholds(file_result)
-                if isinstance(file_result, FileAnalysis)
-                else self._check_language_thresholds(file_result)
-            )
+            v = self._check_file_thresholds(file_result)
             if v == GateVerdict.FAIL:
                 failed.append(file_result.file_path)
             elif v == GateVerdict.WARN:
@@ -78,6 +74,13 @@ class CIGate:
             elif v == GateVerdict.QUARANTINE:
                 quarantined.append(file_result.file_path)
         return failed, warned, quarantined
+
+    def _fail_reasons(self, result: Any, failed_files: List[str]) -> Dict[str, str]:
+        """failed file -> the limit it is over (_fail_reason)."""
+        project = isinstance(result, ProjectAnalysis)
+        files = self._all_file_results(cast(ProjectAnalysis, result)) if project else [result]
+        reasons = {f.file_path: self._fail_reason(f) for f in files}
+        return {path: reasons[path] for path in failed_files}
 
     def _verdict_soft(
         self, failed_files: List[str], warned_files: List[str]
@@ -192,6 +195,7 @@ class CIGate:
             quarantined_files=quarantined_files,
             should_fail_build=should_fail,
             pr_comment=pr_comment,
+            fail_reasons=self._fail_reasons(result, failed_files),
         )
 
     def _evaluate_file_quarantine(
@@ -246,6 +250,7 @@ class CIGate:
             quarantined_files=quarantined_files,
             should_fail_build=should_fail,
             pr_comment=pr_comment,
+            fail_reasons=self._fail_reasons(result, failed_files),
         )
 
     _PRODUCTION_CLAIMS: frozenset = PRODUCTION_CLAIMS
@@ -279,61 +284,41 @@ class CIGate:
             return GateVerdict.FAIL
         return None
 
-    def _check_file_thresholds(self, file_result: FileAnalysis) -> GateVerdict:
-        """Check if file exceeds thresholds."""
-        # Check claim-based enforcement first (v2.6.2)
-        claims_verdict = self._check_claims_evidence(file_result)
-        if claims_verdict == GateVerdict.FAIL:
-            return GateVerdict.FAIL
-
-        # Count critical and high patterns
-        critical_count = sum(
-            1 for issue in file_result.pattern_issues if issue.severity.value == "critical"
-        )
-        high_count = sum(
-            1 for issue in file_result.pattern_issues if issue.severity.value == "high"
-        )
-
-        # Check FAIL conditions
-        if file_result.deficit_score >= self.thresholds.deficit_fail:
-            return GateVerdict.FAIL
-
-        if critical_count >= self.thresholds.critical_patterns_fail:
-            return GateVerdict.FAIL
-
+    def _fail_reason(self, file_result: Any) -> str:
+        """The limit a file is over, with its value; "" when the gate does not fail it. A
+        JS/TS, Go or Rust file has a score and findings only: no inflation or DDC, and a
+        metric that was not measured is never judged."""
+        limits = self.thresholds
+        # Claim-based enforcement first (v2.6.2)
+        if self._check_claims_evidence(file_result) == GateVerdict.FAIL:
+            return "a production claim without an integration test"
+        score, severities = _score_and_severities(file_result)
+        if score >= limits.deficit_fail:
+            return f"score {score:.1f}, limit {limits.deficit_fail:g}"
+        critical = severities.count("critical")
+        if critical >= limits.critical_patterns_fail:
+            return f"{critical} critical findings, limit {limits.critical_patterns_fail}"
+        if not hasattr(file_result, "ddc"):
+            return ""
         # Metric thresholds apply only to metrics the score applied to this file
         # (its role or --patterns-only may skip them); the gate never re-judges a
         # skipped metric.
         skipped = set(getattr(file_result, "skipped_metrics", ()))
-        if (
-            "inflation" not in skipped
-            and file_result.inflation.inflation_score >= self.thresholds.inflation_fail
-        ):
+        if "inflation" not in skipped:
+            inflation = file_result.inflation.inflation_score
+            if inflation >= limits.inflation_fail:
+                return f"inflation {inflation:.2f}, limit {limits.inflation_fail:g}"
+        if "ddc" not in skipped:
+            usage = scored_usage_ratio(file_result.ddc)
+            if usage < limits.ddc_fail:
+                return f"import usage {usage:.2f}, at least {limits.ddc_fail:g} needed"
+        return ""
+
+    def _check_file_thresholds(self, file_result: Any) -> GateVerdict:
+        """A file of any language against the thresholds."""
+        if self._fail_reason(file_result):
             return GateVerdict.FAIL
-
-        if "ddc" not in skipped and scored_usage_ratio(file_result.ddc) < self.thresholds.ddc_fail:
-            return GateVerdict.FAIL
-
-        # Check WARN conditions
-        if file_result.deficit_score >= self.thresholds.deficit_warn:
-            return GateVerdict.WARN
-
-        if high_count >= self.thresholds.high_patterns_warn:
-            return GateVerdict.WARN
-
-        return GateVerdict.PASS
-
-    def _check_language_thresholds(self, file_result: Any) -> GateVerdict:
-        """A JS/TS or Go file against the thresholds of a Python file: its score
-        and the severities of its findings. It has no inflation or DDC metric,
-        and a metric that was not measured is never judged."""
-        score = float(getattr(file_result, "slop_score", 0.0))
-        severities = [str(getattr(i, "severity", "")) for i in getattr(file_result, "issues", [])]
-        if (
-            score >= self.thresholds.deficit_fail
-            or severities.count("critical") >= self.thresholds.critical_patterns_fail
-        ):
-            return GateVerdict.FAIL
+        score, severities = _score_and_severities(file_result)
         if (
             score >= self.thresholds.deficit_warn
             or severities.count("high") >= self.thresholds.high_patterns_warn
@@ -357,14 +342,9 @@ class CIGate:
                 (fr for fr in self._all_file_results(result) if fr.file_path == file_path), None
             )
             if file_result:
-                score = float(
-                    getattr(file_result, "deficit_score", getattr(file_result, "slop_score", 0.0))
-                )
-                findings = getattr(file_result, "pattern_issues", None)
-                if findings is None:
-                    findings = getattr(file_result, "issues", [])
+                score, severities = _score_and_severities(file_result)
                 record.last_deficit_score = score
-                record.violations.append(f"Deficit: {score:.1f}, Patterns: {len(findings)}")
+                record.violations.append(f"Deficit: {score:.1f}, Patterns: {len(severities)}")
 
     def _should_escalate(self, file_path: str) -> bool:
         """Check if file should escalate from quarantine to fail."""
@@ -458,9 +438,10 @@ class CIGate:
         # Failed files
         if failed_files:
             lines.append("### [CRITICAL] Failed Quality Checks")
+            reasons = self._fail_reasons(result, failed_files)
             for file_path in failed_files[:10]:  # Limit to 10
                 file_name = _shown_path(file_path, result)
-                lines.append(f"- `{file_name}`: Exceeds critical thresholds")
+                lines.append(f"- `{file_name}`: {reasons[file_path]}")
             if len(failed_files) > 10:
                 lines.append(f"- ... and {len(failed_files) - 10} more")
             lines.append("")
@@ -499,6 +480,16 @@ class CIGate:
             lines.append("")
 
         return "\n".join(lines)
+
+
+def _score_and_severities(file_result: Any) -> Tuple[float, List[str]]:
+    """The score of a file of any language and the severity of each finding."""
+    score = getattr(file_result, "deficit_score", getattr(file_result, "slop_score", 0.0))
+    found = getattr(file_result, "pattern_issues", None)
+    if found is None:
+        found = getattr(file_result, "issues", [])
+    severities = [getattr(issue, "severity", "") for issue in found]
+    return float(score), [str(getattr(value, "value", value)) for value in severities]
 
 
 def _not_analyzed_section(coverage: Dict[str, Any]) -> List[str]:

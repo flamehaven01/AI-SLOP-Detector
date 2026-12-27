@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from slop_detector.ast_index import raises_not_implemented
+from slop_detector.ast_index import raises_not_implemented, walk_nodes
 from slop_detector.clone_signals import EXACT_DUPLICATE_PAIR_ID
 from slop_detector.metrics.ldr import is_empty_function
 from slop_detector.operations_architecture import (
@@ -54,9 +54,11 @@ def _looks_like_dead_code(file_path: str) -> bool:
 
 def _safe_parse_ast(source: str, path: Path) -> Optional[ast.AST]:
     try:
-        return ast.parse(source, filename=str(path))
+        tree = ast.parse(source, filename=str(path))
     except SyntaxError:
         return None
+    walk_nodes(tree)  # reads the names the module gives NotImplementedError
+    return tree
 
 
 def _is_script_entrypoint(tree: Optional[ast.AST]) -> bool:

@@ -196,13 +196,14 @@ def _declared_locally(node: Any, name: str, data: bytes) -> bool:
     variable (the package or built-in name is shadowed there). Names are collected
     per function, not per block or position, so a local declaration anywhere in
     the function hides every use of the name in it: a missed finding, never an
-    extra one. Package-level declarations are not resolved (L1)."""
+    extra one. What a `range`, a type switch or a `select` case declares holds in
+    its block only (declaration). Package-level declarations are not resolved (L1)."""
     scope = node.parent
     while scope is not None:
         if scope.type in _FUNCTIONS and name in _local_names(scope, data):
             return True
         scope = scope.parent
-    return False
+    return declaration(node, name) is not None
 
 
 def _local_names(function: Any, data: bytes) -> Set[str]:
@@ -221,3 +222,105 @@ def _local_names(function: Any, data: bytes) -> Set[str]:
         else:
             stack.extend(node.children)
     return found
+
+
+_TYPE_CASES = frozenset({"type_case", "default_case"})
+_SPECS = frozenset({"short_var_declaration", "var_spec", "const_spec", "type_spec"})
+_DECLARING = frozenset(
+    {"var_declaration", "const_declaration", "type_declaration", "var_spec_list"}
+    | {"labeled_statement"}
+)
+
+
+def declaration(node: Any, name: str) -> Optional[Any]:
+    """The node that declares what `name` means at `node`: a parameter or result, a `:=`, a
+    `var`, `const` or `type`, a loop head, a type switch or a `select` case around it, in
+    its block and before it. None for a name of the package or a built-in."""
+    inside, scope = node, node.parent
+    while scope is not None:
+        found = _declared_in(scope, inside, node.start_byte, name)
+        if found is not None and found.type == "short_var_declaration":
+            left = _items(found.child_by_field_name("left"))
+            return set_by_statement(next(n for n in left if _name(n) == name))
+        if found is not None:
+            return found
+        inside, scope = scope, scope.parent
+    return None
+
+
+def set_by_statement(target: Any) -> Optional[Any]:
+    """The declaration of the variable a statement sets through the identifier `target`. A
+    `:=` declares it, unless its block has done so before: then it sets that one."""
+    statement = target.parent
+    if statement is not None and statement.type == "expression_list":
+        statement = statement.parent
+    if statement is None or not _new(statement):
+        return declaration(target, _name(target))
+    inside, block = statement, statement.parent
+    while block is not None and block.type == "labeled_statement":
+        inside, block = block, block.parent
+    found = None
+    if block is not None and block.type == "statement_list":
+        found = _declared_in(block, inside, target.start_byte, _name(target))
+        body = block.parent
+        if found is None and body.type == "block" and body.parent.type in _FUNCTIONS:
+            # the parameters and results belong to the block of the body
+            found = _declared_in(body.parent, body, target.start_byte, _name(target))
+    return found if found is not None else statement
+
+
+def _declared_in(scope: Any, inside: Any, at: int, name: str) -> Optional[Any]:
+    """What `scope` itself declares as `name` for the code at byte `at`, in its child `inside`."""
+    kind = scope.type
+    given: List[Any] = []
+    if kind == "statement_list":
+        for child in scope.named_children:
+            if child.start_byte > inside.start_byte:
+                break
+            given += _specs(child)
+    elif kind in _FUNCTIONS and inside == scope.child_by_field_name("body"):
+        lists = [scope.child_by_field_name(f) for f in ("receiver", "parameters", "result")]
+        given = [p for part in lists if part is not None for p in part.named_children]
+    elif kind == "type_switch_statement" and inside.type in _TYPE_CASES:
+        if any(name == _name(n) for n in _items(scope.child_by_field_name("alias"))):
+            return scope
+    elif kind == "communication_case":
+        given = [scope.child_by_field_name("communication")]
+    elif kind == "for_statement":
+        given = [n for n in scope.children if n.type == "range_clause"]
+        clause = next((n for n in scope.children if n.type == "for_clause"), None)
+        if clause is not None:
+            given.append(clause.child_by_field_name("initializer"))
+    given.append(scope.child_by_field_name("initializer"))
+    for spec in given:
+        if spec is not None and name in _spec_names(spec) and spec.end_byte <= at:
+            return spec
+    return None
+
+
+def _specs(statement: Any) -> List[Any]:
+    if statement.type in _SPECS:
+        return [statement]
+    if statement.type in _DECLARING:
+        return [spec for child in statement.named_children for spec in _specs(child)]
+    return []
+
+
+def _spec_names(spec: Any) -> Set[str]:
+    if _new(spec):
+        return {_name(n) for n in _items(spec.child_by_field_name("left"))}
+    if spec.type in _SPECS or spec.type.endswith("parameter_declaration"):
+        return {_name(n) for n in spec.children_by_field_name("name")}
+    return set()
+
+
+def _new(statement: Any) -> bool:
+    """A statement, loop head or `select` case that declares what it sets."""
+    return statement.type == "short_var_declaration" or (
+        statement.type in ("range_clause", "receive_statement")
+        and any(child.type == ":=" for child in statement.children)
+    )
+
+
+def _name(node: Any) -> str:
+    return str(node.text.decode("utf-8", errors="replace"))

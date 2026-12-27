@@ -59,6 +59,8 @@ def prove(tmp_path, monkeypatch):
             _edit(snap, edit)
         (root / "store.py").write_text(after, encoding="utf-8")
         code = main(["prove", str(root), "--before", str(snap), "--format", "json", "-o", str(out)])
+        if code == 2:
+            return code
         receipt = json.loads(out.read_text(encoding="utf-8"))
         assert code == (0 if receipt["acceptance"] == "REVIEWABLE" else 1)
         (item,) = [i for i in receipt["items"] if i["rule"] == rule]
@@ -193,11 +195,12 @@ def test_an_interface_elsewhere_in_the_file_holds_nothing(prove):
     assert prove(before, after, "pass_placeholder") == FIXED
 
 
-def test_a_snapshot_without_the_field_does_not_call_an_old_interface_new(prove):
-    # a snapshot before 3.24.2: what was an interface then is not known
+def test_a_snapshot_without_the_field_is_refused(prove, capsys):
+    # what was an interface then is not known; no snapshot of this schema leaves it out
     before = _as("(ABC)", CLASS + LOAD)
     after = before.replace("            pass\n", "            return self.default(x)\n")
-    assert prove(before, after, "empty_except", lambda entry: entry.pop("interfaces")) == FIXED
+    assert prove(before, after, "empty_except", lambda entry: entry.pop("interfaces")) == 2
+    assert "store.py: it has no interfaces" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("value", ["Store", [1], {}])

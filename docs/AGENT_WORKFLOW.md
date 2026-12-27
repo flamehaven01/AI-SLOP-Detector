@@ -36,7 +36,9 @@ slop-detector prove . --before before.json --format md  # after it: REVIEWABLE o
 ```
 
 `REVIEWABLE` means a candidate for a person to review; `prove` never runs the tests
-and never approves a fix. Scan the work order, the snapshot and `prove` with the
+and never approves a fix. Report the receipt's `origins` with it: a fix candidate
+counted under `NOT_CHECKED` was not looked up in the original file, so it is not
+verified: name it and leave it to a person. `HOLD` is a result, not a tool error. Scan the work order, the snapshot and `prove` with the
 same config: `snapshot` and `prove` take `--config` (3.20), `SLOP_CONFIG` wins
 over it, and a different config makes the receipt `HOLD` with
 `measurement_changed`. Never install or declare a package because of an import

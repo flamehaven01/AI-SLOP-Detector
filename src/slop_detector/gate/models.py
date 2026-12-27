@@ -70,6 +70,7 @@ class GateResult:
     quarantined_files: List[str] = field(default_factory=list)
     should_fail_build: bool = False
     pr_comment: Optional[str] = None
+    fail_reasons: Dict[str, str] = field(default_factory=dict)  # failed file -> limit it is over
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -78,6 +79,7 @@ class GateResult:
             "deficit_score": self.deficit_score,
             "message": self.message,
             "failed_files": self.failed_files,
+            "fail_reasons": self.fail_reasons,
             "warned_files": self.warned_files,
             "quarantined_files": self.quarantined_files,
             "should_fail_build": self.should_fail_build,

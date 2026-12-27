@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from typing import Iterable, Iterator, List, Set
+from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from slop_detector.ast_index import (
     NOQA_BARE,
@@ -61,33 +61,27 @@ class DDCCalculator:
 
     def calculate(self, file_path: str, content: str, tree: ast.AST) -> DDCResult:
         """Calculate DDC with type hint, noqa, __all__, and TYPE_CHECKING awareness."""
-        # Collect imports (alias -> library)
-        imports_map, type_checking_imports = self._collect_imports(tree, content)
+        # Collect imports (alias -> the libraries that supply it)
+        imports_map, own_libs, type_checking_imports = self._collect_imports(tree, content)
 
         # Imports that need no reader here: never flagged unused
         marked = self._collect_marked_imports(tree, content)
         marked |= self._collect_all_members(tree, imports_map)
 
         # All imported libraries
-        all_imported_libs = set(imports_map.values())
+        all_imported_libs = set().union(*imports_map.values()) | own_libs
 
         # Collect actual usage + annotation-only usage
-        used_names, annotation_names = self._collect_usage(tree)
-
-        # Annotation-only libs: imported and used only in type hints
-        annotation_only_libs: Set[str] = set()
-        for name in annotation_names:
-            if name in imports_map:
-                lib = imports_map[name]
-                # Only exclude if NOT also used at runtime
-                if lib not in {imports_map.get(n) for n in used_names}:
-                    annotation_only_libs.add(lib)
+        usage = self._collect_usage(tree)
 
         # Determine actually used libraries based on used aliases
-        actually_used = set()
-        for name in used_names:
-            if name in imports_map:
-                actually_used.add(imports_map[name])
+        actually_used = _suppliers(usage.used, imports_map)
+        actually_used |= usage.used_libs & own_libs
+
+        # Annotation-only libs: imported and used only in type hints
+        in_hints = _suppliers(usage.annotation_used, imports_map)
+        # Only exclude if NOT also used at runtime
+        annotation_only_libs = (in_hints | usage.annotation_libs & own_libs) - actually_used
 
         # A mark excuses an import nobody reads; one the code uses is counted as used
         type_checking_imports |= marked - actually_used
@@ -130,10 +124,26 @@ class DDCCalculator:
             runtime_import_count=total_runtime,
         )
 
-    def _collect_imports(self, tree: ast.AST, content: str) -> tuple[dict[str, str], Set[str]]:
-        """Collect imports mapping alias->lib, separating TYPE_CHECKING imports."""
-        imports_map = {}
+    def _collect_imports(
+        self, tree: ast.AST, content: str
+    ) -> tuple[Dict[str, Set[str]], Set[str], Set[str]]:
+        """The imports of the module, alias -> its libs, the libs its functions import for
+        themselves, and the TYPE_CHECKING imports."""
+        imports_map: Dict[str, Set[str]] = {}
+        own_libs: Set[str] = set()
         type_checking_imports = set()
+        own = {  # (import statement, name) pairs that bind a name of a function
+            (id(node), name)
+            for function in walk_nodes(tree)
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+            for node, name, _ in _own_imports(function)
+        }
+
+        def add(node: ast.AST, name: str, lib: str) -> None:
+            if (id(node), name) in own:
+                own_libs.add(lib)
+            else:
+                imports_map.setdefault(name, set()).add(lib)
 
         # Check if we're inside TYPE_CHECKING block
         for node in walk_nodes(tree):
@@ -160,7 +170,7 @@ class DDCCalculator:
                     name_to_use = alias.asname or alias.name.split(".")[0]
 
                     if lib not in type_checking_imports:
-                        imports_map[name_to_use] = lib
+                        add(node, name_to_use, lib)
 
             elif isinstance(node, ast.ImportFrom):
                 if node.module:
@@ -173,9 +183,9 @@ class DDCCalculator:
                             if alias.name == "*":
                                 name_to_use = f"{node.module}.*"  # no name of its own
                             if lib not in type_checking_imports:
-                                imports_map[name_to_use] = lib
+                                add(node, name_to_use, lib)
 
-        return imports_map, type_checking_imports
+        return imports_map, own_libs, type_checking_imports
 
     @staticmethod
     def _collect_marked_imports(tree: ast.AST, content: str) -> Set[str]:
@@ -195,21 +205,17 @@ class DDCCalculator:
         return marked
 
     @staticmethod
-    def _collect_all_members(tree: ast.AST, imports_map: dict[str, str]) -> Set[str]:
+    def _collect_all_members(tree: ast.AST, imports_map: Dict[str, Set[str]]) -> Set[str]:
         """Return libs whose alias is listed in __all__ (re-exported)."""
         if not isinstance(tree, ast.Module):
             return set()
-        return {imports_map[name] for name, _ in dunder_all(tree) if name in imports_map}
+        return _suppliers((name for name, _ in dunder_all(tree)), imports_map)
 
-    def _collect_usage(self, tree: ast.AST) -> tuple[Set[str], Set[str]]:
-        """Collect actual library usage and annotation-only usage.
-
-        Returns:
-            (used, annotation_used) — names used at runtime vs only in annotations.
-        """
+    def _collect_usage(self, tree: ast.AST) -> UsageCollector:
+        """What the code reads at runtime, and what only its annotations name."""
         visitor = UsageCollector()
         visitor.visit(tree)
-        return visitor.used, visitor.annotation_used
+        return visitor
 
 
 def _type_arguments(function: str, call: ast.Call) -> List[ast.expr]:
@@ -271,6 +277,11 @@ def _fallback_names(node: ast.stmt) -> Set[str]:
     }
 
 
+def _suppliers(names: Iterable[str], imports_map: Dict[str, Set[str]]) -> Set[str]:
+    """The libraries the names come from: more than one where a `try` or an `if` picks one."""
+    return {lib for name in names for lib in imports_map.get(name, ())}
+
+
 def _own_nodes(function: ast.AST) -> Iterator[ast.AST]:
     """The nodes of a function's body that share its scope."""
     body = getattr(function, "body", [])
@@ -278,34 +289,68 @@ def _own_nodes(function: ast.AST) -> Iterator[ast.AST]:
     while stack:
         node = stack.pop()
         yield node
-        if not isinstance(node, _SCOPES):
+        if isinstance(node, _COMPREHENSIONS):  # `(os := x)` in one binds outside it
+            stack.extend(n.target for n in ast.walk(node) if isinstance(n, ast.NamedExpr))
+        elif not isinstance(node, _SCOPES):
             stack.extend(ast.iter_child_nodes(node))
+
+
+def _own_imports(function: ast.AST) -> Iterator[Tuple[ast.AST, str, Optional[str]]]:
+    """(statement, name, library) of each name a function imports for itself; the library is
+    None for `from . import x`."""
+    nodes = list(_own_nodes(function))
+    shared = {name for n in nodes if isinstance(n, ast.Global) for name in n.names}
+    for node in nodes:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                module: Optional[str] = node.module if isinstance(node, ast.ImportFrom) else None
+                if isinstance(node, ast.Import):
+                    name, module = alias.asname or alias.name.split(".")[0], alias.name
+                if name not in shared:
+                    yield node, name, module.split(".")[0] if module else None
 
 
 def _stored_names(nodes: Iterable[ast.AST]) -> Set[str]:
     return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
-def _hidden_in(function: ast.AST, hidden: Set[str]) -> Set[str]:
-    """The names that inside a function are not those of the module, given the ones hidden
-    around it: its parameters and what it binds, unless it imports them or declares them
-    global."""
+def _captured(node: ast.AST) -> Set[str]:
+    """The names a pattern of a `match` binds; it holds them as text, not as names."""
+    if type(node).__name__ not in ("MatchAs", "MatchStar", "MatchMapping"):
+        return set()
+    return {n for n in (getattr(node, "name", None), getattr(node, "rest", None)) if n}
+
+
+def _names_inside(
+    function: ast.AST, hidden: Set[str], imported: Dict[str, Set[str]]
+) -> Tuple[Set[str], Dict[str, Set[str]]]:
+    """What the names mean inside a function, given what they mean around it: those that are
+    no import (its parameters and what it binds) and those that are an import of a function,
+    with its libraries. Any other is a name of the module."""
     args = function.args  # type: ignore[attr-defined]
     local = {a.arg for a in getattr(args, "posonlyargs", []) + args.args + args.kwonlyargs}
     local.update(a.arg for a in (args.vararg, args.kwarg) if a)
     nodes = list(_own_nodes(function))
     local |= _stored_names(nodes)
     module: Set[str] = set()
+    around: Set[str] = set()
     for node in nodes:
+        local |= _captured(node)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             local.add(node.name)
         elif isinstance(node, ast.ExceptHandler) and node.name:
             local.add(node.name)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            module.update(a.asname or a.name.split(".")[0] for a in node.names)
         elif isinstance(node, ast.Global):
             module.update(node.names)
-    return (hidden | local) - module
+        elif isinstance(node, ast.Nonlocal):
+            around.update(node.names)
+    own: Dict[str, Set[str]] = {}
+    for _, name, lib in _own_imports(function):
+        own.setdefault(name, set()).update({lib} if lib else ())
+    local -= around | module | set(own)
+    kept = {n: libs for n, libs in imported.items() if n not in local | module}
+    return (hidden | local) - module - set(own), {**kept, **own}
 
 
 class UsageCollector(ast.NodeVisitor):
@@ -314,11 +359,15 @@ class UsageCollector(ast.NodeVisitor):
     def __init__(self):
         self.used = set()
         self.annotation_used: Set[str] = set()  # names used only in annotations
+        self.used_libs: Set[str] = set()  # the same for what a function imports itself
+        self.annotation_libs: Set[str] = set()
         self.in_annotation = False
         self.strings_are_types = False
         self.typing_names: dict[str, str] = {}  # name here -> name in typing
         self.typing_modules: Set[str] = set()
         self.hidden: Set[str] = set()  # names of the enclosing functions, not the module's
+        self.imported: Dict[str, Set[str]] = {}  # names they import -> libraries
+        self.class_names: Optional[Set[str]] = None  # bound so far, directly in a class body
 
     def _visit_as(self, node, in_annotation: bool, strings_are_types: bool):
         if node is None:
@@ -356,11 +405,37 @@ class UsageCollector(ast.NodeVisitor):
 
     visit_If = visit_Try = _visit_branches  # noqa: N815
 
-    def _visit_hiding(self, hidden: Set[str], nodes: Iterable[ast.AST]):
-        outer, self.hidden = self.hidden, hidden
+    def _visit_hiding(
+        self,
+        hidden: Set[str],
+        nodes: Iterable[ast.AST],
+        imported: Optional[Dict[str, Set[str]]] = None,
+    ):
+        outer = self.hidden, self.imported, self.class_names
+        self.hidden, self.class_names = hidden, None  # a class body is not seen from inside
+        self.imported = self.imported if imported is None else imported
         for node in nodes:
             self.visit(node)
-        self.hidden = outer
+        self.hidden, self.imported, self.class_names = outer
+
+    def _visit_body(self, function: ast.AST, body: Iterable[ast.AST]):
+        hidden, imported = _names_inside(function, self.hidden, self.imported)
+        self._visit_hiding(hidden, body, imported)
+
+    def visit_ClassDef(self, node):
+        """A name the class body has bound is its own from there on; before that, and in its
+        methods, it is the one outside (`json = json`)."""
+        around = [*node.decorator_list, *node.bases, *node.keywords]
+        for child in [*around, *getattr(node, "type_params", [])]:
+            self.visit(child)
+        outer, self.class_names = self.class_names, set()
+        for stmt in node.body:
+            self.visit(stmt)
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                self.class_names.add(stmt.name)
+            elif isinstance(stmt, (ast.Assign, ast.AugAssign)) or getattr(stmt, "value", None):
+                self.class_names |= _stored_names(ast.walk(stmt))
+        self.class_names = outer
 
     def visit_FunctionDef(self, node):
         """Everything of a function but its annotations runs: decorators, defaults, body.
@@ -368,11 +443,11 @@ class UsageCollector(ast.NodeVisitor):
         self._visit_annotation(node.returns)
         for child in [node.args, *node.decorator_list, *getattr(node, "type_params", [])]:
             self.visit(child)
-        self._visit_hiding(_hidden_in(node, self.hidden), node.body)
+        self._visit_body(node, node.body)
 
     def visit_Lambda(self, node):
         self.visit(node.args)
-        self._visit_hiding(_hidden_in(node, self.hidden), [node.body])
+        self._visit_body(node, [node.body])
 
     def _visit_comprehension(self, node):
         """The first iterable is read outside; the targets are seen only inside."""
@@ -437,7 +512,15 @@ class UsageCollector(ast.NodeVisitor):
 
     def visit_Name(self, node):
         """A read, an assignment (`yaml = None`, see MATH_MODELS) or a `del`."""
+        if self.class_names is not None and (
+            node.id in self.class_names or isinstance(node.ctx, ast.Store)
+        ):
+            return
         if node.id in self.hidden:
+            return
+        if node.id in self.imported:
+            libs = self.annotation_libs if self.in_annotation else self.used_libs
+            libs |= self.imported[node.id]
             return
         if self.in_annotation:
             self.annotation_used.add(node.id)

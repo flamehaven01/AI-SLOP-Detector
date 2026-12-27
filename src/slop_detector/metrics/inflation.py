@@ -167,6 +167,9 @@ _NOT_ONLY = re.compile(r"\bnot (?:only|just|merely|simply)\b", re.I)
 
 
 _FIELD = re.compile(r"\{[^{}]*\}")  # of an f-string: its code is no part of the sentence
+# A line that ends in one of these goes on below, also where that line opens with a capital.
+# `no` is left out: "Cached: no" ends there.
+_GOES_ON = re.compile(r"(?:\b(?:not|an?|the)|n't)$", re.I)
 _LINE_OPENING = re.compile(r"""\s*(?:\#+\s*|[a-z]{0,2}["']+\s*)?""", re.I)
 
 
@@ -192,12 +195,15 @@ def _is_negated(line: str, start: int, first: int, above: List[str]) -> bool:
     clause = _CLAUSE_END.split(_FIELD.sub("", text))
     words = clause[-1]
     for previous in reversed(above):
-        # A sentence goes on below when its next line opens with a small letter
+        # A sentence goes on below when its next line opens with a small letter, or when
+        # its own last word asks for another
         opening = _LINE_OPENING.match(line)
         rest = line[opening.end() if opening else 0 :]
-        if len(clause) > 1 or not rest[:1].islower() or previous.rstrip("\"'").endswith("\\n"):
+        ended = previous.rstrip("\"' ")
+        goes_on = rest[:1].islower() or (rest[:1].isupper() and _GOES_ON.search(ended))
+        if len(clause) > 1 or not goes_on or previous.rstrip("\"'").endswith("\\n"):
             break
-        clause = _CLAUSE_END.split(_FIELD.sub("", previous.rstrip("\"' ")))
+        clause = _CLAUSE_END.split(_FIELD.sub("", ended))
         words = f"{clause[-1]} {words}"
         line = previous
         if not previous.strip():

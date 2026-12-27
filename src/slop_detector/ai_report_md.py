@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from slop_detector import ai_report
 from slop_detector.ai_report import MISSING
+from slop_detector.renderer_glossary import CI_BLOCKERS
 from slop_detector.report_view import build_report_view
 from slop_detector.work_order_rules import MODES, Ruleset
 from slop_detector.work_order_rules import SCHEMA as RULESET_SCHEMA
@@ -600,6 +601,7 @@ def _document(fixed, items: List[Dict[str, Any]], tiers: List[str], budget: Opti
         f"target: {_one_line(_target_name(view.target))} | files {header['files']} | score {score} {header['status']} "
         "(pattern channel only)",
         f"items: {len(items)} | work order {len(drawn)} | backlog {len(listed)}",
+        *(_one_line(step) for step in view.next_steps if step.startswith(CI_BLOCKERS)),
         f"ruleset: {RULESET_SCHEMA} {rules[0].version} sha256:{rules[1]}",
         f"mode: {mode}",
     ]
@@ -653,7 +655,8 @@ def _document(fixed, items: List[Dict[str, Any]], tiers: List[str], budget: Opti
         "one line per item worked, in order, then one summary line:",
         "`<id> ACK|REJECT|HOLD verify=PASS|FAIL fix=<one line|NOT-APPLICABLE: why> "
         "prove=PASS|FAIL|NOT-MEASURED evidence=<file:line or test name>`",
-        "`SUMMARY worked=<n> ack=<n> reject=<n> hold=<n> proved=<n> not_worked=<n>`",
+        "`SUMMARY worked=<n> ack=<n> reject=<n> hold=<n> proved=<n> not_worked=<n> "
+        "not_checked=<ids with origin NOT_CHECKED|none>`",
         "",
     ]
     return "\n".join(out)

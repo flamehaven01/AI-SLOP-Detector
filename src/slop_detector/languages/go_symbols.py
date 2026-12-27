@@ -11,7 +11,7 @@ or the bytes on disk are not the ones measured.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Iterator, List, Optional, Tuple
 
 from slop_detector.finding_identity import read_source
 from slop_detector.languages import go_ast
@@ -23,28 +23,42 @@ _WRAPPERS = ("pointer_type", "parenthesized_type", "generic_type")
 
 def symbol_spans(path: Path, sha256: str) -> Optional[Spans]:
     """Name -> [[first line, last line, node kind], ...], one per definition."""
-    if not go_ast.AVAILABLE:
-        return None
+    root = read_root(path, sha256)
+    return None if root is None else _spans(root)
+
+
+def read_root(path: Path, sha256: str) -> Optional[Any]:
+    """The syntax tree of the measured bytes, as js_symbols.read_root."""
     try:
         content, digest = read_source(str(path))
     except OSError:
         return None
-    if digest != sha256:
+    return parse(path, content) if digest == sha256 else None
+
+
+def parse(path: Path, content: str) -> Optional[Any]:
+    """read_root for a text that is not on disk, as js_symbols.parse."""
+    if not go_ast.AVAILABLE:
         return None
-    root = go_ast.parse(content.encode("utf-8", errors="replace"))
-    return None if root is None else _spans(root)
+    return go_ast.parse(content.encode("utf-8", errors="replace"))
 
 
-def _spans(root: Any) -> Spans:
-    spans: Spans = {}
+def definitions(root: Any) -> Iterator[Tuple[str, Any]]:
+    """(name, node) of each function and method; literals only outside any."""
     stack: List[Any] = [root]
     while stack:
         node = stack.pop()
         if node.type in go_ast._FUNCTIONS:
-            first, last = node.start_point[0] + 1, node.end_point[0] + 1
-            spans.setdefault(_name(node), []).append([first, last, node.type])
+            yield _name(node), node
         else:
             stack.extend(node.named_children)
+
+
+def _spans(root: Any) -> Spans:
+    spans: Spans = {}
+    for name, node in definitions(root):
+        first, last = node.start_point[0] + 1, node.end_point[0] + 1
+        spans.setdefault(name, []).append([first, last, node.type])
     for entries in spans.values():
         entries.sort()
     return spans

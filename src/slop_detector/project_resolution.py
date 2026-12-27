@@ -148,12 +148,15 @@ def resolution_roots(file_path: Path) -> Tuple[Path, ...]:
     declarations (examples/x/pyproject.toml); a module or declaration found in
     either root is project evidence. Nothing above the scan root is searched; a
     scan below the project root, or of a folder that is not a project, keeps the
-    nearest marker alone.
+    nearest marker alone. Without any marker the scan root is the project: it is
+    what the user named.
     """
-    nearest = find_project_root(file_path) if has_location() else None
-    if nearest is None:
+    if not has_location():
         return ()
+    nearest = find_project_root(file_path)
     scan = _SCAN_ROOT.get()
+    if nearest is None:
+        return (scan,) if scan is not None and scan in file_path.resolve().parents else ()
     if scan is None:
         return (nearest,)
     nearest_resolved = nearest.resolve()
@@ -418,6 +421,19 @@ def probe_module(
     return paths[0], kind
 
 
+def _roots_outside(project_root: Path, boundary: Path) -> Tuple[Path, ...]:
+    """Directories outside the boundary that are on the project's module path: its own roots when
+    a folder below it is scanned, and the parent of the package a scanned folder is part of.
+    A single file keeps the nearest marker alone."""
+    if _SCAN_ROOT.get() is None:
+        return ()
+    package = project_root
+    while (package / "__init__.py").is_file() and package.parent != package:
+        package = package.parent
+    roots = [*declared_package_roots(project_root), project_root / "src", project_root, package]
+    return tuple(dict.fromkeys(root for root in roots if not is_inside(root, boundary)))
+
+
 class ProjectModuleIndex:
     """Locate dotted module names across all module roots of one project."""
 
@@ -426,6 +442,7 @@ class ProjectModuleIndex:
         self.fingerprint = fingerprint or project_context(project_root).fingerprint
         self.boundary = walk_boundary(self.project_root)
         self.roots = discover_module_roots(self.project_root)
+        self._outside = _roots_outside(self.project_root, self.boundary)
         self._cache: Dict[str, Tuple[ModuleLocation, ...]] = {}
         self._blocked: Dict[str, Tuple[Path, ...]] = {}
 
@@ -450,13 +467,18 @@ class ProjectModuleIndex:
                     found.extend(self._chain_locations(parts, [root], blocked))
                 elif leaves(root.path / parts[0], self.boundary):
                     blocked.append(root.path / parts[0])
+        if parts and not found:  # an entry of that name is there, but it is not read
+            entries = [
+                root / name for root in self._outside for name in (parts[0], f"{parts[0]}.py")
+            ]
+            blocked.extend(entry for entry in entries if os.path.lexists(str(entry)))
         result = tuple(found)
         self._cache[dotted] = result
         self._blocked[dotted] = () if result else tuple(dict.fromkeys(blocked))
         return result
 
     def blocked_paths(self, dotted: str) -> Tuple[Path, ...]:
-        """Links out of the boundary that kept `dotted` from resolving."""
+        """What lies out of the boundary and could supply `dotted`: not read, so not known."""
         self.locate(dotted)
         return self._blocked.get(dotted, ())
 

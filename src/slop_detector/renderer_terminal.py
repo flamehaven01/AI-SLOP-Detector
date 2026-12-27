@@ -14,6 +14,7 @@ from typing import Any, List, Optional
 
 from slop_detector import __version__
 from slop_detector.diagnostic_bands import CRITICAL_AT, INFLATED_AT, SUSPICIOUS_AT
+from slop_detector.renderer_glossary import CI_BLOCKERS
 from slop_detector.report_view import TERMINAL_LIMITS, Item, ReportView, top, where
 
 _SEVERITY_STYLE = {"critical": "bold red", "high": "red", "medium": "yellow", "low": "dim"}
@@ -313,6 +314,8 @@ def print_summary(
         marks,
     )
     steps = _steps(view)
+    blockers = [step for step in steps if step.startswith(CI_BLOCKERS)]
+    steps = [step for step in steps if step not in blockers]
     if steps:
         # One step on the screen, so the verdict stays in a 30-row window: the
         # one that says where to start, or the first. The others are data
@@ -326,6 +329,8 @@ def print_summary(
         step_grid.add_column(no_wrap=True)
         step_grid.add_column(overflow="fold")
         step_grid.add_row(Text(" Next", style="bold"), text)
+        for blocker in blockers:
+            step_grid.add_row("", Text(blocker))
         console.print()
         console.print(step_grid)
     console.print("\n[bright_black] Full tables: --details   Report file: -o report.md[/]")

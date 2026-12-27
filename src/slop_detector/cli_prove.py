@@ -30,6 +30,9 @@ def _markdown(receipt: Dict[str, Any]) -> str:
         "",
         f"reasons: {', '.join(receipt['reasons']) or 'none'}",
         "",
+        f"fix candidates confirmed in the original file: {receipt['origins']['CONFIRMED']}, "
+        f"not checked: {receipt['origins']['NOT_CHECKED']} (not checked is not verified)",
+        "",
     ]
     held = receipt.get("held_by_decision") or {}
     if held:

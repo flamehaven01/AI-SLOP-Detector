@@ -26,7 +26,7 @@ import re
 import tokenize
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple, Union
+from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Set, Tuple, Union
 
 # Bare as flake8 and ruff read it: the noqa word not followed by a colon,
 # even with text after it.
@@ -34,6 +34,9 @@ NOQA_BARE = re.compile(r"#\s*noqa\b(?!\s*:)", re.IGNORECASE)
 NOQA_SPECIFIC = re.compile(r"#\s*noqa\s*:\s*[\w,\s]+", re.IGNORECASE)
 
 _ATTRIBUTE = "_slop_walk_nodes"
+_ERROR, _BUILTINS = "NotImplementedError", "builtins"
+_Meaning = Union[ast.AST, str, None]
+_NOT_IMPLEMENTED = "_slop_not_implemented"  # on a raise that names the error another way
 # abc's marks of an abstract method (the last three are its old spellings).
 _ABSTRACT_MARKS = frozenset(
     {"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"}
@@ -62,6 +65,7 @@ def walk_nodes(tree: ast.AST) -> List[ast.AST]:
         nodes = getattr(tree, _ATTRIBUTE, None)
         if nodes is None:
             nodes = list(ast.walk(tree))
+            _mark_not_implemented(nodes)
             setattr(tree, _ATTRIBUTE, nodes)
         return nodes
     scope = _SCOPE.get()
@@ -106,11 +110,76 @@ def hash_text_rows(tree: ast.AST, lines: List[str]) -> Set[int]:
 
 
 def raises_not_implemented(node: ast.AST) -> bool:
-    """`raise NotImplementedError`, called or not."""
+    """`raise NotImplementedError`, called or not. `builtins.NotImplementedError` and a name
+    the module gives the error count in a module `walk_nodes` has read."""
     if not isinstance(node, ast.Raise):
         return False
-    raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-    return isinstance(raised, ast.Name) and raised.id == "NotImplementedError"
+    raised = _raised(node)
+    if isinstance(raised, ast.Name) and raised.id == "NotImplementedError":
+        return True
+    return getattr(node, _NOT_IMPLEMENTED, False)
+
+
+def _raised(node: ast.Raise) -> Optional[ast.expr]:
+    return node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+
+
+def _mark_not_implemented(nodes: List[ast.AST]) -> None:
+    """Mark each raise of NotImplementedError under another name. A name stands for the error
+    (or for `builtins`) when every place of the file that binds it says so."""
+    raises = [
+        node
+        for node in nodes
+        if isinstance(node, ast.Raise) and isinstance(_raised(node), (ast.Name, ast.Attribute))
+    ]
+    if not raises:
+        return
+    bound = _bindings(nodes)
+
+    def means(value: _Meaning, what: str, seen: FrozenSet[str] = frozenset()) -> bool:
+        if value is None or isinstance(value, str):
+            return value == what
+        if isinstance(value, ast.Attribute):
+            return what == value.attr == _ERROR and means(value.value, _BUILTINS, seen)
+        if not isinstance(value, ast.Name) or value.id in seen:
+            return False
+        if value.id not in bound:
+            return value.id == what == _ERROR
+        return all(means(place, what, seen | {value.id}) for place in bound[value.id])
+
+    for node in raises:
+        if means(_raised(node), _ERROR):
+            setattr(node, _NOT_IMPLEMENTED, True)
+
+
+def _bindings(nodes: List[ast.AST]) -> Dict[str, List[_Meaning]]:
+    """What each place that binds a name gives it: a value, the error or `builtins` when it
+    imports one of them, None for anything else."""
+    bound: Dict[str, List[_Meaning]] = {}
+    assigned: Set[int] = set()  # targets of a plain assignment, which come after it
+    for node in nodes:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            source = node.module if isinstance(node, ast.ImportFrom) else None
+            wanted = (_BUILTINS, _ERROR) if isinstance(node, ast.ImportFrom) else (None, _BUILTINS)
+            for alias in node.names:
+                found = (source, alias.name) == wanted
+                place = alias.asname or alias.name.split(".")[0]
+                bound.setdefault(place, []).append(alias.name if found else None)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assigned.add(id(target))
+                    bound.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Store) and id(node) not in assigned:
+                bound.setdefault(node.id, []).append(None)
+        elif isinstance(node, ast.arg):
+            bound.setdefault(node.arg, []).append(None)
+        elif not isinstance(node, ast.alias):  # def, class, except, a name a match captures
+            for name in (getattr(node, "name", None), getattr(node, "rest", None)):
+                if isinstance(name, str):
+                    bound.setdefault(name, []).append(None)
+    return bound
 
 
 def methods_of(klass: ast.ClassDef) -> List[Union[ast.FunctionDef, ast.AsyncFunctionDef]]:

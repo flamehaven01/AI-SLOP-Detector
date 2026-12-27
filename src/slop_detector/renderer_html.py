@@ -182,8 +182,10 @@ def _cards(view: ReportView) -> str:
 def _brief(view: ReportView, root: str, when: str) -> str:
     chosen, rest = brief_items(view)
     unit = "files" if view.files != 1 else "file"
+    # A report whose items all fit the brief needs none: the sections below list them once,
+    # in full, and start on the same page.
     parts = [
-        '<section id="summary" class="brief">',
+        '<section id="summary" class="brief">' if rest else '<section id="summary">',
         "<h1>AI SLOP Detector report</h1>",
         f'<div class="meta">{_e(view.target)} &middot; {view.files} {unit} &middot; {_e(when)} '
         f"&middot; ai-slop-detector {_e(__version__)}</div>",
@@ -191,12 +193,10 @@ def _brief(view: ReportView, root: str, when: str) -> str:
         '<p class="meta">The score and its band come from the pattern and metric channel. Hollow '
         "review candidates are reported separately, are not scored, and are evidence for a review, "
         "not a verdict.</p>",
-        "<h2>Top items</h2>",
-    ]
-    parts += [_item(i, root) for i in chosen] or [
-        '<p class="rest">No finding and no review candidate.</p>'
     ]
     if rest:
+        parts.append("<h2>Top items</h2>")
+        parts += [_item(i, root) for i in chosen]
         parts.append(f'<p class="rest">{rest} more item(s) in the sections below.</p>')
     if view.next_steps:
         parts.append(

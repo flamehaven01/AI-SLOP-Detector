@@ -42,7 +42,7 @@ Python core:
 ```bash
 pip install ai-slop-detector
 pip install "ai-slop-detector[js]"   # optional JS/TS tree-sitter parsing (Python 3.10+)
-pip install "ai-slop-detector[go]"   # installs tree-sitter-go (Python 3.10+); the Go analyzer does not use it yet
+pip install "ai-slop-detector[go]"   # Go tree-sitter parsing (Python 3.10+); without it Go is read line by line
 pip install "ai-slop-detector[rust]" # optional Rust tree-sitter parsing (Python 3.10+; .rs files are scanned without it)
 ```
 
@@ -106,7 +106,9 @@ slop-detector prove . --before before.json --format md  # after it: REVIEWABLE o
 ```
 
 `REVIEWABLE` means a candidate for a person to review; `prove` never runs the tests
-and never approves a fix. Never install or declare a package because of an import
+and never approves a fix. Report the receipt's `origins` with it: a fix candidate
+counted under `NOT_CHECKED` was not looked up in the original file, so it is not
+verified: name it and leave it to a person. `HOLD` is a result, not a tool error. Never install or declare a package because of an import
 finding alone. Details: [AI_WORK_ORDER.md](AI_WORK_ORDER.md).
 
 ---

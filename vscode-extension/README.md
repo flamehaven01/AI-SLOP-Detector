@@ -150,7 +150,8 @@ hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
 - **Show Fix Loop** (3.20) shows a prove receipt you pick, read-only: whether
   the snapshot and verify record you pick declare its snapshot digest (a
   reference match, not a check that the files are authentic), what the
-  receipt holds by decision or rejects, the new findings, any measurement
+  receipt holds by decision or rejects, how many fix candidates were confirmed in
+  the original file and how many were not checked (not verified), the new findings, any measurement
   change (with a 3.23.1 backend, what each item held by it would compare to,
   listed as advice, not a verdict), the changed items, all items and the receipt's limits. Files whose
   real path is outside the workspace are refused; nothing is edited or approved.
