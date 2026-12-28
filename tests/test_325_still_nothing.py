@@ -66,6 +66,7 @@ def run(tmp_path, monkeypatch):
         out.unlink()
         return code, json.loads(text) if fmt == "json" else text
 
+    go.root = root
     return go
 
 
@@ -290,6 +291,9 @@ def test_what_did_nothing_is_kept_for_the_findings_only():
     other = {**item, "rule": "go_empty_func", "line": 5}
     kept = prove._idle_evidence(({"f": [[1, 9]], "g": [[11, 15]]}, silent), [item, other], entry)
     assert kept == {"idle": {"f": [[1, 9]]}, "silent": {"f": [[3, "a.Close"], [7, ""]]}}
+    # a function whose dropped errors are all another matter is left out, not kept empty
+    kept = prove._idle_evidence(({}, {"f": [[5, "b.Close"]]}), [other], entry)
+    assert kept == {"idle": {}, "silent": {}}
 
 
 @pytest.mark.parametrize(
@@ -481,6 +485,147 @@ def test_a_js_function_that_does_something_is_a_fix(run, name):
     assert _reasons(receipt, "js_console_log") == {"finding_gone"}, receipt["reasons"]
 
 
+# `using r = x` closes x when its block ends; `undefined` is a name a declaration can rebind
+USING_NOTHING = {
+    "null": "using r = null;",
+    "undefined": "using r = undefined;",
+    "commented": "using r = (/* none */ null);",
+    "two": "using r = null, q = undefined;",
+    "variable": "const b = null; using r = b;",
+    "declared_empty": "let undefined; using r = undefined;",
+    "declared_beside": "{ let undefined = a; } using r = undefined;",
+}
+USING_SOMETHING = {
+    "value": "using r = a;",
+    "commented": "using r = (/* resource */ open(a));",
+    "second": "using r = null, q = a;",
+    "await": "await using r = null;",
+    "rebound": "let undefined = a; using r = undefined;",
+    "rebound_outside": "{ let undefined = a; { using r = undefined; } }",
+    "rebound_pattern": "const { undefined } = a; using r = undefined;",
+    "returned": "let undefined = a; return undefined;",
+}
+
+
+def _using(run, body, suffix):
+    _parser("tree_sitter_typescript"), _parser("tree_sitter_javascript")
+    text = f"export async function save(a) {{ {body} }}\n"
+    code, receipt = run(JS_LOG, text, rel=f"a.{suffix}")
+    return code, _reasons(receipt, "js_console_log")
+
+
+@pytest.mark.parametrize("name", sorted(USING_NOTHING))
+def test_using_that_closes_nothing_is_not_a_fix(run, name):
+    assert _using(run, USING_NOTHING[name], "ts") == (1, {"does_nothing"})
+
+
+@pytest.mark.parametrize("name", sorted(USING_NOTHING))
+def test_using_in_a_js_file_is_never_taken_for_a_fix(run, name):
+    """tree-sitter-javascript 0.23 cannot read `using`: held for that."""
+    code, reasons = _using(run, USING_NOTHING[name], "js")
+    assert code == 1 and reasons <= {"does_nothing", "symbol_unverifiable"}
+
+
+@pytest.mark.parametrize("name", sorted(USING_SOMETHING))
+def test_using_that_closes_a_value_does_something(run, name):
+    assert _using(run, USING_SOMETHING[name], "ts")[1] == {"finding_gone"}
+
+
+@pytest.mark.parametrize("suffix", ["js", "ts"])
+@pytest.mark.parametrize("value, fixed", [("send(a)", True), ("null", False)])
+def test_a_comment_in_parentheses_is_not_the_value(run, suffix, value, fixed):
+    reasons = _using(run, f"return (/* result */ {value});", suffix)[1]
+    assert reasons == ({"finding_gone"} if fixed else {"does_nothing"})
+
+
+WRAPPED = {"plain": "%s", "parentheses": "(%s)", "as": "%s as any", "both": "((%s)!)"}
+
+
+@pytest.mark.parametrize("way", sorted(WRAPPED))
+@pytest.mark.parametrize("body, fixed", [("send(a);", True), ("return null;", False)])
+def test_a_function_that_is_wrapped_keeps_its_name(run, way, body, fixed):
+    _parser("tree_sitter_typescript"), _parser("tree_sitter_javascript")
+    before = "export const save = (a) => {\n  console.log(a);\n};\n"
+    after = f"(a) => {{\n  {body}\n}}"
+    after = f"({after})" if way == "as" else after
+    after = f"export const save = {WRAPPED[way] % after};\n"
+    receipt = run(before, after, rel="a.ts")[1]
+    assert _reasons(receipt, "js_console_log") == {"finding_gone" if fixed else "does_nothing"}
+
+
+# --- an error answered as a success ----------------------------------------------------------
+
+JS_ANSWER = (
+    "export async function save(a, db) {\n  let failed = false;\n  try {\n"
+    '    await db.write(a);\n    return { status: "ok" };\n  } catch (e) {\n    %s\n  }\n'
+    "  %s\n}\n"
+)
+JS_STILL_DROPPED = {
+    "empty": ("", ""),
+    "comment": ("// ignored", ""),
+    "variable": ("let r = null;", ""),
+    "if": ("if (e) {}", ""),
+    "nobody_reads": ("failed = true;", ""),
+    "answers_later": ("", 'return { status: "ok" };'),
+}
+JS_ANSWERED = {
+    "rethrown": ("throw e;", ""),
+    "failure": ('return { status: "failed" };', ""),
+    "decided": ("return null;", ""),
+    "told": ("db.fail(e);", ""),
+    "read_later": ("failed = true;", "return { ok: !failed };"),
+    "read_inside": ("failed = true;", "db.done(() => failed);"),
+}
+PY_ANSWER = (
+    "def save(a, db):\n    failed = False\n    try:\n        db.persist(a)\n"
+    '        db.commit()\n        return {"status": "ok"}\n    except Exception as e:\n'
+    "        %s\n    %s\n"
+)
+PY_STILL_DROPPED = {"variable": ("r = None", ""), "nobody_reads": ("failed = True", "")}
+PY_ANSWERED = {
+    "raised": ("raise", ""),
+    "failure": ('return {"status": "failed"}', ""),
+    "told": ("db.fail(e)", ""),
+    "read_later": ("failed = True", "return not failed"),
+}
+
+
+def _answer(run, text, given, suffix):
+    if suffix != "py":
+        _parser("tree_sitter_typescript"), _parser("tree_sitter_javascript")
+    (Path(run.root) / ".slopconfig.yaml").write_text(
+        "advanced:\n  hollow_enabled: true\n  js_hollow_enabled: true\n", encoding="utf-8"
+    )
+    before = text % (
+        'return { status: "ok" };' if suffix != "py" else 'return {"status": "ok"}',
+        "",
+    )
+    _, receipt = run(before, text % given, rel=f"a.{suffix}")
+    return _reasons(receipt, "failure_reported_as_success")
+
+
+@pytest.mark.parametrize("suffix", ["js", "ts"])
+@pytest.mark.parametrize("name", sorted(JS_STILL_DROPPED))
+def test_a_js_error_answered_as_a_success_then_dropped_is_not_fixed(run, name, suffix):
+    assert _answer(run, JS_ANSWER, JS_STILL_DROPPED[name], suffix) == {"does_nothing"}
+
+
+@pytest.mark.parametrize("suffix", ["js", "ts"])
+@pytest.mark.parametrize("name", sorted(JS_ANSWERED))
+def test_a_js_error_answered_as_what_it_is_is_a_fix(run, name, suffix):
+    assert _answer(run, JS_ANSWER, JS_ANSWERED[name], suffix) == {"finding_gone"}
+
+
+@pytest.mark.parametrize("name", sorted(PY_STILL_DROPPED))
+def test_a_python_error_answered_as_a_success_then_dropped_is_not_fixed(run, name):
+    assert _answer(run, PY_ANSWER, PY_STILL_DROPPED[name], "py") == {"does_nothing"}
+
+
+@pytest.mark.parametrize("name", sorted(PY_ANSWERED))
+def test_a_python_error_answered_as_what_it_is_is_a_fix(run, name):
+    assert _answer(run, PY_ANSWER, PY_ANSWERED[name], "py") == {"finding_gone"}
+
+
 GO = (
     "package a\n\nfunc Save(x int, m map[int]int) (out error) {\n%s\treturn nil\n}\n\n"
     "func Other(x int) error {\n\treturn send(x)\n}\n"
@@ -498,6 +643,7 @@ GO_SOMETHING = {
     "result": "\tout = problem\n",
     "item": "\tm[x] = 1\n",
     "receive": "\t<-done\n",
+    "generic_call": "\tput[int](x)\n",
 }
 
 
@@ -523,19 +669,26 @@ GO_DROPPED = {
     "empty_if": "\tif err := send(x); err != nil {\n\t}\n",
     "empty_if_after": "\terr := send(x)\n\tif err != nil {\n\t}\n",
     "blank_later": "\terr := send(x)\n\t_ = err\n",
+    "parentheses": "\t_ = (send(x))\n",
+    "parentheses_later": "\terr := (send(x))\n\t_ = (err)\n",
+    "parentheses_set": "\tvar err error\n\t(err) = send(x)\n\t_ = err\n",
+    "parentheses_called": "\t_ = (send)(x)\n",
 }
 GO_HANDLED = {
     "returned": "\tif err := send(x); err != nil {\n\t\treturn err\n\t}\n",
     "logged": "\tif err := send(x); err != nil {\n\t\tlog(err)\n\t}\n",
     "set": "\tout = send(x)\n\tstore(x)\n",
+    "parentheses": "\tif err := (send(x)); err != nil {\n\t\treturn (err)\n\t}\n",
 }
 
 
+@pytest.mark.parametrize("called", ["send", "send[int]"])
 @pytest.mark.parametrize("name", sorted(GO_DROPPED))
-def test_a_go_error_that_is_still_dropped_is_not_fixed(run, name):
+def test_a_go_error_that_is_still_dropped_is_not_fixed(run, name, called):
+    """`send[int](x)`, a generic call, is a type conversion in the syntax tree."""
     _parser("tree_sitter_go")
-    after = GO % ("\tstore(x)\n" + GO_DROPPED[name])
-    code, receipt = run(GO % "\tstore(x)\n\t_ = send(x)\n", after, rel="a.go")
+    after = GO % ("\tstore(x)\n" + GO_DROPPED[name].replace("send", called))
+    code, receipt = run(GO % f"\tstore(x)\n\t_ = {called}(x)\n", after, rel="a.go")
     assert (code, _reasons(receipt, "go_ignored_error")) == (1, {"does_nothing"})
 
 

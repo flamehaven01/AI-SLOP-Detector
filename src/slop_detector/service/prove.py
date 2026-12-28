@@ -23,7 +23,13 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
-from slop_detector.service.effect_check import Places, idle_places, still_dropped, still_idle
+from slop_detector.service.effect_check import (
+    Places,
+    UnreadError,
+    idle_places,
+    still_dropped,
+    still_idle,
+)
 from slop_detector.service.origin_check import CONFIRMED, NOT_CHECKED, NOT_IN_ORIGINAL, Origin
 from slop_detector.service.score_check import contradictions, score_shape, weights_shape
 
@@ -384,6 +390,8 @@ def _span_evidence(rel, language, data, items) -> Dict[str, Any]:
     try:
         places = idle_code.places_in(root, language)
     except RecursionError:
+        places = None
+    if places is None:
         return {}  # its names are of no use without it
     names = _holding_names(symbols._spans(root), {item["line"] for item in items})
     entry = {"language": language, "symbols": names}
@@ -749,7 +757,7 @@ def _python_places(tree: ast.Module) -> Optional[Places]:
 
     try:
         return idle_places(tree, MODULE)
-    except RecursionError:
+    except (RecursionError, UnreadError):
         return None
 
 
@@ -909,7 +917,16 @@ def _python_symbol_held(rec, before, root) -> Optional[str]:
 
 
 # Findings about an error that is dropped, at the line that drops it
-_DROPPED_ERROR_RULES = frozenset({"empty_except", "bare_except", "go_ignored_error"})
+_DROPPED_ERROR_RULES = frozenset(
+    {
+        "empty_except",
+        "bare_except",
+        "go_ignored_error",
+        # an error answered as a success, then with nothing, is dropped all the same
+        "failure_as_success",
+        "failure_reported_as_success",
+    }
+)
 
 
 def _nothing_reader(before, after, root: Path):

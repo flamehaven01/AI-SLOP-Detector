@@ -329,7 +329,13 @@ def test_r2_module_environment_signals_are_recorded(source, expected):
 
 
 @pytest.mark.parametrize(
-    "call, direct", [("eval(code);", True), ("(eval)(code);", True), ("(0, eval)(code);", False)]
+    "call, direct",
+    [
+        ("eval(code);", True),
+        ("(eval)(code);", True),
+        ("(/* e */ eval)(code);", True),
+        ("(0, eval)(code);", False),
+    ],
 )
 def test_r2_003_a_parenthesized_eval_is_direct(call, direct):
     facts = _facts(f"function f(code) {{\n  {call}\n}}\n")

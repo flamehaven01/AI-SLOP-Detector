@@ -35,7 +35,12 @@ FUNCTION_TYPES = frozenset(
 _DECLARED_FUNCTIONS = frozenset({"function_declaration", "generator_function_declaration"})
 EXPRESSION_FUNCTIONS = frozenset({"function_expression", "function", "generator_function"})
 _REFERENCES = frozenset(
-    {"identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"}
+    {
+        "identifier",
+        "undefined",  # a name like any other: a declaration can rebind it
+        "shorthand_property_identifier",
+        "shorthand_property_identifier_pattern",
+    }
 )
 _BLOCKS = frozenset(
     {"statement_block", "for_statement", "for_in_statement", "switch_body", "catch_clause"}
@@ -191,6 +196,32 @@ def _text(node: Any) -> str:
     return node.text.decode("utf-8", "replace")
 
 
+def inner(node: Any) -> List[Any]:
+    """The named children of a node but for the comments, which may stand between any two
+    tokens: by position, only these can be told apart."""
+    return [child for child in node.named_children if not child.type.endswith("comment")]
+
+
+# what holds one expression and gives its value: `(x)`, `x as T`, `x satisfies T`, `x!`; and
+# Go's `(T)`
+WRAPPERS = frozenset(
+    {
+        "parenthesized_expression",
+        "parenthesized_type",
+        "as_expression",
+        "satisfies_expression",
+        "non_null_expression",
+    }
+)
+
+
+def bare(node: Any) -> Any:
+    """The expression in the WRAPPERS around it."""
+    while node is not None and node.type in WRAPPERS:
+        node = next(iter(inner(node)), None)
+    return node
+
+
 def _line(node: Any) -> int:
     return int(node.start_point[0]) + 1
 
@@ -200,7 +231,7 @@ def _pattern_names(node: Any) -> List[Any]:
     if node is None:
         return []
     kind = node.type
-    if kind in ("identifier", "shorthand_property_identifier_pattern"):
+    if kind in ("identifier", "undefined", "shorthand_property_identifier_pattern"):
         return [node]
     if kind in ("required_parameter", "optional_parameter"):
         return _pattern_names(node.child_by_field_name("pattern"))
@@ -436,8 +467,7 @@ def _is_typeof(node: Any) -> bool:
 
 def _is_direct_eval(callee: Any) -> bool:
     """`eval(...)` or `(eval)(...)`; `(0, eval)(...)` is an indirect eval."""
-    while callee is not None and callee.type == "parenthesized_expression":
-        callee = callee.named_children[0] if callee.named_children else None
+    callee = bare(callee)
     return callee is not None and callee.type == "identifier" and _text(callee) == "eval"
 
 
@@ -509,6 +539,8 @@ _HOLDER_NAME = {"variable_declarator": "name", "assignment_pattern": "left", "pa
 def _assigned_name(node: Any) -> str:
     """The name the function is held by, or `<anonymous>`."""
     parent = node.parent
+    while parent is not None and parent.type in WRAPPERS:
+        parent = parent.parent
     field_name = _HOLDER_NAME.get(parent.type) if parent is not None else None
     name = parent.child_by_field_name(field_name) if field_name else None
     if name is None or (parent.type != "pair" and name.type != "identifier"):

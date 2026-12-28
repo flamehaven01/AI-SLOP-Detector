@@ -36,6 +36,7 @@ from slop_detector.languages.js_facts import (
     FunctionFacts,
     ModuleFacts,
     RuleOutcome,
+    bare,
 )
 from slop_detector.semantic import SemanticFinding
 
@@ -105,9 +106,7 @@ def _always_leaves(statement: Any) -> bool:
 
 
 def _condition(node: Any) -> str:
-    value = node.child_by_field_name("condition")
-    while value is not None and value.type == "parenthesized_expression" and value.named_children:
-        value = value.named_children[0]
+    value = bare(node.child_by_field_name("condition"))
     return _text(value) if value is not None else ""
 
 

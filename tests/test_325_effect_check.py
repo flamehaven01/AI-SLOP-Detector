@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -753,8 +754,6 @@ try {} finally { send(a); }
 ---
 switch (a) { case 1: send(a); }
 ---
-debugger;
----
 class A { static x = send(a); }
 ---
 function inner() {} send(a);
@@ -796,8 +795,6 @@ return void send(a);
 switch (send(a)) {}
 ---
 switch (a) { case 1: return; case 2: send(a); }
----
-with (a) { b = 1; }
 ---
 class A { static { send(a); } }
 ---
@@ -884,7 +881,7 @@ def _js(tmp_path, text, suffix="js"):
     path = tmp_path / f"a.{suffix}"
     path.write_bytes(text.encode())
     found = places(path, hashlib.sha256(text.encode()).hexdigest(), "javascript")
-    assert found is not None and found[1] == {}
+    assert found is not None
     return any(name.split(".")[-1] == "f" for name in found[0])
 
 
@@ -1067,8 +1064,6 @@ switch x { case 1: send(x) }
 ---
 select { }
 ---
-goto end
----
 {;; total := x;; _ = total;; };; total = x
 ---
 if total := x; total > 0 { };; total = 1
@@ -1231,3 +1226,332 @@ def test_a_file_that_changed_since_has_no_names(tmp_path):
 def test_the_lines_and_names_of_go_and_js(tmp_path):
     methods = "package a\n\nfunc (s *S) A() {\n}\n\nfunc B() {\n\tsend(1)\n}\n"
     assert _go(tmp_path, methods) == ({"S.A": [[3, 4]]}, {"S.A": [], "B": [[7, "send"]]})
+
+
+# --- one table for the four languages, and every kind of statement ---------------------------
+
+ONE_JS = [
+    ("nothing", "debugger;"),
+    ("nothing", "with (a) {}"),
+    ("something", "with (a) { send(b); }"),
+    ("nothing", "(() => {})();"),
+    ("nothing", "(function () { let z = 1; z = 2; })();"),
+    ("nothing", "let r; (() => { r = 1; })();"),
+    ("nothing", "(() => 5)();"),
+    ("nothing", "(async () => {})();"),
+    ("something", "(() => { send(a); })();"),
+    ("something", "(() => { total = 1; })();"),
+    ("something", "(() => {})(send(a));"),
+    ("something", "(() => { throw a; })();"),
+    ("something", "let r = null; (() => { r = 5; })(); return r;"),
+    ("something", "return (() => 5)();"),
+    ("something", "noop();"),
+    ("nothing", "return a ? null : undefined;"),
+    ("nothing", "return (a, null);"),
+    ("nothing", "return null || undefined;"),
+    ("something", "return a || null;"),
+    ("something", "return a ? b : null;"),
+    ("something", "return (send(a), null);"),
+    ("nothing", "return; send(a);"),
+    ("nothing", "return; q: send(a);"),
+    ("something", "debugger; send(a);"),
+]
+ONE_TS = [
+    ("nothing", "declare const q: any;"),
+    ("nothing", "type T = string;"),
+    ("nothing", "interface I {}"),
+]
+ONE_GO = [
+    ("nothing", "defer func() {}()"),
+    ("nothing", "go func() {}()"),
+    ("nothing", "func() {}()"),
+    ("nothing", "(func() {})()"),
+    ("nothing", "y := 1\nfunc() { y = 2 }()"),
+    ("nothing", "select {\ndefault:\n}"),
+    ("nothing", "goto end"),
+    ("nothing", "goto end\nend:"),
+    ("nothing", "goto end\nsend(x)\nend:"),
+    ("nothing", "func() int { return 5 }()"),
+    ("something", "defer func() { recover() }()"),
+    ("something", "go func() { send(x) }()"),
+    ("something", "defer send(x)"),
+    ("something", "func() { total = 1 }()"),
+    ("something", "select {}"),
+    ("something", "select {\ncase <-done:\n}"),
+    ("something", "select {\ncase out <- x:\n}"),
+    ("something", "select {\ndefault:\nsend(x)\n}"),
+    ("something", "goto end\nend:\nsend(x)"),
+    ("something", "if x > 1 {\ngoto end\n}\nreturn\nend:\nsend(x)"),
+    ("something", "out <- x"),
+    ("something", "func() { panic(x) }()"),
+]
+ONE_PY = [
+    ("nothing", "(lambda: None)()"),
+    ("nothing", "(lambda: 5)()"),
+    ("something", "(lambda: send(a))()"),
+    ("something", "(lambda b: None)(send(a))"),
+    ("nothing", "return None if a else None"),
+    ("something", "return a if b else None"),
+    ("nothing", "return None or None"),
+    ("something", "return a or None"),
+    ("something", "raise ValueError"),
+    ("something", "return (lambda: 5)()"),
+    ("something", "noop()"),
+]
+
+
+def _rows(table):
+    return pytest.mark.parametrize("answer, body", table)
+
+
+@pytest.mark.parametrize("suffix", ["js", "ts"])
+@_rows(ONE_JS)
+def test_the_table_in_js_and_ts(tmp_path, answer, body, suffix):
+    text = f"async function f(a, b) {{ {body}\n}}\n"
+    assert _js(tmp_path, text, suffix) is (answer == "nothing")
+
+
+@_rows(ONE_TS)
+def test_the_table_in_ts(tmp_path, answer, body):
+    text = f"async function f(a, b) {{ {body}\n}}\n"
+    assert _js(tmp_path, text, "ts") is (answer == "nothing")
+
+
+@_rows(ONE_GO)
+def test_the_table_in_go(tmp_path, answer, body):
+    found = _go(tmp_path, f"package a\n\nfunc F(x int) {{\n{body}\n}}\n")
+    assert ("F" in found[0]) is (answer == "nothing")
+
+
+@_rows(ONE_PY)
+def test_the_table_in_python(answer, body):
+    node = ast.parse(f"def f(a, b):\n    {body}\n").body[0]
+    assert does_nothing(node) is (answer == "nothing")
+
+
+def _tokens(node):
+    if not node.children or "string" in node.type or node.type == "regex":
+        return [node.start_byte] if node.end_byte > node.start_byte else []
+    return [at for child in node.children for at in _tokens(child)]
+
+
+def _changed_by_a_comment(suffix, text):
+    """The texts whose answer is not that of `text`, one for each token of it that a comment
+    is put before."""
+    from slop_detector.languages import go_symbols, idle_code, js_symbols
+    from slop_detector.service.effect_check import UnreadError
+
+    language, symbols = ("go", go_symbols) if suffix == "go" else ("javascript", js_symbols)
+
+    def read(data):
+        root = symbols.parse(Path(f"a.{suffix}"), data.decode())
+        try:
+            idle, silent = idle_code._places(root, language)
+        except UnreadError:
+            return None
+        names = {name.split("[")[0] for name in idle}  # the name of `[key()]() {}` is its text
+        return names, [what for places in silent.values() for _, what in places]
+
+    data = text.encode()
+    root = symbols.parse(Path(f"a.{suffix}"), text)
+    if root is None:  # tree-sitter-javascript 0.23 cannot read `using`
+        return []
+    given = [data[:at] + b"/* c */ " + data[at:] for at in _tokens(root)]
+    assert given
+    return [d.decode() for d in given if read(d) != read(data)]
+
+
+COMMENTED_JS = [
+    "return (send(a));",
+    "return (null);",
+    "return (send(a), null);",
+    "using r = (open(a));",
+    "using r = (null);",
+]
+
+
+@pytest.mark.parametrize(
+    "answer, body",
+    [
+        ("nothing", "if ((false as any)) { send(a); }"),
+        ("nothing", "while (false!) { send(a); }"),
+        ("nothing", "for (; (false as any); ) { send(a); }"),
+        ("nothing", "(a as any) = 1;"),
+        ("nothing", "a! = 1;"),
+        ("nothing", "((() => {}) as any)();"),
+        ("nothing", "return ((null as any)!);"),
+        ("something", "if ((true as any)) { send(a); }"),
+        ("something", "(total as any) = 1;"),
+        ("something", "((() => { send(a); }) as any)();"),
+        ("something", "return (a as any);"),
+        ("something", "let r: any = null; (r as any) = a; return r;"),
+    ],
+)
+def test_what_is_around_a_value_is_not_the_value(tmp_path, answer, body):
+    text = f"let total = 0;\nasync function f(a, b) {{ {body} }}\n"
+    assert _js(tmp_path, text, "ts") is (answer == "nothing")
+
+
+def test_a_go_variable_in_parentheses_is_the_variable(tmp_path):
+    rows = [
+        ("y := 0\n(y) = x\nreturn y", False),
+        ("y := 0\n(y)++\nreturn y", False),
+        ("(send)(x)", False),
+        ("(send[int])(x)", False),
+        ("y := 0\n(y) = 0\n_ = y", True),
+    ]
+    for body, idle in rows:
+        found = _go(tmp_path, f"package a\n\nfunc F(x int) int {{\n{body}\n}}\n")
+        assert ("F" in found[0]) is idle, body
+
+
+@pytest.mark.parametrize("suffix", ["js", "ts"])
+def test_a_comment_between_two_tokens_changes_no_answer_in_js(suffix):
+    for name in ("tree_sitter_typescript", "tree_sitter_javascript"):
+        pytest.importorskip(name)
+    bodies = COMMENTED_JS + [body for _, body in ONE_JS]
+    bodies += _cases(JS_NOTHING) + _cases(JS_SOMETHING)
+    for body in bodies:
+        text = f"async function f(a, b) {{ {body}\n}}\n"
+        assert _changed_by_a_comment(suffix, text) == []
+
+
+def test_a_comment_between_two_tokens_changes_no_answer_in_go():
+    pytest.importorskip("tree_sitter_go")
+    texts = [GO % b.replace(";; ", "\n") for b in _cases(GO_NOTHING) + _cases(GO_SOMETHING)]
+    for text in texts + [GO % body for _, body in ONE_GO]:
+        assert _changed_by_a_comment("go", text) == []
+
+
+# in a grammar, but never a statement of a function
+ELSEWHERE = {
+    "import_statement",
+    "export_statement",
+    "import_declaration",
+    "field_declaration",
+    "parameter_declaration",
+    "type_parameter_declaration",
+    "variadic_parameter_declaration",
+}
+
+
+@pytest.mark.parametrize("name", ["javascript", "typescript", "tsx", "go"])
+def test_every_kind_of_statement_of_a_grammar_is_read(name):
+    """A kind the check does not know is held, never accepted; a grammar that brings a new
+    one shows it here."""
+    tree_sitter = pytest.importorskip("tree_sitter")
+    module = "typescript" if name == "tsx" else name
+    grammar = pytest.importorskip(f"tree_sitter_{module}")
+    given = getattr(grammar, "language" if module == name != "typescript" else f"language_{name}")
+    language = tree_sitter.Language(given())
+    from slop_detector.languages import idle_code as code
+
+    kinds = {
+        language.node_kind_for_id(n)
+        for n in range(language.node_kind_count)
+        if language.node_kind_is_named(n) and language.node_kind_is_visible(n)
+    }
+    kinds = {k for k in kinds if k.endswith(("_statement", "_declaration", "_case"))}
+    known = code._FUNCTIONS | code._NOTHING | code._DOES | code._EXPRESSIONS | code._CONTAINERS
+    assert len(kinds) > 20
+    assert kinds - known - code._LEAVES - {"using_declaration"} - ELSEWHERE == set()
+
+
+def test_a_kind_of_statement_that_is_not_known_is_not_an_answer(tmp_path, monkeypatch):
+    """`debugger` stands for a statement a later grammar brings."""
+    for name in ("tree_sitter_typescript", "tree_sitter_javascript"):
+        pytest.importorskip(name)
+    from slop_detector.languages import idle_code as code
+
+    monkeypatch.setattr(code, "_NOTHING", frozenset())
+
+    def places(body):
+        text = f"function f(a) {{ {body} }}\n".encode()
+        (tmp_path / "a.js").write_bytes(text)
+        return code.idle_places(tmp_path / "a.js", hashlib.sha256(text).hexdigest(), "javascript")
+
+    assert places("debugger;") is None
+    assert places("try { a; } catch (e) { debugger; } send(a);") is None
+    assert places("debugger; send(a);") == ({}, {})
+    assert places("a;") == ({"f": [[1, 1]]}, {})
+
+
+def test_a_name_set_in_a_with_is_not_an_answer(tmp_path):
+    """`b` is a property of `a` or the variable: the file does not say which."""
+    for name in ("tree_sitter_typescript", "tree_sitter_javascript"):
+        pytest.importorskip(name)
+    from slop_detector.languages.idle_code import idle_places as places
+
+    text = b"function f(a) { let b; with (a) { b = 1; } }\n"
+    (tmp_path / "a.js").write_bytes(text)
+    assert places(tmp_path / "a.js", hashlib.sha256(text).hexdigest(), "javascript") is None
+
+
+PY_KINDS = {
+    "FunctionDef": "def g(): ...",
+    "AsyncFunctionDef": "async def g(): ...",
+    "ClassDef": "class G: ...",
+    "Return": "return",
+    "Delete": "del a",
+    "Assign": "b = a",
+    "AugAssign": "a += 1",
+    "AnnAssign": "b: int = 1",
+    "For": "for b in a: pass",
+    "AsyncFor": "async for b in a: pass",
+    "While": "while a: pass",
+    "If": "if a: pass",
+    "With": "with a: pass",
+    "AsyncWith": "async with a: pass",
+    "Raise": "raise a",
+    "Try": "try: pass\n    finally: pass",
+    "Assert": "assert 1",
+    "Import": "import os",
+    "ImportFrom": "from os import path",
+    "Global": "global b",
+    "Nonlocal": "nonlocal b",
+    "Expr": "a",
+    "Pass": "pass",
+    "Break": "break",
+    "Continue": "continue",
+    "Match": "match a:\n        case _: pass",
+    "TryStar": "try: pass\n    except* a: pass",
+    "TypeAlias": "type X = int",
+}
+
+
+def test_every_kind_of_python_statement_is_read():
+    from slop_detector.service.effect_check import _Reader
+
+    kinds = {k for k, v in vars(ast).items() if isinstance(v, type) and issubclass(v, ast.stmt)}
+    assert kinds - {"stmt"} <= set(PY_KINDS)
+    for kind in sorted(kinds - {"stmt"}):
+        stmt = ast.parse(f"async def f(a):\n    {PY_KINDS[kind]}\n").body[0].body[0]
+        assert type(stmt).__name__ == kind
+        reader = _Reader(set(), set())
+        assert reader._idle_statement(stmt) is (kind != "Raise"), kind
+        assert not reader.unread, kind
+
+
+def test_a_kind_of_python_statement_that_is_not_known_is_not_an_answer():
+    from slop_detector.service.effect_check import UnreadError
+
+    class Later(ast.stmt):
+        _fields = ("value",)
+
+    node = ast.parse("def f(a):\n    pass\n").body[0]
+    node.body = [Later(value=ast.parse("a").body[0].value)]
+    with pytest.raises(UnreadError):
+        does_nothing(node)
+    node.body.append(ast.parse("send(a)").body[0])
+    assert not does_nothing(node)
+
+
+def test_the_condition_a_rule_reads_is_the_value():
+    for name in ("tree_sitter_typescript", "tree_sitter_javascript"):
+        pytest.importorskip(name)
+    from slop_detector.languages import js_symbols
+    from slop_detector.languages.js_rule_failure import _condition
+
+    for given in ("false", "(false)", "/* off */ false", "(/* off */ false)"):
+        root = js_symbols.parse(Path("a.js"), f"if ({given}) {{}}\n")
+        assert _condition(root.named_children[0]) == "false", given

@@ -263,6 +263,7 @@ def test_blank_var_forms(tmp_path, decl, found):
         ('f "fmt"', 'f.Println("x")', True),
         ('"fmt"\n\t"os"', 'fmt.Fprintln(os.Stdout, "x")', True),
         ('"fmt"\n\tsys "os"', 'fmt.Fprint(sys.Stdout, "x")', True),
+        ('"fmt"\n\t"os"', 'fmt.Fprintln(/* out */ os.Stdout, "x")', True),
         ('"fmt"\n\t"os"', 'fmt.Fprintln(os.Stderr, "x")', False),
         ('"fmt"\n\t"io"', 'fmt.Fprintf(w, "x")', False),
         ('"log"', 'fmt.Println("x")', False),  # no fmt import: another fmt

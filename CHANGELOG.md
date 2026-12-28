@@ -33,8 +33,12 @@ weights, the penalties, the severities and the status bands do not change.
   away because an empty function got a decorator, a docstring or `if True: pass`, or
   because an error is dropped in another way (`contextlib.suppress`, `_ = err`), is
   `HOLD` with `does_nothing`. A function that is meant to be empty is held too; a person
-  confirms it. Where that cannot be read, the finding is `HOLD` with
-  `symbol_unverifiable`.
+  confirms it. So is an error that was answered as a success and is still dropped:
+  `return True` in an `except` replaced by `r = None`, or a `catch` that is now empty.
+  Where that cannot be read, such as a kind of statement the check does not know, the
+  finding is `HOLD` with `symbol_unverifiable`.
+- JS/TS: a function put in parentheses or a type assertion (`const save = ((x) => {...})`,
+  `(...) as any`) keeps its name. `prove` held such a fix as `symbol_removed`.
 
 ### Added: what fails CI, in every report
 
@@ -105,6 +109,8 @@ weights, the penalties, the severities and the status bands do not change.
   `changed_since_review`.
 - One comment that silences two tools (`# type: ignore  # noqa`) no longer stops the
   report and the snapshot of the whole project.
+- A comment inside a call or a condition no longer changes what a rule reads
+  (`fmt.Fprintln(/* out */ os.Stdout, "x")`, `if (/* off */ false)`).
 - Go: a variable named `panic` declared by a `range`, a type switch or a `select` case
   is not the built-in.
 - **Naming `ABC` as a base is not enough to be an interface.** A class with no abstract
@@ -153,6 +159,9 @@ weights, the penalties, the severities and the status bands do not change.
 - A bare `optimized/tools` in a sentence reads like "fast/optimized" and counts.
 - A real claim kept in a table (`{"summary": "a scalable service"}`) is not counted.
 - An empty method beside code in a class that names `ABC` is not reported.
+- `prove` does not follow a call: a function that only calls one that does nothing counts
+  as doing something. The other limits of `does_nothing` are in
+  [AI_WORK_ORDER.md](docs/AI_WORK_ORDER.md).
 
 ---
 

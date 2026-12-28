@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from slop_detector.languages.js_facts import inner
+
 try:
     import tree_sitter_go as _tsgo
     from tree_sitter import Language, Parser
@@ -85,7 +87,7 @@ def _text(node: Any, data: bytes) -> str:
 def _items(node: Optional[Any]) -> List[Any]:
     if node is None:
         return []
-    return list(node.named_children) if node.type == "expression_list" else [node]
+    return inner(node) if node.type == "expression_list" else [node]
 
 
 def _discards_call(node: Any, left: str, right: str, data: bytes) -> bool:
@@ -157,9 +159,7 @@ def _prints_to_stdout(call: Any, function: Any, data: bytes, names: Dict[str, st
 
 def _writes_stdout(call: Any, data: bytes, names: Dict[str, str]) -> bool:
     arguments = call.child_by_field_name("arguments")
-    first = (
-        arguments.named_children[0] if arguments is not None and arguments.named_children else None
-    )
+    first = next(iter(inner(arguments)), None) if arguments is not None else None
     if first is None or first.type != "selector_expression":
         return False
     package = first.child_by_field_name("operand")
@@ -225,6 +225,8 @@ def _local_names(function: Any, data: bytes) -> Set[str]:
 
 
 _TYPE_CASES = frozenset({"type_case", "default_case"})
+# what holds statements: tree-sitter-go 0.23 has no statement_list, they sit in its parent
+_BLOCKS = _TYPE_CASES | {"statement_list", "block", "expression_case", "communication_case"}
 _SPECS = frozenset({"short_var_declaration", "var_spec", "const_spec", "type_spec"})
 _DECLARING = frozenset(
     {"var_declaration", "const_declaration", "type_declaration", "var_spec_list"}
@@ -260,9 +262,9 @@ def set_by_statement(target: Any) -> Optional[Any]:
     while block is not None and block.type == "labeled_statement":
         inside, block = block, block.parent
     found = None
-    if block is not None and block.type == "statement_list":
+    if block is not None and block.type in _BLOCKS:
         found = _declared_in(block, inside, target.start_byte, _name(target))
-        body = block.parent
+        body = block.parent if block.type == "statement_list" else block
         if found is None and body.type == "block" and body.parent.type in _FUNCTIONS:
             # the parameters and results belong to the block of the body
             found = _declared_in(body.parent, body, target.start_byte, _name(target))
@@ -273,7 +275,8 @@ def _declared_in(scope: Any, inside: Any, at: int, name: str) -> Optional[Any]:
     """What `scope` itself declares as `name` for the code at byte `at`, in its child `inside`."""
     kind = scope.type
     given: List[Any] = []
-    if kind == "statement_list":
+    if kind in _BLOCKS:
+        given.append(scope.child_by_field_name("communication"))
         for child in scope.named_children:
             if child.start_byte > inside.start_byte:
                 break
@@ -284,8 +287,6 @@ def _declared_in(scope: Any, inside: Any, at: int, name: str) -> Optional[Any]:
     elif kind == "type_switch_statement" and inside.type in _TYPE_CASES:
         if any(name == _name(n) for n in _items(scope.child_by_field_name("alias"))):
             return scope
-    elif kind == "communication_case":
-        given = [scope.child_by_field_name("communication")]
     elif kind == "for_statement":
         given = [n for n in scope.children if n.type == "range_clause"]
         clause = next((n for n in scope.children if n.type == "for_clause"), None)

@@ -171,3 +171,14 @@ def test_each_nesting_of_a_scan_is_named_with_its_own(tmp_path, monkeypatch):
     for one, other in pairs:
         assert (one["rule"], other["rule"]) == ("deep_nesting", "nested_complexity")
         assert one["symbol"] == other["symbol"]
+
+
+def test_a_score_off_by_exactly_the_tolerance_is_accepted():
+    """0 against 1e-6 is exact: no rounding decides it."""
+    values = {"ldr": 1.0, "inflation": 0.0, "ddc": 1.0, "skipped": [], "uncounted": []}
+    weights = {"ldr": 0.4, "inflation": 0.3, "ddc": 0.2, "purity": 0.1}
+    assert check.recomputed_score(values, weights, []) == 0.0
+    entry = {"measured": True, "score": {**values, "value": check._TOLERANCE}}
+    assert check._problem(entry, weights, []) == ""
+    entry["score"]["value"] = 2 * check._TOLERANCE
+    assert "its findings and values give" in check._problem(entry, weights, [])

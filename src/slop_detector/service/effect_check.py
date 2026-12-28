@@ -31,6 +31,16 @@ Places = Tuple[Dict[str, List[List[int]]], Dict[str, List[List[Any]]]]
 Definition = Union[ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef]
 
 
+class UnreadError(Exception):
+    """Whether code does nothing hangs on a statement whose kind is not known here."""
+
+
+def answer(idle: bool, unread: bool) -> bool:
+    if idle and unread:
+        raise UnreadError
+    return idle
+
+
 def _reached(body: Iterable[ast.stmt]) -> Iterator[ast.stmt]:
     """The statements that can run: a constant condition takes one branch, and nothing runs
     after a `return` or `raise`, or after an `if` that ends so in both branches."""
@@ -56,11 +66,14 @@ def _ends(stmt: ast.stmt) -> bool:
 
 
 def _evaluated(node: Optional[ast.AST]) -> Iterator[ast.AST]:
-    """The nodes of an expression that run when it does: the body of a lambda does not."""
+    """The nodes of an expression that run when it does: the body of a lambda does not, but
+    for one called where it is written."""
     stack: List[ast.AST] = [node] if node is not None else []
     while stack:
         current = stack.pop()
         yield current
+        if isinstance(current, ast.Call) and isinstance(current.func, ast.Lambda):
+            stack.append(current.func.body)
         stack.extend(
             ast.iter_child_nodes(current.args if isinstance(current, ast.Lambda) else current)
         )
@@ -69,11 +82,13 @@ def _evaluated(node: Optional[ast.AST]) -> Iterator[ast.AST]:
 class _Reader:
     """`seen`: the names whose value other code reads, so setting one does something; None
     when that is every name (module and class level). `returned`: the names that hold only
-    None, for a function; None in a handler, where every way out of it is a decision."""
+    None, for a function; None in a handler, where every way out of it is a decision.
+    `unread`: a statement whose kind is not known here was met."""
 
     def __init__(self, seen: Optional[Set[str]], returned: Optional[Set[str]]) -> None:
         self.seen = seen
         self.returned = returned
+        self.unread = False
 
     def idle(self, body: Iterable[ast.stmt]) -> bool:
         return all(self._idle_statement(stmt) for stmt in _reached(body))
@@ -84,7 +99,8 @@ class _Reader:
     def _still(self, *nodes: Optional[ast.AST]) -> bool:
         """The expressions neither act nor set a name that is seen."""
         for node in (n for given in nodes for n in _evaluated(given)):
-            if isinstance(node, _ACTS):
+            here = isinstance(node, ast.Call) and isinstance(node.func, ast.Lambda)
+            if isinstance(node, _ACTS) and not here:
                 return False
             if type(node).__name__ == "NamedExpr" and not self._hidden([node.target.id]):  # type: ignore[attr-defined]
                 return False
@@ -113,6 +129,10 @@ class _Reader:
             return self._hidden(a.asname or a.name.split(".")[0] for a in stmt.names)
         if isinstance(stmt, (*_FUNCTIONS, ast.ClassDef)):
             return self._idle_definition(stmt)
+        if type(stmt).__name__ == "TypeAlias":  # its value runs when it is asked for
+            return self._hidden([stmt.name.id])  # type: ignore[attr-defined]
+        if isinstance(stmt, ast.Raise):
+            return False
         if isinstance(stmt, ast.Assert):  # one that names nothing always holds, or never
             constant = isinstance(stmt.test, ast.Constant)
             named = any(isinstance(n, (ast.Name, *_ACTS)) for n in ast.walk(stmt.test))
@@ -128,6 +148,11 @@ class _Reader:
             return False
         if isinstance(value, ast.Name):
             return value.id in self.returned
+        if isinstance(value, ast.IfExp):
+            given = [value.body, value.orelse]
+            return self._still(value.test) and all(map(self._returns_nothing, given))
+        if isinstance(value, ast.BoolOp):
+            return all(map(self._returns_nothing, value.values))
         return value is None or (isinstance(value, ast.Constant) and value.value is None)
 
     def _idle_definition(self, stmt: Definition) -> bool:
@@ -170,7 +195,8 @@ class _Reader:
                 and (not bound or self._hidden(bound))
                 and all(self.idle(case.body) for case in match.cases)
             )
-        return False
+        self.unread = True
+        return self._still(stmt)
 
 
 def _shared(function: ast.AST) -> Set[str]:
@@ -230,14 +256,16 @@ def does_nothing(node: Definition) -> bool:
     if isinstance(node, ast.ClassDef):
         methods = [n for n in node.body if isinstance(n, _FUNCTIONS)]
         return bool(methods) and all(does_nothing(m) for m in methods)
-    return _Reader(_shared(node), _only_none(node)).idle(node.body)
+    reader = _Reader(_shared(node), _only_none(node))
+    return answer(reader.idle(node.body), reader.unread)
 
 
 def _drops_the_error(handler: ast.ExceptHandler, scope: Optional[ast.AST]) -> bool:
     """A handler that does nothing with the error: a name it sets counts only when other
     code of the function reads it. At module and class level any name can be read."""
     seen = None if scope is None else _shared(scope) | _read_names(scope, handler)
-    return _Reader(seen, None).idle(handler.body)
+    reader = _Reader(seen, None)
+    return answer(reader.idle(handler.body), reader.unread)
 
 
 def _suppress_names(tree: ast.AST) -> FrozenSet[str]:

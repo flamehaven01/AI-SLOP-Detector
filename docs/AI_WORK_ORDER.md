@@ -216,15 +216,15 @@ Reading the receipt:
   | `PERSISTS` | `same_id` / `moved` | the finding is still there |
   | `HOLD` | `suppressed` | a new suppression comment, with or without a rule name, or `@slop.ignore` covers it, or its function still suppresses the same rule (a suppression moved inside the function cannot be told from a kept one, so a real fix next to one is held too); since 3.24.2 also a Python finding whose function or class was newly made an interface (`ABC`, `Protocol`, `@abstractmethod`, a subclass in the file that overrides it), because the rules exempt an interface (a real fix made in the same change is held too) |
   | `HOLD` | `fp_declared_pending_review` | a new `fp:` declaration covers it; a person decides |
-  | `HOLD` | `symbol_removed` | its function or class was deleted or renamed (for JS/TS since 3.23.1: also moved into another function, class or object, or rewritten as another kind of function, such as a declaration as an arrow function; JS/TS names are qualified, such as `Orders.save` or `api.save`; for Go since 3.24.2: also moved to another file or another receiver type; a method is named by its receiver type and name, such as `Store.Close`, without the pointer and the type parameters) |
+  | `HOLD` | `symbol_removed` | its function or class was deleted or renamed (for JS/TS since 3.23.1: also moved into another function, class or object, or rewritten as another kind of function, such as a declaration as an arrow function; JS/TS names are qualified, such as `Orders.save` or `api.save`; for Go since 3.24.2: also moved to another file or another receiver type; since 3.25.0 a JS/TS function in parentheses or a type assertion keeps its name, one passed to another call, such as `memo(...)`, does not; a method is named by its receiver type and name, such as `Store.Close`, without the pointer and the type parameters) |
   | `HOLD` | `not_measured` | the file no longer parses, or a rule or channel failed on it; for a JS/TS review candidate, also when its hollow checks did not run on the file now (turned off, no parser, a parse error) |
   | `HOLD` | `not_in_original` | since 3.25.0: the finding is gone, but the original file, read from git by its SHA-256, gives other values than the snapshot, or (Python, scanned again) never had it. For JS/TS and Go only the functions around the findings are compared |
-  | `HOLD` | `does_nothing` | since 3.25.0, Python, JS/TS and Go: the finding is gone, but its function still does nothing, or the error is still dropped (a decorator, a docstring, `if True: pass`, `x = None` or `contextlib.suppress` in place of the empty code). A function meant to be empty is held too: a person confirms it |
+  | `HOLD` | `does_nothing` | since 3.25.0, Python, JS/TS and Go: the finding is gone, but its function still does nothing, or the error is still dropped (a decorator, a docstring, `if True: pass`, `x = None` or `contextlib.suppress` in place of the empty code; `r = None` or an empty `catch` in place of an answer of success). A function meant to be empty is held too: a person confirms it |
   | `HOLD` | `file_unchanged` | the finding is gone but its file did not change |
   | `HOLD` | `measurement_changed` | the configuration, the analyzed files or the environment changed (since 3.23.1 the item keeps `comparison`, see below) |
   | `HOLD` | `reworded` / `ambiguous` | the same violation is still there, or which copy went is unknown |
   | `HOLD` | `symbol_ambiguous` | a finding is gone, but its function is one of several with the same name (Python since 3.24.1: and fewer of them are left, such as a deleted property setter; JS/TS and Go: before or after the change, such as two `init` functions in a Go file, or the snapshot cannot tell which function holds its line) |
-  | `HOLD` | `symbol_unverifiable` | a finding is gone, but whether its function still exists, or still does nothing, cannot be checked: always for Rust; for JS/TS and Go when the parser is not installed, the file does not parse cleanly (also for a finding outside any function), the finding sits in an anonymous function (in Go: a function literal outside any function) or in a method of an unnamed object, or the snapshot has no names (JS/TS: 3.23.0 or earlier; Go: 3.24.1 or earlier) |
+  | `HOLD` | `symbol_unverifiable` | a finding is gone, but whether its function still exists, or still does nothing, cannot be checked: always for Rust; for JS/TS and Go when the parser is not installed, the file does not parse cleanly (also for a finding outside any function), the finding sits in an anonymous function (in Go: a function literal outside any function) or in a method of an unnamed object, a function of the file hangs on a statement of a kind the check does not know (since 3.25.0), or the snapshot has no names (JS/TS: 3.23.0 or earlier; Go: 3.24.1 or earlier) |
   | `HOLD` | `rule_not_decided` | a JS/TS review candidate is gone, but its rule no longer applies to its function (for example, its `try` was removed, or a declaration became an arrow function that the rule does not read) or could not decide it now |
 
 - `origin` (since 3.25.0), on a `FIXED_CANDIDATE`: `CONFIRMED` when the original
@@ -277,10 +277,15 @@ Reading the receipt:
   other words and `console['log'](x)` for `console.log(x)` pass as well: those rules
   read the spelling.
 - `does_nothing` reads each function by itself and is not a full data-flow analysis.
-  What it is not sure of counts as doing something, so these pass: a change to a field
+  A kind of statement it does not know is held (`symbol_unverifiable`), for every finding
+  of that file. Other things it is not sure of count as doing something, so these pass: a
+  call of a function that does nothing, a returned `false`, `0`, `""` or `{}` in JS/TS, the
+  same dropped error inside a Go function literal that was rewritten, a change to a field
   of an object only the function has, code that cannot run for a reason other than a
   constant condition or a `return` before it, a variable that is set more than once and
-  ends as nothing, and an empty Go value (`T{}`).
+  ends as nothing, and an empty Go value (`T{}`). A Go conversion to a generic type
+  (`_ = List[int](x)`) is read as a call. tree-sitter-javascript 0.23.0 cannot read `using`,
+  so a `.js` file with it is `symbol_unverifiable`; a newer parser reads it.
 - A snapshot is refused (exit 2) when a file with findings gives only a part of what
   `prove` asks about its functions, or no longer names the function a finding is in.
   `self_digest` shows a file that was damaged or edited by hand; it is no signature.
