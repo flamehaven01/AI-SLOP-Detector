@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-slop-detector"
-version = "3.24.2"
+version = "3.25.0"
 description = "Finds code that looks finished but is not, hands it to you or your coding agent, and checks that the warning was not just hidden. Python, JS/TS, Go and Rust; runs locally"
 authors = [
     {name = "Flamehaven Labs", email = "info@flamehaven.space"}

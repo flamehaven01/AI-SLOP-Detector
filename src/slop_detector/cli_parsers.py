@@ -11,6 +11,7 @@ from slop_detector import __version__
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Build and return the CLI argument parser."""
     parser = argparse.ArgumentParser(
+        prog="slop-detector",
         description=f"AI SLOP Detector v{__version__}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""

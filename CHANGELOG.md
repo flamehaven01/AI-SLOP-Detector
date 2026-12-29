@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [3.25.0] - Unreleased
+## [3.25.0] - 2026-12-29
 
 The values that go into the score are read from the code, not from its layout, and
 `prove` checks the snapshot itself before it judges from it. The score formula, the
@@ -129,6 +129,8 @@ weights, the penalties, the severities and the status bands do not change.
   another unusual separator. They were off after it, and so were suppressions.
 - Two equal findings on one line (two `TODO` comments) no longer end `snapshot` in a
   traceback.
+- `slop-detector --help` starts with `usage: slop-detector`. On Python 3.14 it showed the
+  path of the interpreter and of the script.
 - A NaN weight or threshold, and four weights of 0, are config errors. NaN made every
   score `null`, and a `null` score passed the CI gate.
 

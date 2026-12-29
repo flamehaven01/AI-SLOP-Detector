@@ -19,8 +19,8 @@ and checks that the warning was not just hidden. Python, JavaScript/TypeScript, 
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.24.2" alt="PyPI version"/></a>
-  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.24.2" alt="npm version"/></a>
+  <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/v/ai-slop-detector.svg?v=3.25.0" alt="PyPI version"/></a>
+  <a href="https://www.npmjs.com/package/ai-slop-detector"><img src="https://img.shields.io/npm/v/ai-slop-detector.svg?v=3.25.0" alt="npm version"/></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=Flamehaven.vscode-slop-detector"><img src="https://vsmarketplacebadges.dev/version-short/Flamehaven.vscode-slop-detector.svg" alt="VS Code Marketplace version"/></a>
   <a href="https://pypi.org/project/ai-slop-detector/"><img src="https://img.shields.io/pypi/pyversions/ai-slop-detector.svg" alt="Python versions"/></a>
   <a href="https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md"><img src="https://img.shields.io/badge/languages-Python%20%7C%20JS%2FTS%20%7C%20Go%20%7C%20Rust-informational" alt="Languages: Python, JS/TS, Go, Rust"/></a>
@@ -84,7 +84,7 @@ It does not tell whether a person or an AI wrote the code; it reports what is in
 ## The warning is gone. Was it fixed?
 
 One swallowed error in [`examples/demo_project`](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/examples/demo_project/orders/store.py),
-`except Exception: pass`, made to disappear three ways. Every way removes the
+`except Exception: pass`, made to disappear four ways. Every way removes the
 warning; only one of them fixes the code, and `prove` tells them apart:
 
 | How the warning went away | `prove` receipt | exit |
@@ -92,8 +92,9 @@ warning; only one of them fixes the code, and `prove` tells them apart:
 | The error is no longer swallowed (the `try`/`except` is removed) | `REVIEWABLE`: `FIXED_CANDIDATE`, `finding_gone` | 0 |
 | A `# slop-disable-next-line empty_except` comment hides it | `HOLD`: `suppressed` | 1 |
 | The function `send` is deleted | `HOLD`: `symbol_removed` | 1 |
+| The error is still dropped, in other words (`failed = None` in place of `pass`) | `HOLD`: `does_nothing` | 1 |
 
-Run it yourself (no API key; the receipts above were measured with v3.24.2):
+Run it yourself (no API key; the receipts above were measured with v3.25.0):
 
 ```bash
 pip install ai-slop-detector
@@ -513,7 +514,7 @@ False alarms and misses both help.
 |---|---|
 | **Deterministic** | The same input gives byte-identical JSON across cache, hash seed, Rust helper and working directory; `--read-only` writes nothing to the project or the home directory. |
 | **Says when it measured nothing** | Every project result carries `measurement_state` (`COMPLETE`, `PARTIAL`, `NO_MEASUREMENT`) and `score_valid`. When nothing was measured, human reports read `NOT EVALUATED` instead of a clean verdict, and a scan whose files all failed to analyze fails `--fail-threshold`. |
-| **Its own tests are tested** | v3.24.2 has 3,657 tests: with the JS/TS, Go and Rust parsers on Python 3.14, 3,638 pass, 18 skip and 1 is an expected failure. CI runs them on Python 3.8 to 3.12; the 3.12 run installs the JS/TS and Go parsers and fails if a test that needs them skips, and the other versions run without them. Behavior changes are checked against deliberately broken copies of the code (mutation testing): in v3.24.2, 23 of 23 breakages of its two changes to `prove` were caught; in v3.24.1, 47 of 47 breakages of its fixes to `prove`, the metrics, the cache and the MCP answers were caught; in v3.24.0, 53 of 53 breakages of the metric, declaration and import-charge rules and of the refusal of unreadable files were caught; in v3.23.2, 33 of 33 breakages of the Go syntax-tree reader were caught, on the newest and the oldest supported tree-sitter-go; in v3.23.1, 38 of 38 breakages of the JS/TS `prove` checks were caught; in v3.14.0, 133 of 133 breakages of the item identity, binding, work-order and docstring-promise rules were caught; in v3.15.0, 24 of 24 breakages of the work-order families, file table, read-back check and budget (v3.12.0: 21 of 21). |
+| **Its own tests are tested** | v3.25.0 has 5,232 tests: with the JS/TS, Go and Rust parsers on Python 3.14, 5,213 pass, 18 skip and 1 is an expected failure. CI runs them on Python 3.8 to 3.12; the 3.12 run installs the JS/TS and Go parsers and fails if a test that needs them skips, and the other versions run without them. Behavior changes are checked against deliberately broken copies of the code (mutation testing): in v3.25.0, 1,303 of 1,353 breakages of the changed core code were caught; two of the other 50 got their own tests afterwards, and we read the remaining 48 as not changing any result, which is a judgment and not a test (fixes made after that run are not in these numbers); in v3.24.2, 23 of 23 breakages of its two changes to `prove` were caught; in v3.24.1, 47 of 47 breakages of its fixes to `prove`, the metrics, the cache and the MCP answers were caught; in v3.24.0, 53 of 53 breakages of the metric, declaration and import-charge rules and of the refusal of unreadable files were caught; in v3.23.2, 33 of 33 breakages of the Go syntax-tree reader were caught, on the newest and the oldest supported tree-sitter-go; in v3.23.1, 38 of 38 breakages of the JS/TS `prove` checks were caught; in v3.14.0, 133 of 133 breakages of the item identity, binding, work-order and docstring-promise rules were caught; in v3.15.0, 24 of 24 breakages of the work-order families, file table, read-back check and budget (v3.12.0: 21 of 21). |
 | **Rules state their reasons** | Each rule ships with tests that name the code shape it reports and the shapes it leaves alone; the [CHANGELOG](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/CHANGELOG.md) records every behavior change. |
 
 ---
@@ -522,6 +523,7 @@ False alarms and misses both help.
 
 | Version | What changed for you |
 |---|---|
+| **v3.25.0** | **`prove` checks its own evidence, and the score reads the code instead of its layout**: a snapshot that does not add up is refused; a gone Python finding is looked up in the original file in git (`origin: CONFIRMED` or `NOT_CHECKED`); and code that still does nothing is held (`does_nothing`), such as an empty function that only got a decorator or an error dropped in another way. LDR, Inflation and DDC read the syntax tree: "not robust" is no claim, a type written in a string is a use of its import, and a comment beside `pass` changes nothing. Every report names the files that would fail the hard CI gate. Structural coherence is in the JSON only, and `--governance` and `verify-governance` are removed (use `snapshot` and `prove`). Weights, penalties, severities and bands are unchanged; scores of Python files can move in both directions. Take a new snapshot after upgrading, and update the VS Code extension with the CLI. |
 | **v3.24.2** | **`prove` is not fooled by an interface, and checks Go fixes**: adding `(ABC)` or `(Protocol)` to a class made its warnings go and `prove` called that a fix candidate; now the warnings stay, or the item is held. With the `[go]` extra, a gone Go finding can be a fix candidate when its function is found again in the same file (a method by receiver type and name, such as `Store.Close`); a deleted, renamed or moved function is held. Rust fixes stay held. Take a new snapshot after upgrading. |
 | **v3.24.1** | **`prove` holds every kind of suppression**: a warning hidden by `# slop-disable` without a rule name, or by `@slop.ignore` on a method, was called a fix candidate; now it is held, as is deleting one of several definitions of a name. The project's DDC leaves out modules that only re-export, `abstractmethod` counts only in a class that can be abstract, a running MCP server reads a changed library again, and the AI report names the files that do not parse. Rules, weights and bands are unchanged. Take a new snapshot after upgrading. |
 | **v3.24.0** | **Fairer core metrics and smaller MCP answers**: one forgotten import no longer makes a small file `CRITICAL_DEFICIT`; a declared package that is only missing on your machine is no longer charged, and an import problem is charged once per file and package; empty abstract methods, `Protocol` methods and `overload` signatures count as declarations, while other empty functions still count as empty; the project's LDR, inflation and DDC are weighted by what they measure, and reports name the low-density files. Over MCP an agent reads a summary and then one finding at a time, unchanged files are not analyzed again while the server runs, and every failure says what to do next. Findings, weights and bands are unchanged; many scores are lower because less is charged, not because the code is better. Take a new snapshot after upgrading (`prove` holds across versions). |

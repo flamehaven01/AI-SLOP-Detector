@@ -3,7 +3,7 @@
   "mica_schema_version": "0.2.9",
   "project": {
     "name": "ai-slop-detector",
-    "version": "3.24.2",
+    "version": "3.25.0",
     "version_note": "the latest release; an invariant with an 'unreleased' status applies only to the development line after it",
     "status": "active",
     "summary": "Static analyzer for warning signs of unfinished code in Python, JS/TS, Go and Rust. Runs locally; reports for people (terminal, HTML, Markdown) and for AI agents (work order, JSON Lines, JSON, MCP)."
@@ -333,9 +333,39 @@
         "origin_episode": "v3.24.1 (2026-12-23): a server kept reporting a missing name after the library that defines it was changed in place, and two answers with different findings carried the same evidence",
         "lesson_ref": "tests/test_3241_metrics.py"
       }
+    },
+    {
+      "id": "DI-025",
+      "label": "prove-checks-the-snapshot-first",
+      "statement": "prove computes the scores of a snapshot again and refuses one that does not agree with itself or lacks a part it needs. A gone Python finding is looked up in the original file in git; one the file never had is held, and one that could not be looked up is reported as NOT_CHECKED, never as verified.",
+      "severity": "high",
+      "held_by": [
+        "tests/test_325_backward_check.py::test_a_snapshot_that_does_not_add_up_is_refused",
+        "tests/test_325_snapshot_fields.py::test_no_part_that_is_gone_turns_a_held_finding_into_a_fix",
+        "tests/test_325_still_nothing.py::test_the_receipt_counts_what_was_confirmed"
+      ],
+      "binding": {
+        "origin_episode": "v3.25.0: a finding added to a snapshot by hand was reported as a fix candidate, because prove trusted every value the snapshot gave",
+        "lesson_ref": "tests/test_325_backward_check.py"
+      }
+    },
+    {
+      "id": "DI-026",
+      "label": "code-that-still-does-nothing-is-no-fix",
+      "statement": "A finding that goes away while its function is still empty or its error is still dropped is held (does_nothing), and so is one where that cannot be read (symbol_unverifiable). A real fix must not be held for its form.",
+      "severity": "high",
+      "held_by": [
+        "tests/test_325_still_nothing.py::test_a_function_that_still_does_nothing_is_not_fixed",
+        "tests/test_325_still_nothing.py::test_what_cannot_be_read_is_not_a_fix",
+        "tests/test_325_still_nothing.py::test_a_handled_error_is_a_fix"
+      ],
+      "binding": {
+        "origin_episode": "v3.25.0: an empty function that only got a decorator, and an except that dropped its error in another way, were reported as fix candidates",
+        "lesson_ref": "tests/test_325_still_nothing.py"
+      }
     }
   ],
   "operation_meta": {
-    "last_updated": "2026-12-23"
+    "last_updated": "2026-12-29"
   }
 }

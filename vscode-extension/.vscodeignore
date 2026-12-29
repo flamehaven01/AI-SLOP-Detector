@@ -9,3 +9,5 @@ tmpclaude-*
 *.vsix
 test/**
 .test-out/**
+out/**
+!out/extension.js

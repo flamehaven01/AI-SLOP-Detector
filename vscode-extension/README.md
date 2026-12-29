@@ -146,6 +146,11 @@ hover: Fix with Agent (copies the task) -> your agent (Copilot, Claude Code)
   Loop lists what each reason means. With a 3.24.2 or newer backend and its
   `[go]` extra, a Go fix is checked by function too (`Store.Close`). Rust fixes
   stay held.
+- With a 3.25 backend, `prove` also holds a finding that went away while the
+  code still does nothing (`does_nothing`: an empty function that got a
+  decorator, an error dropped in another way), and looks a gone Python finding
+  up in the original file in git. This extension reads the snapshots of 3.25;
+  3.24.2 and older versions of it do not. Update both together.
 - `REVIEWABLE` is a candidate for you to review, not an approval.
 - **Show Fix Loop** (3.20) shows a prove receipt you pick, read-only: whether
   the snapshot and verify record you pick declare its snapshot digest (a

@@ -1,6 +1,6 @@
 # AI-SLOP Detector Roadmap
 
-> Last updated: 2026-12-24 (v3.24.2)
+> Last updated: 2026-12-29 (v3.25.0)
 
 ## North Star
 
@@ -37,7 +37,7 @@ works alongside them.
 
 ---
 
-## Where it stands (v3.24.2)
+## Where it stands (v3.25.0)
 
 How deeply each language is read today:
 
@@ -62,7 +62,10 @@ them as tools, each scan reading one configuration (3.22). Since 3.23,
 `config propose` turns findings a person reviewed as false positives into a
 proposed allowlist entry, checked by two scans of the same bytes. Since 3.24 an
 agent can read an MCP report as a summary and then one finding at a time, and
-the core metrics of a project are weighted by what they measure. What is not
+the core metrics of a project are weighted by what they measure. Since 3.25
+`prove` checks the snapshot itself, looks a gone Python finding up in the
+original file in git, and holds code that still does nothing; LDR, Inflation and
+DDC read the syntax tree instead of the layout of the text. What is not
 published yet is how often the loop's verdict is right on code it was not
 built on (see Independent validation).
 
@@ -265,9 +268,27 @@ differ.
 ## Next
 
 Each step moves on when its acceptance check passes, not on a date. The
-planned order is JS/TS, then Go, then Rust, one language at a time; version
-numbers follow the work. A defect found in any language along the way (a wrong
+planned order is the fix loop with real agents, then what is open for Go, then
+Rust, one language at a time; version numbers follow the work. A defect found in any language along the way (a wrong
 result, a crash, a bottleneck) is fixed in the next release, not deferred.
+
+### The fix loop, measured with real agents
+
+The loop is delivered: work order, `snapshot`, `prove`, MCP. How well it works
+when an agent does the fixing has not been measured. This step runs it from
+start to end on real repositories and counts what comes out.
+
+- Count real fixes, warnings that only went away, and failures separately, with
+  behavior tests the agent does not see as the answer.
+- Record what `prove` held and why, and which holds an agent can resolve itself
+  and which need a person.
+- Make the loop easier to run around an agent's work, with the existing
+  `snapshot` and `prove` and no second judge.
+
+**Acceptance:** attempts, `REVIEWABLE` and `HOLD` results with their reasons are
+recorded on real repositories, and a warning that only went away and was called a
+fix candidate is treated as a defect. A result nobody could check is reported as
+such.
 
 ### JS/TS review rules completed
 

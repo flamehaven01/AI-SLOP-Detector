@@ -1084,3 +1084,13 @@ def test_main_analysis_error(tmp_path):
         result = main()
         # May return 0 or 1 depending on error handling
         assert result in (0, 1)
+
+
+def test_the_help_names_the_command_and_not_a_path(monkeypatch, capsys):
+    """Python 3.14 on Windows gave `usage: python.exe C:\\...\\slop-detector`."""
+    from slop_detector.cli import main
+
+    monkeypatch.setattr("sys.argv", ["C:/some/where/launcher"])
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert capsys.readouterr().out.startswith("usage: slop-detector [-h]")
