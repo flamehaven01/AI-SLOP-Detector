@@ -64,7 +64,11 @@ weights, the penalties, the severities and the status bands do not change.
   `raise NotImplementedError`.
 - `raise NotImplementedError` is empty, on all its lines, when it is all a function or
   module does. One that refuses a single case of a working function is code.
-- A function that only sets a name to `None` and returns it is empty.
+- A function that only sets a name to `None` and returns it is empty. So is a line of
+  nothing but placeholders (`pass; pass`).
+- `abstractproperty` and the other old marks of `abc`, `from abc import *`,
+  `from typing import *` and `@six.add_metaclass(ABCMeta)` declare an interface like
+  `abstractmethod` and `ABC`.
 - A file of `ABC` or `Protocol` classes is excused only when each class that has methods
   declares at least one of them.
 - LDR warnings follow the configured thresholds. They were fixed at 0.60 and 0.30.
@@ -74,8 +78,11 @@ weights, the penalties, the severities and the status bands do not change.
 - A denied word is not a claim: "not robust", "no robust way", also over a line break
   (before a capital letter only after `not`, `a`, `an` or `the`).
   "Not only robust" still claims.
-- Nor is a name: a string without a space, code in backticks, a URL, a file path, an
-  option name (`--fault-tolerant`), or an entry of a dict, list, tuple or set literal.
+- Nor is a name: a string without a space, a value (`mode='optimized'`), code in
+  backticks, a URL, a file path, an option name (`--fault-tolerant`), or an
+  entry of a dict, list, tuple or set literal.
+- A `\n` or `\t` written in a string is no letter: "Header\nRobust" claims,
+  "It is\nnot robust", "not\trobust" and "run optimized/build.py\n" do not.
 - A docstring on one line counts like a longer one, and so does a message wrapped over
   two lines.
 - `asyncio`, `lru_cache` and the like support only `scalable`, `performant` and
@@ -83,13 +90,14 @@ weights, the penalties, the severities and the status bands do not change.
 
 ### Fixed: DDC (used imports)
 
-- These are uses now: a default value, a name in a string annotation or in the string
-  arguments of `TypeVar`, `cast`, `NewType`, `TypedDict` and `NamedTuple`, a Python 3.12
-  type parameter, `__all__` with an annotation or `+=`, `import x as x`, and an import
-  whose fallback is a function or class in the other branch.
-- These are not: a parameter or local variable with the name of the import, a name a
-  `match` captures, a name a class body has bound, and an import of the same name inside
-  a function.
+- These are uses now: a default value, a name in a string annotation or in a string that
+  `typing` takes as a type (`TypeVar`, `cast`, `NewType`, `TypedDict`, `NamedTuple`,
+  `ParamSpec`, `TypeAliasType` and others, by position or keyword), the bound or default of
+  a type parameter (Python 3.12 and 3.13), `__all__` with an annotation or `+=`,
+  `import x as x`, and an import whose fallback is a function or class in the other branch.
+- These are not: a parameter, type parameter or local variable with the name of
+  the import, a name a `match` captures, a name a class body has bound, and an
+  import of the same name inside a function.
 - Where a `try` or an `if` lets two libraries supply one name, both are counted. The
   first one was left out.
 - `typing.TYPE_CHECKING` and its `else` branch are read. `# noqa: F401` applies on any

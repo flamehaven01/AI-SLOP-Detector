@@ -170,3 +170,17 @@ def test_another_mark_is_no_overload():
     assert "ellipsis_placeholder" in _found(code)
     code = "import mylib as t\n\n\nclass A:\n    @t.overload\n    def get(self): ...\n"
     assert "ellipsis_placeholder" in _found(code)
+
+
+# -- F5. the old marks of `abc` ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("body", sorted(EMPTY))
+@pytest.mark.parametrize(
+    "mark", ["abstractproperty", "abstractclassmethod", "abstractstaticmethod"]
+)
+def test_a_method_with_an_old_mark_is_a_declaration(mark, body):
+    code = (
+        "import abc\n\n\nclass R(ABC):\n" + _method("read", body, deco=f"    @abc.{mark}\n") + CODE
+    )
+    assert _found(code) == []

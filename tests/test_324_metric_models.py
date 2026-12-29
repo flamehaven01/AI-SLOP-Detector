@@ -151,6 +151,52 @@ def test_every_spelling_of_an_abstract_method(source):
     assert _ldr(source).ldr_score == 1.0
 
 
+OLD_MARKS = ["abstractproperty", "abstractclassmethod", "abstractstaticmethod"]
+SIX = ABSTRACT.format(body="pass").replace("(ABC)", "(object)").replace("ABC,", "ABCMeta,")
+
+
+@pytest.mark.parametrize("mark", OLD_MARKS)
+@pytest.mark.parametrize("name", ["{}", "abc.{}"])
+def test_the_old_marks_of_abc_declare_too(mark, name):
+    source = ABSTRACT.format(body="pass").replace("@abstractmethod", "@" + name.format(mark))
+    source = source.replace("import ABC, abstractmethod", f"import ABC, {mark}\nimport abc")
+    assert _ldr(source).ldr_score == 1.0
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        ABSTRACT.format(body="pass").replace("import ABC, abstractmethod", "import *"),
+        "from typing import *\n\n\nclass R(Protocol):\n    def read(self): ...\n",
+        SIX.replace("class", "@six.add_metaclass(ABCMeta)\nclass"),
+        SIX.replace("class", "@add_metaclass(ABCMeta)\nclass"),
+    ],
+    ids=["star-abc", "star-typing", "six", "six-name"],
+)
+def test_a_star_import_and_six_say_the_same(source):
+    result = _ldr(source)
+    assert result.ldr_score == 1.0 and result.declaration_lines == result.empty_lines > 0
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        ABSTRACT.format(body="pass").replace(
+            "from abc import ABC, abstractmethod", "from mine import *"
+        ),
+        SIX.replace("class", "@register(ABCMeta)\nclass"),
+        SIX.replace("class", "@add_metaclass(type)\nclass"),
+        ABSTRACT.format(body="pass").replace(
+            "from abc import ABC, abstractmethod",
+            "from abc import *\nfrom mine import abstractmethod",
+        ),
+    ],
+    ids=["another-star", "another-decorator", "another-metaclass", "rebound"],
+)
+def test_no_other_star_import_or_decorator_does(source):
+    assert _ldr(source).declaration_lines == 0
+
+
 def test_an_abstract_method_excuses_no_other_function():
     plain = "    def close(self):\n        pass\n"
     mixed = _ldr(ABSTRACT.format(body="pass") + "\n" + plain)

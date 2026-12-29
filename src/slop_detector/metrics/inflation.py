@@ -79,8 +79,9 @@ def _legal_rows(tokens: List[tokenize.TokenInfo]) -> Set[int]:
     return rows
 
 
-def _prose_spans(content: str) -> Optional[Spans]:
-    """Line -> column ranges covered by comments and string literals.
+def _prose_spans(content: str) -> Tuple[Optional[Spans], List[str]]:
+    """Line -> column ranges covered by comments and string literals, and the lines as a
+    reader of those strings sees them (_read_escapes; a raw string and a comment have none).
 
     A jargon word only counts as a claim inside prose; in an import path,
     attribute path, or identifier it is code. Legal paragraphs in the leading
@@ -88,24 +89,41 @@ def _prose_spans(content: str) -> Optional[Spans]:
     tokenized, in which case every match counts (the previous behaviour).
     """
     spans: Spans = {}
+    lines = source_lines(content)
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(content).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError):
-        return None
-    lines = source_lines(content)
+        return None, lines
     legal = _legal_rows(tokens)
+    escaped: Spans = {}
+    raw = [False]  # of the f-strings and t-strings around a token
     for tok in tokens:
+        kind = tokenize.tok_name[tok.type]
+        if kind.endswith("STRING_START"):
+            raw.append(_RAW.match(tok.string) is not None)
+        elif kind.endswith("STRING_END"):
+            raw.pop()
         if tok.type not in _PROSE_TOKENS:
             continue
         if tok.type == tokenize.COMMENT and tok.start[0] in legal:
             continue
+        is_raw = raw[-1] if kind.endswith("STRING_MIDDLE") else _RAW.match(tok.string)
+        reads = kind != "COMMENT" and not is_raw
         (start_row, start_col), (end_row, end_col) = tok.start, tok.end
         for row in range(start_row, end_row + 1):
             width = len(lines[row - 1]) if row - 1 < len(lines) else 0
             first = start_col if row == start_row else 0
             last = end_col if row == end_row else width
             spans.setdefault(row, []).append((first, last))
-    return spans
+            if reads:
+                escaped.setdefault(row, []).append((first, last))
+    for row, columns in escaped.items():
+        line, read, end = lines[row - 1], [], 0
+        for first, last in columns:
+            read += [line[end:first], _read_escapes(line[first:last])]
+            end = last
+        lines[row - 1] = "".join(read) + line[end:]
+    return spans, lines
 
 
 # Strings whose role is metadata, not prose (claim-source boundary): entries of a dict,
@@ -171,6 +189,21 @@ _FIELD = re.compile(r"\{[^{}]*\}")  # of an f-string: its code is no part of the
 # `no` is left out: "Cached: no" ends there.
 _GOES_ON = re.compile(r"(?:\b(?:not|an?|the)|n't)$", re.I)
 _LINE_OPENING = re.compile(r"""\s*(?:\#+\s*|[a-z]{0,2}["']+\s*)?""", re.I)
+_ESCAPE = re.compile(r"\\(.)")
+_RAW = re.compile(r"[bft]?r", re.I)
+
+
+def _read_escapes(text: str) -> str:
+    """Two signs that stand for a tab, a return or a line break hold no letter. A line break
+    ends the clause, unless its last word asks for another."""
+    text = _ESCAPE.sub(lambda m: "  " if m.group(1) in "tr" else m.group(), text)
+    read, last = [], 0
+    for m in _ESCAPE.finditer(text):
+        if m.group(1) == "n":
+            clause = text[last : m.start()]
+            read += [clause, "  " if _GOES_ON.search(clause.rstrip()) else "; "]
+            last = m.end()
+    return "".join(read) + text[last:]
 
 
 def _holding_string(tree: ast.AST, lines: List[str], row: int, start: int) -> Optional[ast.expr]:
@@ -201,7 +234,7 @@ def _is_negated(line: str, start: int, first: int, above: List[str]) -> bool:
         rest = line[opening.end() if opening else 0 :]
         ended = previous.rstrip("\"' ")
         goes_on = rest[:1].islower() or (rest[:1].isupper() and _GOES_ON.search(ended))
-        if len(clause) > 1 or not goes_on or previous.rstrip("\"'").endswith("\\n"):
+        if len(clause) > 1 or not goes_on:
             break
         clause = _CLAUSE_END.split(_FIELD.sub("", ended))
         words = f"{clause[-1]} {words}"
@@ -211,14 +244,15 @@ def _is_negated(line: str, start: int, first: int, above: List[str]) -> bool:
     return NEGATION.search(_NOT_ONLY.sub("", words)) is not None
 
 
-_CODE_SPAN = re.compile(r"(`+)[^`]+\1")
+# Code in backticks, and the value of a name: `mode='optimized'`, `mode=optimized`
+_CODE_SPAN = re.compile(r"""(`+)[^`]+\1|\b[^\W\d]\w*=(?:(["'])[^\s"']+\2|[\w./:-]+)""", re.I)
 _WORD_WITH_SIGNS = re.compile(r"""[^\s"'`()<>,;]+""")
-_PATH = re.compile(r"^(?:\.{0,2}|~)/|://|/$|/.*\.[a-z]\w{0,4}$", re.I)
+_PATH = re.compile(r"^(?:\.{0,2}|~|[a-z]:)/|^[a-z]:\\|://|/$|[\\/].*\.[a-z]\w{0,4}$", re.I)
 
 
 def _is_name(line: str, start: int, end: int) -> bool:
-    """Whether a word is part of code in backticks, a file path or a URL."""
-    if any(m.start() < start and end < m.end() for m in _CODE_SPAN.finditer(line)):
+    """Whether a word is part of code in backticks, a value, a file path or a URL."""
+    if any(m.start() < start and end <= m.end() for m in _CODE_SPAN.finditer(line)):
         return True
     for m in _WORD_WITH_SIGNS.finditer(line):
         if m.start() <= start and end <= m.end():
@@ -394,7 +428,7 @@ class InflationCalculator:
         avg_complexity = self._calculate_avg_complexity(content, tree)
         is_config_file = self._is_config_file(file_path, tree)
 
-        jargon_found, justified_jargon, jargon_details = self._scan_jargon(content, lines, tree)
+        jargon_found, justified_jargon, jargon_details = self._scan_jargon(content, tree)
         effective_jargon = max(0, len(jargon_found) - len(justified_jargon))
         inflation_score = self._compute_inflation_score(
             effective_jargon, logic_lines, avg_complexity, is_config_file
@@ -414,19 +448,21 @@ class InflationCalculator:
             is_config_file=is_config_file,
         )
 
-    def _scan_jargon(self, content: str, lines: list, tree: ast.AST):
+    def _scan_jargon(self, content: str, tree: ast.AST):
         """Scan all lines for jargon hits, returning (found, justified, details)."""
-        jargon_found = []
-        justified_jargon = []
-        jargon_details = []
+        jargon_found: List[str] = []
+        justified_jargon: List[str] = []
+        jargon_details: List[dict] = []
+        # Tokenized at most once per file, and only once a word is found: most files have
+        # none, and tokenizing them dominated the cost.
+        text = content.lower()
+        if not any(lowered in text for _, _, lowered, _ in _WORD_PATTERNS):
+            return jargon_found, justified_jargon, jargon_details
+        prose, lines = _prose_spans(content)
         func_scopes = self._build_function_scopes(tree, lines)
-        # Tokenized at most once per file, and only once a jargon candidate is
-        # found: most files have none, and tokenizing them dominated the cost.
-        prose: Optional[Spans] = None
-        metadata: Spans = {}
-        docstrings: Set[int] = set()
-        justifiers: Dict[str, Set[int]] = {}
-        tokenized = False
+        metadata = _metadata_spans(tree, lines)
+        docstrings = {id(node.value) for node in walk_nodes(tree) if isinstance(node, ast.Expr)}
+        justifiers = justifier_lines(tree, self.JUSTIFICATIONS)
 
         for line_idx, line in enumerate(lines, 1):
             line_lower = line.lower()
@@ -435,15 +471,6 @@ class InflationCalculator:
                 if lowered not in line_lower:
                     continue
                 for match in pattern.finditer(line_lower):
-                    if not tokenized:
-                        prose, tokenized = _prose_spans(content), True
-                        metadata = _metadata_spans(tree, lines)
-                        docstrings = {
-                            id(node.value)
-                            for node in walk_nodes(tree)
-                            if isinstance(node, ast.Expr)
-                        }
-                        justifiers = justifier_lines(tree, self.JUSTIFICATIONS)
                     if not _in_prose(prose, line_idx, match.start(), match.end()):
                         continue  # import path, attribute, or identifier: code, not a claim
                     if metadata and _in_prose(metadata, line_idx, match.start(), match.end()):

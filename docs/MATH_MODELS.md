@@ -42,7 +42,7 @@ Where:
 - `total_lines` = source lines that are not blank, not comments, and not
   docstrings (comments and docstrings are excluded from both counts)
 - `logic_lines` = `total_lines` minus empty lines: every line of a `pass` or `...`
-  statement that shares no line with other code, every line of a
+  statement that shares no line with other code (`pass; pass` does not), every line of a
   `raise NotImplementedError(...)` that is all a function or module does (log lines aside), and
   every line of an empty function. A raise that refuses one case of a function that
   works (`if x: raise NotImplementedError("...")`) is logic. A function is empty when
@@ -89,8 +89,9 @@ ldr_score = (logic_lines + declaration_lines * penalty_reduction) / total_lines
 
 - an abstract method with an empty body (`pass`, `...`, `return None`,
   `raise NotImplementedError`, or a docstring alone), decorated with
-  `abstractmethod` from `abc` (an alias counts), in a class that can have
-  `ABCMeta` as its metaclass. Without it the decorator has no effect and the
+  `abstractmethod` from `abc` or one of its old spellings such as
+  `abstractproperty` (an alias and `import *` count), in a class that can have
+  `ABCMeta` as its metaclass, `@six.add_metaclass(...)` included. Without it the decorator has no effect and the
   empty body runs. A base or metaclass defined in the file is followed; builtins
   and `typing.Generic` do not give it; one imported from another module is taken
   to (since 3.24.1; 3.24.0 accepted any base);
@@ -106,6 +107,10 @@ The decision is made per function (since 3.24.0): an empty function next to an
 abstract class stays empty. Until 3.23.2 one abstract class excused half of
 every empty line of its file. `is_abc_interface` and `is_type_stub` describe
 the file; they no longer decide the count.
+
+**Limit:** a log line is a call to `print`, or to a method such as `info` of something named
+`logger`, `log`, `logging`, `_logger`, `_log`, `LOGGER` or `LOG`. A raise after a call to
+another logger (`app_logger.error(...)`) counts as logic.
 
 **Limit:** an empty default hook in an ordinary class (`def on_start(self): pass`)
 counts as empty: the file does not say it is meant to be.
@@ -158,11 +163,15 @@ a negation counts when it stands before the word in the same clause of the same 
 or string, also when the sentence goes on over a line break. "Not only robust" and "not
 the fastest, but robust" still claim. A negation that denies something else in the
 clause ("cannot fail because it is robust") is not told apart. Nor is a name a claim:
-a string without a space (`mode = "optimized"`), code in backticks, a URL, and a file
-path that shows itself as one (`optimized/tools/build.py`, `optimized/models/`).
+a string without a space (`mode = "optimized"`), a value in a sentence
+(`mode='optimized'`), code in backticks, a URL, and a file
+path that shows itself as one (`optimized/tools/build.py`, `optimized/models/`,
+`C:\tools\optimized`).
 **Limit:** when the next line opens with a capital letter, the sentence is read as going
 on only after `not`, `n't`, `a`, `an` or `the`; "There is no" and "Scalable version" on
-two lines still claim, because "Cached: no" can end a line.
+two lines still claim, because "Cached: no" can end a line. A `\n` written in a string
+ends the clause except after those same words, and a written `\t` or `\r` reads like a blank.
+In a raw string and in a comment they are only text.
 **Limit:** a bare `optimized/tools` in a sentence reads like "fast/optimized" and counts. A docstring counts
 however many lines it takes; until 3.24.2 one written on a single line was skipped.
 
@@ -223,9 +232,10 @@ is counted as used.
 A use is counted where the name appears in code that runs, default values and
 decorators included. Since 3.25.0 a name in an annotation written as a string
 (`p: "os.PathLike"`) counts as an annotation, also where `typing` takes a type as an
-argument (`TypeVar("T", bound="os.PathLike")`, `cast("os.PathLike", p)`). Inside a
-function a parameter or local variable with the name of an import is not a use of the
-import, nor is a name a `match` captures or a class body has bound. An import inside a
+argument (`TypeVar("T", bound="os.PathLike")`, `cast("os.PathLike", p)`), by position or by
+keyword. Inside a
+function a parameter, type parameter or local variable with the name of an import is not a
+use of the import, nor is a type parameter of a class or of a `type` statement, nor is a name a `match` captures or a class body has bound. An import inside a
 function belongs to that function: it is used when that function (or one inside it)
 reads the name, and it is no use of an import the module has under the same name. Where
 a `try` or an `if` lets two imports supply one name (`import tomllib`, else

@@ -188,6 +188,110 @@ def test_the_bound_of_a_type_parameter_is_an_annotation(code):
     assert result.unused == [] and result.actually_used == [] and result.runtime_import_count == 0
 
 
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="defaults are Python 3.13 syntax")
+@pytest.mark.parametrize(
+    "head", ["def f[{}](x): ...\n", "class C[{}]: ...\n", "type P[{}] = int\n"]
+)
+@pytest.mark.parametrize(
+    "kind", ["T = {}", "T: int = {}", "*T = *tuple[{}]", "*T = {}", "**T = [{}]"]
+)
+@pytest.mark.parametrize("name", ["os.PathLike", "'os.PathLike'", "list['os.PathLike']"])
+def test_the_default_of_every_kind_of_type_parameter_is_an_annotation(head, kind, name):
+    result = _ddc("import os\n" + head.format(kind.format(name)))
+    assert result.unused == [] and result.actually_used == [] and result.runtime_import_count == 0
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "TypeVarTuple('T', default='tuple[os.PathLike]')",
+        "ParamSpec('T', default=['os.PathLike'])",
+        "ParamSpec('T', bound='os.PathLike')",
+        "TypeAliasType('T', 'os.PathLike')",
+        "TypeAliasType('T', value='os.PathLike')",
+        "NewType('T', tp='os.PathLike')",
+        "cast(typ='os.PathLike', val=1)",
+        "cast(val=1, typ='os.PathLike')",
+        "assert_type(1, 'os.PathLike')",
+        "assert_type(val=1, typ='os.PathLike')",
+        "ForwardRef('os.PathLike')",
+        "ForwardRef(arg='os.PathLike')",
+        "NamedTuple('T', fields=[('a', 'os.PathLike')])",
+        "NamedTuple('T', [['a', 'os.PathLike']])",
+        "NamedTuple('T', (('a', 'os.PathLike'),))",
+        "TypedDict('T', fields={'a': 'os.PathLike'})",
+    ],
+)
+def test_a_string_that_typing_takes_as_a_type_is_one_also_by_keyword(call):
+    name = call.split("(")[0]
+    assert _unused(f"import os\nfrom typing import {name}\n\nT = {call}\n") == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "TypeVar('os')",
+        "TypeAliasType('os', int)",
+        "NewType('os', int)",
+        "NewType(name='os', tp=int)",
+        "cast(int, 'os')",
+        "cast(typ=int, val='os')",
+        "assert_type('os', str)",
+        "TypedDict('os', {'os': int})",
+        "NamedTuple('os', [('os', int)])",
+        "NamedTuple('os', [['os', int]])",
+        "NamedTuple('T', [('os',), ()])",
+    ],
+)
+def test_any_other_string_given_to_typing_is_text(call):
+    name = call.split("(")[0]
+    assert _unused(f"import os\nfrom typing import {name}\n\nT = {call}\n") == ["os"]
+
+
+# -- D11. a type parameter with the name of an import --------------------------------------
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="type parameters are Python 3.12 syntax")
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def f[os](x: os) -> os: return x\n",
+        "async def f[os](x): return os\n",
+        "def f[os: os](x): ...\n",
+        "def f[os, T: list[os]](x: T): ...\n",
+        "def f[*os](*x: *os): ...\n",
+        "def f[**os](x: os.args): ...\n",
+        "def f[os](x):\n    def g(): return os\n    return g\n",
+        "class C[os]:\n    x: os\n",
+        "class C[os](list[os]): ...\n",
+        "class C[os](metaclass=os): ...\n",
+        "class C[os]:\n    x = os\n",
+        "class C[os]:\n    def f(self, x: os) -> os: return os\n",
+        "type P[os] = list[os]\n",
+    ],
+)
+def test_a_type_parameter_is_not_a_use_of_the_import(code):
+    assert _unused("import os\n" + code) == ["os"]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="type parameters are Python 3.12 syntax")
+@pytest.mark.parametrize(
+    "code",
+    [
+        "@os.deco\ndef f[os](x): ...\n",
+        "def f[os](x=os.sep): ...\n",
+        "def f[os](*, x=os.sep): ...\n",
+        "@os.deco\nclass C[os]: ...\n",
+        "def f[os](x): ...\nprint(os.sep)\n",
+        "class C[os]: ...\nprint(os.sep)\n",
+        "type P[os] = int\nprint(os.sep)\n",
+        "class C:\n    def f[os](self): ...\n    x = os.sep\n",
+    ],
+)
+def test_outside_its_function_or_class_the_name_is_the_import(code):
+    assert _ddc("import os\n" + code).actually_used == ["os"]
+
+
 # -- D10. a local variable with the name of an import ----------------------------------------
 
 
@@ -196,6 +300,8 @@ def test_the_bound_of_a_type_parameter_is_an_annotation(code):
     [
         "def f(os):\n    return os.sep\n",
         "def f(*os, **k):\n    return os\n",
+        "def f(os, /):\n    return os\n",
+        "def f(*, os):\n    return os\n",
         "def f(x):\n    for os, p in x:\n        print(os, p)\n",
         "def f(x):\n    os = x()\n    return os.path(1)\n",
         "def f(x):\n    with x as os:\n        return os()\n",

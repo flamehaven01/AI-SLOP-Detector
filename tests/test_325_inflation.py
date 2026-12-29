@@ -158,6 +158,157 @@ def test_a_word_beside_a_name_still_claims(code):
     assert _words(code) == ["robust"]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "run optimized/tools/build.py\\nand wait",
+        "run it:\\n\\toptimized/tools/build.py\\n",
+        "It is\\nnot robust at all",
+        "Done.\\n\\tIt is not robust",
+        "wrong with mode='sh-optimized' set",
+        "wrong with mode=optimized set",
+        "run it with --mode=optimized please",
+    ],
+)
+@pytest.mark.parametrize("form", ['raise E("{}")\n', 'raise E(f"{}")\n', 'def f():\n    "{}"\n'])
+def test_a_line_break_written_in_a_string_and_a_value_leave_a_name_a_name(form, text):
+    assert _words(form.format(text)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Header\\nRobust and fast",
+        "Header\\n\\trobust and fast",
+        "Not cached\\nA robust service",
+        "It does not fail\\nrobust service",
+        "see tools/build.py\\nfor a robust one",
+        "x = 'a robust one'",
+        "robust = 'yes, it is'",
+        "note=[robust and fast]",
+    ],
+)
+@pytest.mark.parametrize("form", ['raise E("{}")\n', 'raise E(f"{}")\n', 'def f():\n    "{}"\n'])
+def test_a_claim_after_a_written_line_break_is_a_claim(form, text):
+    assert _words(form.format(text)) == ["robust"]
+
+
+def test_a_keyword_argument_without_spaces_still_claims():
+    assert _words('f(d="Robust service here")\n') == ["robust"]
+
+
+def test_several_words_in_braces_are_no_value():
+    assert _words('raise E("note={robust service}")\n') == ["robust"]
+
+
+def test_a_written_line_break_moves_no_column():
+    entry = "a" + "\\n" * 12
+    assert _words(f'f(["{entry}"], "robust service")\n') == ["robust"]
+
+
+SPACES = {"tab": ("\\t", "\t"), "two tabs": ("\\t\\t", "\t\t")}
+
+
+@pytest.mark.parametrize("prefix", ["", "f"])
+@pytest.mark.parametrize("name", ["tab", "two tabs"])
+@pytest.mark.parametrize(
+    "text",
+    ["The parser is not{}robust.", "This is{}robust.", "Not only{}robust.", "It ends.{}robust one"],
+)
+def test_a_written_tab_reads_like_a_real_one(text, name, prefix):
+    written, real = SPACES[name]
+    code = 'x = {}"""{}"""\n'
+    assert _words(code.format(prefix, text.format(written))) == _words(
+        code.format(prefix, text.format(real))
+    )
+
+
+@pytest.mark.parametrize("before", ["is not", "isn't", "is not a", "It does not have the"])
+@pytest.mark.parametrize("gap", ["\\n", "\\r\\n", "\\n  ", " \\n\\t", "\\t\\n"])
+def test_a_sentence_that_asks_for_a_word_goes_on_after_a_written_line_break(before, gap):
+    assert _words(f'raise E("This {before}{gap}robust one")\n') == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\temp\optimized\tools",
+        r"C:\temp\new\robust.py",
+        r"d:\robust",
+        "C:/robust/tools",
+        r"tools\robust.py",
+        r"..\tools\optimized\notes.txt",
+    ],
+)
+def test_a_windows_path_is_a_name(path):
+    assert _words(f"# see {path} for it\nx = 1\n") == []
+    assert _words(f'raise E(r"see {path}, please")\n') == []
+    assert _words(f'raise E("see " "the " {("see " + path + " now")!r})\n') == []
+
+
+@pytest.mark.parametrize(
+    "text", [r"a \robust one", r"fast\robust one", "note:robust one", r"ab:\robust"]
+)
+def test_a_backslash_alone_makes_no_path(text):
+    assert _words(f"# {text}\nx = 1\n") == ["robust"]
+
+
+def test_a_name_beside_a_string_is_code():
+    assert _words('x = robust + "a\\n" + robust\n') == []
+
+
+def test_an_empty_line_written_in_a_string_ends_the_sentence():
+    assert _words('raise E("It is not\\n\\nrobust one")\n') == ["robust"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "# regex \\toptimized\nx = 1\n",
+        "# split at \\nrobust\nx = 1\n",
+        'x = r"""Header\\nRobust one"""\n',
+        'x = rf"""Header\\nRobust one"""\n',
+        'x = Rb"""Header\\nRobust one"""\n',
+        'x = bR"""Header\\nRobust one"""\n',
+        'x = fr"""Header\\nRobust one"""\n',
+        'x = [r"Header\\nRobust one", "a\\n"]\n',
+        'x = ["a\\n", r"Header\\nRobust one"]\n',
+    ],
+)
+def test_a_comment_and_a_raw_string_hold_no_line_break(code):
+    assert _words(code) == []
+
+
+def test_a_raw_string_inside_a_field_leaves_the_string_around_it_as_it_is():
+    assert _words("x = f\"{re.sub(r'x', '', y)}\\nRobust one\"\n") == ["robust"]
+    assert _words("x = f\"{rf'{y}'}\\nRobust one\"\n") == ["robust"]
+    assert _words('x = rf"{y}\\nRobust one"\n') == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our engine is 100%=robust, even under load.",
+        "speed==robust parser",
+        "a =robust one",
+        "100=robust",
+    ],
+)
+def test_only_a_name_has_a_value(text):
+    assert _words(f'"""{text}"""\n') == ["robust"]
+
+
+@pytest.mark.parametrize("text", ["set mode='optimized' now", "set cfg.mode=optimized now"])
+def test_the_value_of_a_name_is_still_no_claim(text):
+    assert _words(f'"""{text}"""\n') == []
+
+
+def test_an_escaped_backslash_is_no_line_break():
+    assert _words('raise E("not a \\\\ robust service")\n') == []
+    assert _words('raise E("a \\\\robust service")\n') == ["robust"]
+    assert _words('raise E("not with \\\\ or \\" robust service")\n') == []
+
+
 # -- I2. a docstring on one line -----------------------------------------------------------
 
 

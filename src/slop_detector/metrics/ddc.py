@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from contextlib import contextmanager
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from slop_detector.ast_index import (
@@ -218,21 +219,37 @@ class DDCCalculator:
         return visitor
 
 
+# Functions of `typing`: where a type stands among the arguments, and its keywords.
+_TYPE_ARGUMENTS: Dict[str, Tuple[slice, Tuple[str, ...]]] = {
+    "ForwardRef": (slice(0, 1), ("arg",)),
+    "NamedTuple": (slice(1, 2), ("fields",)),
+    "NewType": (slice(1, 2), ("tp",)),
+    "ParamSpec": (slice(0, 0), ("bound", "default")),
+    "TypeAliasType": (slice(1, 2), ("value",)),
+    "TypeVar": (slice(1, None), ("bound", "default")),
+    "TypeVarTuple": (slice(0, 0), ("default",)),
+    "TypedDict": (slice(1, 2), ("fields",)),
+    "assert_type": (slice(1, 2), ("typ",)),
+    "cast": (slice(0, 1), ("typ",)),
+}
+
+
 def _type_arguments(function: str, call: ast.Call) -> List[ast.expr]:
     """The arguments of a call to `typing` that are types, so a string there names one."""
-    if function == "cast":
-        return call.args[:1]
-    if function == "NewType":
-        return call.args[1:]
-    if function == "TypeVar":
-        named = [k.value for k in call.keywords if k.arg in ("bound", "default")]
-        return call.args[1:] + named
-    fields = call.args[1] if len(call.args) > 1 else None
-    if function == "TypedDict" and isinstance(fields, ast.Dict):
-        return fields.values
-    if function == "NamedTuple" and isinstance(fields, (ast.List, ast.Tuple)):
-        return [f.elts[1] for f in fields.elts if isinstance(f, ast.Tuple) and len(f.elts) == 2]
-    return []
+    if function not in _TYPE_ARGUMENTS:
+        return []
+    places, keywords = _TYPE_ARGUMENTS[function]
+    found = call.args[places] + [k.value for k in call.keywords if k.arg in keywords]
+    if function == "TypedDict":
+        return [
+            value for fields in found if isinstance(fields, ast.Dict) for value in fields.values
+        ]
+    if function == "NamedTuple":
+        pairs = [f for fs in found if isinstance(fs, (ast.List, ast.Tuple)) for f in fs.elts]
+        return [
+            f.elts[1] for f in pairs if isinstance(f, (ast.List, ast.Tuple)) and len(f.elts) == 2
+        ]
+    return found
 
 
 def _is_index(node: ast.AST) -> bool:
@@ -322,15 +339,19 @@ def _captured(node: ast.AST) -> Set[str]:
     return {n for n in (getattr(node, "name", None), getattr(node, "rest", None)) if n}
 
 
+def _parameters(function: ast.AST) -> List[ast.arg]:
+    args = function.args  # type: ignore[attr-defined]
+    named = getattr(args, "posonlyargs", []) + args.args + args.kwonlyargs
+    return named + [a for a in (args.vararg, args.kwarg) if a]
+
+
 def _names_inside(
     function: ast.AST, hidden: Set[str], imported: Dict[str, Set[str]]
 ) -> Tuple[Set[str], Dict[str, Set[str]]]:
     """What the names mean inside a function, given what they mean around it: those that are
     no import (its parameters and what it binds) and those that are an import of a function,
     with its libraries. Any other is a name of the module."""
-    args = function.args  # type: ignore[attr-defined]
-    local = {a.arg for a in getattr(args, "posonlyargs", []) + args.args + args.kwonlyargs}
-    local.update(a.arg for a in (args.vararg, args.kwarg) if a)
+    local = {a.arg for a in _parameters(function)}
     nodes = list(_own_nodes(function))
     local |= _stored_names(nodes)
     module: Set[str] = set()
@@ -425,9 +446,14 @@ class UsageCollector(ast.NodeVisitor):
     def visit_ClassDef(self, node):
         """A name the class body has bound is its own from there on; before that, and in its
         methods, it is the one outside (`json = json`)."""
-        around = [*node.decorator_list, *node.bases, *node.keywords]
-        for child in [*around, *getattr(node, "type_params", [])]:
-            self.visit(child)
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        with self._type_parameters(node):
+            for child in [*node.bases, *node.keywords]:
+                self.visit(child)
+            self._visit_class_body(node)
+
+    def _visit_class_body(self, node):
         outer, self.class_names = self.class_names, set()
         for stmt in node.body:
             self.visit(stmt)
@@ -437,13 +463,28 @@ class UsageCollector(ast.NodeVisitor):
                 self.class_names |= _stored_names(ast.walk(stmt))
         self.class_names = outer
 
+    @contextmanager
+    def _type_parameters(self, node: ast.AST) -> Iterator[None]:
+        """`def f[T]` (Python 3.12) gives the name to its annotations and its body, as `class`
+        and `type` do; decorators and default values are outside."""
+        parameters = getattr(node, "type_params", [])
+        outer, self.hidden = self.hidden, self.hidden | {p.name for p in parameters}
+        for parameter in parameters:
+            self.visit(parameter)
+        yield
+        self.hidden = outer
+
     def visit_FunctionDef(self, node):
         """Everything of a function but its annotations runs: decorators, defaults, body.
         Only the body sees its parameters."""
-        self._visit_annotation(node.returns)
-        for child in [node.args, *node.decorator_list, *getattr(node, "type_params", [])]:
+        defaults = [*node.args.defaults, *filter(None, node.args.kw_defaults)]
+        for child in [*node.decorator_list, *defaults]:
             self.visit(child)
-        self._visit_body(node, node.body)
+        with self._type_parameters(node):
+            for parameter in _parameters(node):
+                self.visit(parameter)
+            self._visit_annotation(node.returns)
+            self._visit_body(node, node.body)
 
     def visit_Lambda(self, node):
         self.visit(node.args)
@@ -476,15 +517,18 @@ class UsageCollector(ast.NodeVisitor):
         self._visit_as(node.value, self.in_annotation, is_type)
 
     def visit_TypeVar(self, node):
-        """`def f[T: os.PathLike]` (Python 3.12): a bound is evaluated only when asked for."""
-        self._visit_annotation(node.bound)
+        """`def f[T: os.PathLike]` (Python 3.12): a bound is evaluated only when asked for, and
+        so is the default of any kind of type parameter (3.13)."""
+        self._visit_annotation(getattr(node, "bound", None))
         self._visit_annotation(getattr(node, "default_value", None))
+
+    visit_TypeVarTuple = visit_ParamSpec = visit_TypeVar  # noqa: N815
 
     def visit_TypeAlias(self, node):
         """`type P = os.PathLike`: nor is its value."""
-        for child in [node.name, *node.type_params]:
-            self.visit(child)
-        self._visit_annotation(node.value)
+        self.visit(node.name)
+        with self._type_parameters(node):
+            self._visit_annotation(node.value)
 
     def visit_Constant(self, node):
         """A type written as a string: `p: "os.PathLike"`, `TypeVar("T", bound="os.PathLike")`."""

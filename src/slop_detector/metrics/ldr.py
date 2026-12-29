@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import ast
 import builtins
+import re
 from typing import Iterator, Mapping
 
-from slop_detector.ast_index import hash_text_rows, raises_not_implemented, source_lines, walk_nodes
+from slop_detector.ast_index import (
+    ABSTRACT_MARKS,
+    hash_text_rows,
+    last_name,
+    raises_not_implemented,
+    source_lines,
+    walk_nodes,
+)
 from slop_detector.models import LDRResult
 
 
@@ -67,26 +75,48 @@ def _returns_name_set_to_none(first: ast.stmt, last: ast.stmt) -> bool:
     )
 
 
+# What a line may hold beside its placeholders: a comment, or the sign that it goes on.
+_BESIDE = re.compile(r"[\s;\\]*(?:#.*)?")
+
+
+def _no_code(line: str, placeholders: list[tuple[int, int]]) -> bool:
+    """Whether a line holds nothing but the placeholders at these byte columns."""
+    source = line.encode("utf-8")
+    rest, last = [], 0
+    for start, end in sorted(placeholders):
+        rest.append(source[last:start])
+        last = end
+    return _BESIDE.fullmatch(b"".join([*rest, source[last:]]).decode("utf-8")) is not None
+
+
 def placeholder_line_numbers(tree: ast.AST, lines: list[str]) -> set[int]:
     """Lines of the `pass` and `...` statements, and of a `raise NotImplementedError` that is
     all a function or module does, that share no line with other code (`if x: pass` is code; a comment
     beside the statement is not)."""
     from slop_detector.patterns.placeholder import stub_raise  # lazy: import cycle
 
-    rows: set[int] = set()
+    found: list[tuple[int, int]] = []  # first and last row of each
+    beside: dict[int, list[tuple[int, int]]] = {}
     for item in walk_nodes(tree):
         node: ast.stmt | None = None
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
             node = stub_raise(item)
         elif isinstance(item, ast.stmt) and (isinstance(item, ast.Pass) or _is_ellipsis_stmt(item)):
             node = item
-        if node is not None:
-            end = node.end_lineno or node.lineno
-            before = lines[node.lineno - 1][: node.col_offset]  # blank, or there is code
-            after = lines[end - 1].encode("utf-8")[node.end_col_offset or 0 :].decode("utf-8")
-            after = after.strip().lstrip(";").lstrip()
-            if not before.strip() and (not after or after.startswith("#")):
-                rows.update(range(node.lineno, end + 1))
+        if node is None:
+            continue
+        end, stop = node.end_lineno or node.lineno, node.end_col_offset or 0
+        if end > node.lineno:
+            if not _no_code(lines[end - 1], [(0, stop)]):
+                continue
+            stop = len(lines[node.lineno - 1].encode("utf-8"))
+        found.append((node.lineno, end))
+        beside.setdefault(node.lineno, []).append((node.col_offset, stop))
+    clean = {row for row, places in beside.items() if _no_code(lines[row - 1], places)}
+    rows: set[int] = set()
+    for first, last in found:
+        if first in clean:
+            rows.update(range(first, last + 1))
     return rows
 
 
@@ -125,15 +155,16 @@ def _bound_by(stmt: ast.stmt) -> set[str]:
 
 
 class _ImportedName:
-    """The names a module gives to one object of a standard module (typing.overload, ...).
+    """The names a module gives to one object of a standard module (typing.overload, ...),
+    or to several that mean the same (the marks of `abc`).
 
     Only imports in module scope count: one inside another function names nothing here.
     A later direct statement that binds the name to something else ends it; one inside an
     `if` or `try` does not (`except ImportError: Protocol = object` is a fallback).
     """
 
-    def __init__(self, tree: ast.AST, modules: set[str], attr: str) -> None:
-        self.attr = attr
+    def __init__(self, tree: ast.AST, modules: set[str], *attrs: str) -> None:
+        self.attrs = attrs
         self.names: set[str] = set()
         self.modules: set[str] = set()
         for stmt, top in _module_statements(getattr(tree, "body", [])):
@@ -142,7 +173,9 @@ class _ImportedName:
                 self.names -= other
                 self.modules -= other
             if isinstance(stmt, ast.ImportFrom) and stmt.module in modules and not stmt.level:
-                self.names.update(a.asname or a.name for a in stmt.names if a.name == attr)
+                self.names.update(a.asname or a.name for a in stmt.names if a.name in attrs)
+                if stmt.names[0].name == "*":
+                    self.names.update(attrs)
             elif isinstance(stmt, ast.Import):
                 self.modules.update(a.asname or a.name for a in stmt.names if a.name in modules)
 
@@ -153,7 +186,7 @@ class _ImportedName:
             return node.id in self.names
         return (
             isinstance(node, ast.Attribute)
-            and node.attr == self.attr
+            and node.attr in self.attrs
             and isinstance(node.value, ast.Name)
             and node.value.id in self.modules
         )
@@ -178,6 +211,9 @@ class _AbstractClasses:
 
     def possible(self, node: ast.ClassDef, seen: frozenset[str] = frozenset()) -> bool:
         metaclasses = [k.value for k in node.keywords if k.arg == "metaclass"]
+        for mark in node.decorator_list:  # @six.add_metaclass(ABCMeta)
+            if isinstance(mark, ast.Call) and last_name(mark.func) == "add_metaclass":
+                metaclasses += mark.args
         return any(self._gives(expr, seen) for expr in [*node.bases, *metaclasses])
 
     def _gives(self, expr: ast.expr, seen: frozenset[str]) -> bool:
@@ -212,7 +248,7 @@ def declared_line_numbers(tree: ast.AST) -> set[int]:
     """Lines of the signatures that only declare (3.24): abstract methods, methods of a
     Protocol, and overload signatures. The names must be those of abc and typing."""
     typing_modules = {"typing", "typing_extensions"}
-    abstract = _ImportedName(tree, {"abc"}, "abstractmethod")
+    abstract = _ImportedName(tree, {"abc"}, *ABSTRACT_MARKS)
     protocol = _ImportedName(tree, typing_modules, "Protocol")
     overload = _ImportedName(tree, typing_modules, "overload")
     abstract_classes = _AbstractClasses(tree)

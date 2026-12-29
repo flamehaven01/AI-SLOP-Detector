@@ -76,6 +76,62 @@ def test_a_placeholder_that_shares_its_line_with_code_is_code(line):
     assert _counts(f"def f(x):\n    {line}\n    return x\n") == (3, 0)
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "pass; pass",
+        "...; ...",
+        "pass; ...",
+        "...;pass;",
+        "pass; pass  # why",
+        "pass \\\n",
+        "pass; \\\n        ...",
+    ],
+)
+def test_a_line_of_nothing_but_placeholders_is_empty(line):
+    rows = 2 if line.endswith("...") and "\\" in line else 1
+    assert _counts(f"def f(x):\n    if x:\n        {line}\n    return x\n") == (3 + rows, rows)
+
+
+@pytest.mark.parametrize("line", ["pass; g(x)", "g(x); pass", "pass; x = ...", "...; g(x); ..."])
+def test_a_placeholder_beside_other_code_is_code(line):
+    assert _counts(f"def f(x):\n    if x:\n        {line}\n    return x\n") == (4, 0)
+
+
+@pytest.mark.parametrize("line", ["pass; " * 400 + "pass", "pass; " * 400 + "g(x)"])
+def test_a_line_is_read_once_however_many_statements_it_holds(line, monkeypatch):
+    """The work grows with the length of the line, not with its square."""
+    from slop_detector.metrics import ldr
+
+    read = []
+    whole = ldr._no_code
+    monkeypatch.setattr(ldr, "_no_code", lambda *a: read.append(1) or whole(*a))
+    empty = _counts(line + "\n")[1]
+    assert (len(read), empty) == (1, 0 if "g(x)" in line else 1)
+
+
+@pytest.mark.parametrize(
+    "line, empty",
+    [
+        ("pass; ...; g(x)", 0),
+        ("g(x); pass; ...", 0),
+        ("pass; x = 1; pass", 0),
+        ("pass; \u00e9 = 3", 0),
+        ("\u00e9 = 3; pass", 0),
+        ("pass; x = 'pass'; ...", 0),
+        ("pass; ...; pass  # \u00e9 = 3", 1),
+        ("pass;pass;...;", 1),
+    ],
+)
+def test_a_line_is_empty_only_when_every_statement_is(line, empty):
+    assert _counts(f"if x:\n    {line}\n") == (2, empty)
+
+
+def test_a_raise_that_starts_beside_its_def_is_no_line_of_its_own():
+    code = "def f(): raise NotImplementedError(\n    'later'\n)\n"
+    assert _counts(code)[1] == 0
+
+
 # -- L3. a raise over several lines --------------------------------------------------------
 
 
@@ -275,3 +331,22 @@ def test_the_default_density_warnings_are_unchanged(tmp_path):
 def test_a_threshold_does_not_change_the_score(tmp_path):
     strict = _scan(tmp_path, HALF_EMPTY, "thresholds:\n  ldr: {acceptable: 0.95}\n")
     assert strict.deficit_score == _scan(tmp_path, HALF_EMPTY).deficit_score
+
+
+@pytest.mark.parametrize(
+    "body, empty",
+    [
+        ("pass; raise NotImplementedError", 1),
+        ("pass; raise NotImplementedError(\n        'x'\n    )", 3),
+        ("raise NotImplementedError(\n        'x'\n    ); g()", 0),
+        ("print(1); raise NotImplementedError", 0),
+        ("raise NotImplementedError; 'text'", 0),
+        ("raise NotImplementedError(\n        'x'\n    ); 'text'", 0),
+        ("pass; raise NotImplementedError(\n        'x'\n    ); 'text'", 0),
+        ("pass; raise NotImplementedError(\n        'x'\n    )  # later", 3),
+        ("raise NotImplementedError; pass", 0),  # the raise is not the last statement
+        ("raise NotImplementedError(\n        'x'\n    ); pass", 0),
+    ],
+)
+def test_placeholder_order_in_source(body, empty):
+    assert _counts("def f():\n    " + body + "\n")[1] == empty

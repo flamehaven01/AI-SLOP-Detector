@@ -38,7 +38,7 @@ _ERROR, _BUILTINS = "NotImplementedError", "builtins"
 _Meaning = Union[ast.AST, str, None]
 _NOT_IMPLEMENTED = "_slop_not_implemented"  # on a raise that names the error another way
 # abc's marks of an abstract method (the last three are its old spellings).
-_ABSTRACT_MARKS = frozenset(
+ABSTRACT_MARKS = frozenset(
     {"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"}
 )
 _SHARED_KINDS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -190,16 +190,16 @@ def declares_a_method(klass: ast.ClassDef) -> bool:
     """Whether a class that names an abstract base says what a subclass must supply: it is
     a `Protocol`, or a method is marked abstract or raises NotImplementedError. Naming
     `ABC` alone asks a subclass for nothing."""
-    if any(_last_name(base) == "Protocol" for base in klass.bases):
+    if any(last_name(base) == "Protocol" for base in klass.bases):
         return True
     return any(
-        any(_last_name(mark) in _ABSTRACT_MARKS for mark in method.decorator_list)
+        any(last_name(mark) in ABSTRACT_MARKS for mark in method.decorator_list)
         or any(raises_not_implemented(stmt) for stmt in method.body)
         for method in methods_of(klass)
     )
 
 
-def _last_name(node: ast.AST) -> str:
+def last_name(node: ast.AST) -> str:
     """`abc.ABC` -> ABC, `Protocol[T]` -> Protocol."""
     if isinstance(node, ast.Subscript):
         node = node.value
