@@ -14,8 +14,8 @@
 ---
 
 <p align="center">
-Local, deterministic static analysis for Python, JavaScript/TypeScript, Go and Rust,<br/>
-with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and an evidence-bound fix loop for developers and AI agents.
+Finds code that looks finished but is not, hands it to you or your coding agent,<br/>
+and checks that the warning was not just hidden. Python, JavaScript/TypeScript, Go and Rust.
 </p>
 
 <p align="center">
@@ -36,6 +36,7 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 </p>
 
 <p align="center">
+  <a href="#the-warning-is-gone-was-it-fixed">Was It Fixed?</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#what-you-get">What You Get</a> ·
   <a href="#vs-code-extension">VS Code</a> ·
@@ -51,25 +52,34 @@ with hollow-code review (Python; JS/TS as an experimental opt-in since 3.21) and
 
 Code can look finished and still hide a stub, a swallowed error, an input
 nothing reads, or a `todo!()` that panics when it is reached. Linters pass it
-because it is well-formed, and AI assistants produce a lot of it.
+because it is well-formed, and AI assistants produce a lot of it. Then an agent
+is asked to clean it up, and the easiest way to clear a warning is to hide it.
 
-AI-SLOP Detector is a static analyzer for that gap. It reads your code without
-running it, reports each spot with the **file, the line, the rule and a fix**,
-and gives every file a 0-100 score (higher = more warning signs). It does not
-tell whether a person or an AI wrote the code; it reports what is in the code.
+AI-SLOP Detector covers that whole path, in three steps:
 
-- **57 rules** across Python (39), JavaScript/TypeScript (8), Go (6) and Rust (4)
+| Step | What it does | Command |
+|---|---|---|
+| **1. Find** | Reads the code without running it and reports each spot with the **file, the line, the rule and a fix** | `slop-detector --project .` |
+| **2. Hand over** | Writes a work order for you or your coding agent: the evidence, the question to answer, and the changes that do not count as a fix | `slop-detector --project . --format ai-md` |
+| **3. Check** | Compares the code before and after, warning by warning: a candidate for a fix, or held with the reason | `slop-detector snapshot . -o before.json`, fix, `slop-detector prove . --before before.json` |
+
+One warning, followed through all three (a recorded terminal session):
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/flamehaven01/AI-SLOP-Detector/main/docs/assets/find-hand-over-check.gif" alt="Recorded terminal session. Find: slop-detector reports empty_except at store.py line 23. Hand over: the same warning as an item of the AI work order, with its evidence and the code. Check: after a comment hides the warning, prove answers HOLD, suppressed; after the error is no longer swallowed, it answers REVIEWABLE, FIXED_CANDIDATE." width="820"/>
+</p>
+
+The tool never edits your code and never approves a change. **A person decides.**
+
+- **57 rules** across Python (39), JavaScript/TypeScript (8), Go (6) and Rust (4), and a
+  0-100 score per file (higher = more warning signs)
 - **Hollow-code review (Python; JS/TS experimental, opt-in)**: success without effect, inputs never used,
   failure reported as success; review candidates for a person, kept out of the score
 - **Deterministic**: the same input gives byte-identical JSON
 - **Local only**: no API key, no model download, no network call during a scan
 - **Everywhere you work**: terminal, VS Code, CI gates, pre-commit, AI agents (CLI JSON and a Claude Code skill)
 
-> **A finding that disappears is not proof of a fix.** Take a `snapshot` before
-> an agent edits and `prove` after it: the receipt is `REVIEWABLE` (a candidate
-> for a person to review, never an approval) or `HOLD` with the reasons, such as
-> a new suppression, a deleted function or a changed measurement.
-> Scan, work order, snapshot, fix, prove; then a person decides.
+It does not tell whether a person or an AI wrote the code; it reports what is in the code.
 
 ## The warning is gone. Was it fixed?
 
@@ -94,7 +104,13 @@ slop-detector snapshot . -o before.json
 slop-detector prove . --before before.json --format md
 ```
 
-`REVIEWABLE` means a candidate for a person to review, never an approval.
+**What a receipt does not say.** `REVIEWABLE` means a candidate for a person to
+review, never an approval, and `prove` does not run your tests. For Python files
+in git it also looks for the warning in the original file and says how many it
+could confirm; `NOT_CHECKED` is not verified. A gone Rust finding is always held.
+Before anything is accepted automatically, the snapshot has to agree with the
+original in git, or come from a CI job the author of the fix cannot change
+([how receipts work](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/AI_WORK_ORDER.md#proving-a-fix)).
 
 ## Quick Start
 
@@ -122,6 +138,8 @@ Every command and option: [docs/GUIDE.md](https://github.com/flamehaven01/AI-SLO
 
 ## What You Get
 
+### Find: a screen and a report
+
 **The terminal screen** (`slop-detector --project examples/demo_project`):
 the score and its band, the findings by severity, the first findings with the
 rule and the reason, and what to do next.
@@ -139,6 +157,8 @@ the score.
 <p align="center">
   <img src="https://raw.githubusercontent.com/flamehaven01/AI-SLOP-Detector/main/docs/assets/html-report.png" alt="HTML report of examples/demo_project" width="820"/>
 </p>
+
+### Hand over: a work order, not a list of warnings
 
 **Outputs for AI agents**, made to be acted on, not read:
 
@@ -161,12 +181,7 @@ to make each one disappear. The work order is a contract instead:
   the code against the rule's VERIFY question, then answers ACK and fixes,
   or REJECT with the evidence the detector could not see. That is the
   false-alarm channel.
-- **Proved by `prove`, not by a vanished warning.** `snapshot` records the
-  project before the fix; `prove` re-scans it read-only and compares item by
-  item. The receipt is `REVIEWABLE` (a candidate for a person to review, never
-  an approval) or `HOLD` with the reasons: a suppression, a deleted function,
-  a changed measurement, a new finding, a changed test file and more. It does
-  not run the tests; the agent runs the project's tests.
+- **Checked by `prove`, not by a vanished warning** (below).
 - **One response line per item**, so a reviewer can check every claim.
 
 An excerpt of the real work order for `examples/demo_project`
@@ -204,6 +219,14 @@ span [FACT]: orders/pricing.py:1-4 `compute_discount`
 ## RESPONSE-FORM [FORMAT]
 `<id> ACK|REJECT|HOLD verify=PASS|FAIL fix=<one line|NOT-APPLICABLE: why> prove=PASS|FAIL|NOT-MEASURED evidence=<file:line or test name>`
 ````
+
+### Check: a receipt for the fix
+
+`snapshot` records the project before the fix; `prove` re-scans it read-only and
+compares item by item. The receipt is `REVIEWABLE` or `HOLD` with the reasons: a
+suppression, a deleted function, a function that now does nothing, a changed
+measurement, a new finding, a changed test file and more. It does not run the
+tests; the agent runs the project's tests.
 
 Details: [docs/REPORTS.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/REPORTS.md) ·
 [docs/AI_WORK_ORDER.md](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/AI_WORK_ORDER.md) ·
@@ -253,25 +276,37 @@ All 57 rules: [docs/PATTERNS.md](https://github.com/flamehaven01/AI-SLOP-Detecto
 
 ```mermaid
 flowchart TD
-    A["Project or file"] --> B{"Language by file extension"}
-    B -->|.py| P["Python<br/>AST, 39 rules<br/>LDR, ICR, DDC, Purity"]
-    B -->|.js .jsx .ts .tsx| J["JavaScript / TypeScript<br/>tree-sitter or regex, 8 rules"]
-    B -->|.go| G["Go<br/>syntax tree with [go], else regex, 6 rules"]
-    B -->|.rs| R["Rust<br/>tree-sitter or token scanner, 4 rules"]
-    P --> F["File score 0-100<br/>higher = more warning signs"]
-    J --> F
-    G --> F
-    R --> F
-    P --> H["Hollow review candidates<br/>Python; JS/TS opt-in; not scored"]
-    J --> H
-    F --> S["Project score<br/>weighted by lines of code"]
-    S --> O["For people: terminal,<br/>Markdown, HTML/PDF"]
+    subgraph FIND["1. Find"]
+        A["Project or file"] --> B{"Language by file extension"}
+        B -->|.py| P["Python<br/>AST, 39 rules<br/>LDR, ICR, DDC, Purity"]
+        B -->|.js .jsx .ts .tsx| J["JavaScript / TypeScript<br/>tree-sitter or regex, 8 rules"]
+        B -->|.go| G["Go<br/>syntax tree with [go], else regex, 6 rules"]
+        B -->|.rs| R["Rust<br/>tree-sitter or token scanner, 4 rules"]
+        P --> S["Findings and a 0-100 score<br/>per file and per project"]
+        J --> S
+        G --> S
+        R --> S
+        P --> H["Hollow review candidates<br/>Python; JS/TS opt-in; not scored"]
+        J --> H
+    end
+    subgraph HAND["2. Hand over"]
+        O["For people: terminal, VS Code,<br/>Markdown, HTML/PDF"]
+        AI["For agents: AI work order,<br/>AI report, JSON, MCP server"]
+        C["CI gate: soft, hard, quarantine"]
+    end
+    S --> O
     H --> O
-    S --> AI["For agents: AI report,<br/>AI work order, JSON"]
+    S --> AI
     H --> AI
-    AI --> L["Fix loop: snapshot, prove<br/>CLI or MCP server"]
-    S --> C["CI gate: soft, hard, quarantine"]
-    F --> V["VS Code: line marks, hover, Problems"]
+    S --> C
+    subgraph CHECK["3. Check"]
+        N["snapshot, before any edit"] --> X["You or the agent fixes"]
+        X --> V["prove: read-only re-scan,<br/>warning by warning"]
+        V -->|"HOLD + reasons"| X
+        V -->|REVIEWABLE| D["A person decides"]
+    end
+    O --> N
+    AI --> N
 ```
 
 The same input gives the same output: scoring is deterministic and needs no
@@ -452,7 +487,7 @@ Linters such as ruff, pylint and ESLint, and platforms such as SonarQube, check 
 | Hollow-code review (Python; JS/TS experimental, opt-in) | success without effect, inputs never used, failure reported as success; unscored review candidates |
 | Work orders for AI agents | each item bound to the SHA-256 of the scanned bytes; fixes that only hide a finding are forbidden |
 | Agent counterarguments | ACK / REJECT / UNSURE per item in a verify record |
-| Before and after a fix | `snapshot` and `prove`: `REVIEWABLE` or `HOLD` with the reasons |
+| A check of the fix itself | `snapshot` and `prove`: `REVIEWABLE` or `HOLD` with the reasons |
 | Final approval | a person; `REVIEWABLE` is never an approval |
 
 It does not check style or formatting. Use a linter for correctness of form and this for whether the code does what it appears to do; run both.
