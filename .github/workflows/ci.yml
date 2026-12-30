@@ -110,10 +110,12 @@ jobs:
           if grep -q SKIPPED parser_tests.txt; then echo "Parser tests were skipped"; exit 1; fi
 
       - name: Upload coverage
+        if: matrix.python-version == '3.12'
         continue-on-error: true
-        uses: codecov/codecov-action@v3
+        uses: codecov/codecov-action@v5
         with:
-          file: ./coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
           flags: unittests
           name: python-${{ matrix.python-version }}
 
