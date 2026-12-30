@@ -594,6 +594,12 @@ pytest tests/
 
 *Chart updated weekly via [GitHub Actions](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/.github/workflows/download-chart.yml). Monthly installs: [pypistats.org](https://pypistats.org/packages/ai-slop-detector) (mirrors excluded). Total: [pepy.tech](https://pepy.tech/project/ai-slop-detector) (incl. mirrors)*
 
+## Custom Work
+
+Need more than the free tool does? Flamehaven Labs builds custom agent workflows and
+additional features on top of AI-SLOP Detector for teams, to order.
+Contact: [info@flamehaven.space](mailto:info@flamehaven.space)
+
 ## License
 
 MIT — see [LICENSE](https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/LICENSE).
