@@ -106,16 +106,6 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "--cov=slop_detector --cov-report=term-missing --cov-report=html -p no:cacheprovider"
 
-[tool.coverage.run]
-# Experimental modules - not yet integrated with core
-omit = [
-    "*/api/*",
-    "*/ml/*",
-    "*/languages/*",
-    "*/git_integration.py",
-    "*/history.py",
-]
-
 [tool.black]
 line-length = 100
 target-version = ["py38", "py39", "py310", "py311"]

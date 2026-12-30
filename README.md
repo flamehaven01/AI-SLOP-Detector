@@ -26,6 +26,7 @@ and checks that the warning was not just hidden. Python, JavaScript/TypeScript, 
   <a href="https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/PATTERNS.md"><img src="https://img.shields.io/badge/languages-Python%20%7C%20JS%2FTS%20%7C%20Go%20%7C%20Rust-informational" alt="Languages: Python, JS/TS, Go, Rust"/></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"/></a>
   <a href="https://github.com/flamehaven01/AI-SLOP-Detector/actions"><img src="https://github.com/flamehaven01/AI-SLOP-Detector/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
+  <a href="https://codecov.io/gh/flamehaven01/AI-SLOP-Detector"><img src="https://codecov.io/gh/flamehaven01/AI-SLOP-Detector/branch/main/graph/badge.svg" alt="Source coverage"/></a>
 </p>
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=Flamehaven.vscode-slop-detector"><img src="https://vsmarketplacebadges.dev/installs-short/Flamehaven.vscode-slop-detector.svg?label=VS%20Code%20installs" alt="VS Code installs"/></a>

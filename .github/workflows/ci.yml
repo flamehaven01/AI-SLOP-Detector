@@ -82,7 +82,7 @@ jobs:
           EOF
 
       - name: Run tests
-        run: pytest --cov --cov-report=xml
+        run: pytest --cov-report=xml  # --cov=slop_detector is in pyproject: the source, not the tests
 
       - name: REST write-policy tests must not skip
         if: matrix.python-version == '3.12'
