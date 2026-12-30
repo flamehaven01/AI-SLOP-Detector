@@ -598,7 +598,7 @@ pytest tests/
 
 Need more than the free tool does? Flamehaven Labs builds custom agent workflows and
 additional features on top of AI-SLOP Detector for teams, to order.
-Contact: [info@flamehaven.space](mailto:info@flamehaven.space)
+Contact: info@flamehaven.space
 
 ## License
 
